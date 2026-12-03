@@ -1,0 +1,19 @@
+dist/
+pnpm-lock.yaml
+.changeset/*.md
+coverage/
+.claude/
+.vendor/
+declarations/
+tmp/
+test-app/dist/
+test-app/dist-jig/
+docs-app/dist/
+docs/site/guide/
+docs/site/stories/
+docs/site/404.html
+patches/
+# The Ruby and Python code of the conformance suite have their own style.
+packages/conformance/ruby/
+packages/conformance/python/
+packages/protocol/json/

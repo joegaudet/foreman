@@ -1,0 +1,295 @@
+{
+  "$comment": "The rules of the matcher (packages/conformance/README.md). The TypeScript, Ruby and Python matchers give the same result for each row. `path` is the path of the first difference.",
+  "cases": [
+    {
+      "name": "equal numbers",
+      "expected": 1,
+      "actual": 1,
+      "match": true
+    },
+    {
+      "name": "different strings",
+      "expected": "a",
+      "actual": "b",
+      "match": false,
+      "path": ""
+    },
+    {
+      "name": "a subset of an object",
+      "expected": {
+        "a": 1
+      },
+      "actual": {
+        "a": 1,
+        "b": 2
+      },
+      "match": true
+    },
+    {
+      "name": "a missing field",
+      "expected": {
+        "a": 1
+      },
+      "actual": {},
+      "match": false,
+      "path": "a"
+    },
+    {
+      "name": "a nested difference",
+      "expected": {
+        "data": {
+          "id": "1"
+        }
+      },
+      "actual": {
+        "data": {
+          "id": "2"
+        }
+      },
+      "match": false,
+      "path": "data.id"
+    },
+    {
+      "name": "a list of another length",
+      "expected": [1, 2],
+      "actual": [1],
+      "match": false,
+      "path": ""
+    },
+    {
+      "name": "a difference in a list",
+      "expected": {
+        "l": [
+          1,
+          {
+            "x": 1
+          }
+        ]
+      },
+      "actual": {
+        "l": [
+          1,
+          {
+            "x": 2
+          }
+        ]
+      },
+      "match": false,
+      "path": "l[1].x"
+    },
+    {
+      "name": "an object against null",
+      "expected": {
+        "a": {}
+      },
+      "actual": {
+        "a": null
+      },
+      "match": false,
+      "path": "a"
+    },
+    {
+      "name": "null against null",
+      "expected": null,
+      "actual": null,
+      "match": true
+    },
+    {
+      "name": "any value",
+      "expected": {
+        "a": "$any"
+      },
+      "actual": {
+        "a": [1]
+      },
+      "match": true
+    },
+    {
+      "name": "any value needs the field",
+      "expected": {
+        "a": "$any"
+      },
+      "actual": {},
+      "match": false,
+      "path": "a"
+    },
+    {
+      "name": "a string",
+      "expected": "$string",
+      "actual": "x",
+      "match": true
+    },
+    {
+      "name": "not a string",
+      "expected": "$string",
+      "actual": 1,
+      "match": false,
+      "path": ""
+    },
+    {
+      "name": "a number",
+      "expected": "$number",
+      "actual": 1.5,
+      "match": true
+    },
+    {
+      "name": "not a number",
+      "expected": "$number",
+      "actual": "1",
+      "match": false,
+      "path": ""
+    },
+    {
+      "name": "digits",
+      "expected": "$digits",
+      "actual": "30",
+      "match": true
+    },
+    {
+      "name": "not digits",
+      "expected": "$digits",
+      "actual": "3.5",
+      "match": false,
+      "path": ""
+    },
+    {
+      "name": "a time",
+      "expected": "$time",
+      "actual": "2026-12-03T10:00:00Z",
+      "match": true
+    },
+    {
+      "name": "a time with an offset",
+      "expected": "$time",
+      "actual": "2026-12-03T10:00:00.123+02:00",
+      "match": true
+    },
+    {
+      "name": "not a time",
+      "expected": "$time",
+      "actual": "2026-12-03",
+      "match": false,
+      "path": ""
+    },
+    {
+      "name": "a prefix",
+      "expected": "$prefix:application/vnd.api+json",
+      "actual": "application/vnd.api+json; charset=utf-8",
+      "match": true
+    },
+    {
+      "name": "another prefix",
+      "expected": "$prefix:application/vnd.api+json",
+      "actual": "text/html",
+      "match": false,
+      "path": ""
+    },
+    {
+      "name": "an absent field",
+      "expected": {
+        "apiKey": "$absent"
+      },
+      "actual": {
+        "name": "x"
+      },
+      "match": true
+    },
+    {
+      "name": "a field that must be absent",
+      "expected": {
+        "apiKey": "$absent"
+      },
+      "actual": {
+        "apiKey": "sk"
+      },
+      "match": false,
+      "path": "apiKey"
+    },
+    {
+      "name": "a capture",
+      "expected": {
+        "id": "$capture:s"
+      },
+      "actual": {
+        "id": "s1"
+      },
+      "match": true,
+      "captured": {
+        "s": "s1"
+      }
+    },
+    {
+      "name": "a capture of a number",
+      "expected": {
+        "n": "$capture:n"
+      },
+      "actual": {
+        "n": 7
+      },
+      "match": true,
+      "captured": {
+        "n": 7
+      }
+    },
+    {
+      "name": "a capture needs a string or a number",
+      "expected": {
+        "id": "$capture:s"
+      },
+      "actual": {
+        "id": null
+      },
+      "match": false,
+      "path": "id"
+    },
+    {
+      "name": "a captured value",
+      "expected": {
+        "id": "${s}"
+      },
+      "actual": {
+        "id": "s1"
+      },
+      "captures": {
+        "s": "s1"
+      },
+      "match": true
+    },
+    {
+      "name": "a captured value in text",
+      "expected": "/sessions/${s}",
+      "actual": "/sessions/s1",
+      "captures": {
+        "s": "s1"
+      },
+      "match": true
+    },
+    {
+      "name": "another value than the capture",
+      "expected": {
+        "id": "${s}"
+      },
+      "actual": {
+        "id": "s2"
+      },
+      "captures": {
+        "s": "s1"
+      },
+      "match": false,
+      "path": "id"
+    },
+    {
+      "name": "a literal dollar sign",
+      "expected": "$$5",
+      "actual": "$5",
+      "match": true
+    },
+    {
+      "name": "true is not 1",
+      "expected": true,
+      "actual": 1,
+      "match": false,
+      "path": ""
+    }
+  ]
+}

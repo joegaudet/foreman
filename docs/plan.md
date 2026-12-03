@@ -16,38 +16,38 @@ change in "Changes to the plan" at the end of this file.
 
 ## Decisions
 
-| #   | Topic                | Decision                                                                                                                                                                       |
-| --- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #   | Topic                | Decision                                                                                                                                                                                                                  |
+| --- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Name                 | Foreman. Repo `joegaudet/foreman` (public), npm scope `@foreman-ts`, CLI `foreman` (package `@foreman-ts/cli`; the bare npm name `foreman` is taken), gems `foreman-harness` and `foreman-rails`, PyPI `foreman-fastapi`. |
-| 2   | Gen-UI library       | Ember Marquetry (`@ember-marquetry/*` 1.0). Foreman renders every generative UI part with the Marquetry renderer and catalog.                                                    |
-| 3   | UI stack             | Ember 6.12+, Joinery components and tokens, WarpDrive, Glint, `.gts`.                                                                                                          |
-| 4   | Servers              | A Node server, a Rails gem, a FastAPI package, and a browser-only mode (the loop runs in the browser; a thin proxy or the user's own key calls the model). One conformance suite. |
-| 5   | Chat                 | Foreman has its own thread and composer. It renders gen-UI parts with Marquetry. Gaps in Marquetry go upstream as issues, not forks.                                          |
-| 6   | Chat features        | Agent configuration per thread, speech to text, text to speech, an audio-reactive speech indicator, and a branded livery. The user said: "do the whole thing".                |
-| 7   | Turn model           | Strict turns with stop, multi-agent turns (round robin, moderator, handoff), human-in-the-loop steps (approval, form, choice), and history operations (edit, regenerate, branch). |
-| 8   | Agents               | Model providers, agent protocols (AG-UI, A2A, MCP), agent SDKs (Claude Agent SDK, Vercel AI SDK, LangGraph, OpenAI Agents SDK), CLI agents (ACP and stdio), open-weight models. |
-| 9   | State                | Switchyard machines: one session machine, one turn machine per turn, one tool-call machine per call. Server and client share the definitions in `@foreman-ts/machines`.        |
-| 10  | Voice                | Web Speech, cloud APIs (OpenAI, ElevenLabs, Deepgram), realtime duplex (OpenAI Realtime, Gemini Live) with barge-in, and local or open-weight (whisper.cpp, Kokoro, Piper, WASM). |
-| 11  | Speech indicator     | Driven by live amplitude (Web Audio analyser) of the microphone and of the TTS output. Presets: orb, bars, ring, waveform. Colors and shape come from the livery.             |
-| 12  | Livery               | Theme tokens (light and dark), agent persona (name, avatar, accent, greeting, voice, indicator), launcher shell (bubble, side panel, full page, inline), and a livery file with a JSON Schema. |
-| 13  | Open-weight models   | Ollama, vLLM and llama.cpp servers, WebLLM in the browser, and hosted open models (Groq, Together, Fireworks, OpenRouter).                                                      |
-| 14  | Skill model          | The Agent Skills format (`SKILL.md` folder) is native. Foreman adds optional fields: tools, rules, livery, model hints, triggers.                                              |
-| 15  | Skill store backends | Files (folder and git), database (Postgres and SQLite, with versions), HTTP registry and npm packages, browser (IndexedDB and memory).                                        |
-| 16  | Skill formats        | Read and write: `SKILL.md`, Cursor `.mdc` rules, `AGENTS.md`, `CLAUDE.md`, Copilot instructions, MCP prompts and tools, JSON and YAML.                                         |
-| 17  | Skill activation     | Progressive disclosure (`load_skill` tool), user toggles, rule triggers (glob, route, keyword, agent), and admin pinning.                                                       |
-| 18  | Registry             | Tools, rules, skills, agents, providers (credential references), MCP servers, hooks, liveries.                                                                                 |
-| 19  | Tool execution       | In the server process, by webhook, in the client over Dovetail, and on a developer machine through the CLI bridge.                                                            |
-| 20  | API                  | JSON:API resources with an OpenAPI document and one conformance suite, as in Scribe.                                                                                         |
-| 21  | CLI                  | `foreman` registers and manages from files or flags (`foreman apply`), chats in the terminal, runs a dev server and a bridge, and plugs into the `workbench` CLI.             |
-| 22  | Dovetail             | Token streams and turn state, presence and co-view, the offline queue, and notifications go over Dovetail.                                                                     |
-| 23  | Persistence          | Sessions, turns and messages are JSON:API resources in WarpDrive. Servers keep them in Postgres or SQLite. Dovetail pushes changes into the store.                             |
-| 24  | Safety               | Tool approval policy (auto, ask, deny, argument rules), host auth hooks and RBAC (Benchdog Authz adapter), budgets and limits, and an encrypted secrets vault.                 |
-| 25  | Observability        | An inspector panel, OpenTelemetry GenAI spans, session record and replay with an eval runner, and cost tracking.                                                               |
-| 26  | Token economy        | Prompt caching (stable prefix order and cache breakpoints), rolling summaries of old turns, trimmed tool output with a fetch handle, and retrieval memory (pgvector; Scribe when installed). |
-| 27  | Rate limits          | Token buckets per user and per API key (429 and `Retry-After`), provider limits with backoff, stricter limits on registry writes, and a pluggable store (memory, Redis, Postgres). |
-| 28  | Demo                 | As in Marquetry: recorded replays by default, the visitor's own key or OpenRouter sign-in for live calls, a voice demo, and a livery switcher.                                 |
-| 29  | Execution            | Cloud tasks, one wave at a time. A coordinator merges each wave into `feat/joe/foreman-v1` after the gate passes. See "Remote execution".                                      |
-| 30  | Autonomy and brand   | No check-ins. One draft PR. No merge, tag or publish. Return with `~/dev/ship-foreman.sh`. Follow the Workbench brand rules (see "Brand").                                     |
+| 2   | Gen-UI library       | Ember Marquetry (`@ember-marquetry/*` 1.0). Foreman renders every generative UI part with the Marquetry renderer and catalog.                                                                                             |
+| 3   | UI stack             | Ember 6.12+, Joinery components and tokens, WarpDrive, Glint, `.gts`.                                                                                                                                                     |
+| 4   | Servers              | A Node server, a Rails gem, a FastAPI package, and a browser-only mode (the loop runs in the browser; a thin proxy or the user's own key calls the model). One conformance suite.                                         |
+| 5   | Chat                 | Foreman has its own thread and composer. It renders gen-UI parts with Marquetry. Gaps in Marquetry go upstream as issues, not forks.                                                                                      |
+| 6   | Chat features        | Agent configuration per thread, speech to text, text to speech, an audio-reactive speech indicator, and a branded livery. The user said: "do the whole thing".                                                            |
+| 7   | Turn model           | Strict turns with stop, multi-agent turns (round robin, moderator, handoff), human-in-the-loop steps (approval, form, choice), and history operations (edit, regenerate, branch).                                         |
+| 8   | Agents               | Model providers, agent protocols (AG-UI, A2A, MCP), agent SDKs (Claude Agent SDK, Vercel AI SDK, LangGraph, OpenAI Agents SDK), CLI agents (ACP and stdio), open-weight models.                                           |
+| 9   | State                | Switchyard machines: one session machine, one turn machine per turn, one tool-call machine per call. Server and client share the definitions in `@foreman-ts/machines`.                                                   |
+| 10  | Voice                | Web Speech, cloud APIs (OpenAI, ElevenLabs, Deepgram), realtime duplex (OpenAI Realtime, Gemini Live) with barge-in, and local or open-weight (whisper.cpp, Kokoro, Piper, WASM).                                         |
+| 11  | Speech indicator     | Driven by live amplitude (Web Audio analyser) of the microphone and of the TTS output. Presets: orb, bars, ring, waveform. Colors and shape come from the livery.                                                         |
+| 12  | Livery               | Theme tokens (light and dark), agent persona (name, avatar, accent, greeting, voice, indicator), launcher shell (bubble, side panel, full page, inline), and a livery file with a JSON Schema.                            |
+| 13  | Open-weight models   | Ollama, vLLM and llama.cpp servers, WebLLM in the browser, and hosted open models (Groq, Together, Fireworks, OpenRouter).                                                                                                |
+| 14  | Skill model          | The Agent Skills format (`SKILL.md` folder) is native. Foreman adds optional fields: tools, rules, livery, model hints, triggers.                                                                                         |
+| 15  | Skill store backends | Files (folder and git), database (Postgres and SQLite, with versions), HTTP registry and npm packages, browser (IndexedDB and memory).                                                                                    |
+| 16  | Skill formats        | Read and write: `SKILL.md`, Cursor `.mdc` rules, `AGENTS.md`, `CLAUDE.md`, Copilot instructions, MCP prompts and tools, JSON and YAML.                                                                                    |
+| 17  | Skill activation     | Progressive disclosure (`load_skill` tool), user toggles, rule triggers (glob, route, keyword, agent), and admin pinning.                                                                                                 |
+| 18  | Registry             | Tools, rules, skills, agents, providers (credential references), MCP servers, hooks, liveries.                                                                                                                            |
+| 19  | Tool execution       | In the server process, by webhook, in the client over Dovetail, and on a developer machine through the CLI bridge.                                                                                                        |
+| 20  | API                  | JSON:API resources with an OpenAPI document and one conformance suite, as in Scribe.                                                                                                                                      |
+| 21  | CLI                  | `foreman` registers and manages from files or flags (`foreman apply`), chats in the terminal, runs a dev server and a bridge, and plugs into the `workbench` CLI.                                                         |
+| 22  | Dovetail             | Token streams and turn state, presence and co-view, the offline queue, and notifications go over Dovetail.                                                                                                                |
+| 23  | Persistence          | Sessions, turns and messages are JSON:API resources in WarpDrive. Servers keep them in Postgres or SQLite. Dovetail pushes changes into the store.                                                                        |
+| 24  | Safety               | Tool approval policy (auto, ask, deny, argument rules), host auth hooks and RBAC (Benchdog Authz adapter), budgets and limits, and an encrypted secrets vault.                                                            |
+| 25  | Observability        | An inspector panel, OpenTelemetry GenAI spans, session record and replay with an eval runner, and cost tracking.                                                                                                          |
+| 26  | Token economy        | Prompt caching (stable prefix order and cache breakpoints), rolling summaries of old turns, trimmed tool output with a fetch handle, and retrieval memory (pgvector; Scribe when installed).                              |
+| 27  | Rate limits          | Token buckets per user and per API key (429 and `Retry-After`), provider limits with backoff, stricter limits on registry writes, and a pluggable store (memory, Redis, Postgres).                                        |
+| 28  | Demo                 | As in Marquetry: recorded replays by default, the visitor's own key or OpenRouter sign-in for live calls, a voice demo, and a livery switcher.                                                                            |
+| 29  | Execution            | Cloud tasks, one wave at a time. A coordinator merges each wave into `feat/joe/foreman-v1` after the gate passes. See "Remote execution".                                                                                 |
+| 30  | Autonomy and brand   | No check-ins. One draft PR. No merge, tag or publish. Return with `~/dev/ship-foreman.sh`. Follow the Workbench brand rules (see "Brand").                                                                                |
 
 The user also said: "follow standard practice security to rate limit and keep tokens down, use
 normal compression strategies." Decisions 26 and 27 and ADR 0009 apply that.
@@ -95,60 +95,60 @@ package must build first.
 
 ## Packages
 
-| Package                          | Contents                                                                                                   |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `@foreman-ts/protocol`           | Session event types, `parseEvent` (the trust boundary), JSON:API resource types, the OpenAPI document.     |
-| `@foreman-ts/machines`           | Switchyard definitions of the session, turn and tool-call machines. No DOM, no Node APIs.                  |
-| `@foreman-ts/core`               | The agent loop: `Provider` and `Agent` interfaces, turn runner, tool router, approvals, budgets, context builder, prompt cache layout, compression. |
-| `@foreman-ts/provider-anthropic` | Anthropic Messages API, with cache breakpoints.                                                            |
-| `@foreman-ts/provider-openai`    | OpenAI and every OpenAI-compatible endpoint: OpenRouter, Ollama, vLLM, llama.cpp, Groq, Together, Fireworks. Tool-call format repair for open models. |
-| `@foreman-ts/provider-ollama`    | The native Ollama API (model pull, list, keep-alive).                                                      |
-| `@foreman-ts/provider-webllm`    | WebLLM in the browser (WebGPU).                                                                            |
-| `@foreman-ts/agent-ag-ui`        | Remote agents over AG-UI.                                                                                  |
-| `@foreman-ts/agent-a2a`          | Remote agents over A2A.                                                                                    |
-| `@foreman-ts/agent-mcp`          | An agent exposed as an MCP server, and the MCP client (stdio, Streamable HTTP) for tools, prompts and resources. |
-| `@foreman-ts/agent-sdk`          | Subpaths for the Claude Agent SDK, Vercel AI SDK agents, LangGraph and the OpenAI Agents SDK.              |
-| `@foreman-ts/agent-acp`          | CLI agents (Claude Code, Codex, Gemini CLI) over ACP and plain stdio. Node only.                          |
-| `@foreman-ts/skills`             | The skill model and JSON Schema, activation, and the format codecs (subpaths per format).                  |
-| `@foreman-ts/store-fs`           | Skill store on a folder or a git repo.                                                                     |
-| `@foreman-ts/store-sql`          | Skill store on Postgres and SQLite, with versions.                                                         |
-| `@foreman-ts/store-http`         | Skill store on a JSON:API registry, and skills from npm packages.                                          |
-| `@foreman-ts/store-browser`      | Skill store on IndexedDB and memory.                                                                       |
-| `@foreman-ts/registry`           | The registry of tools, rules, skills, agents, providers, MCP servers, hooks and liveries.                  |
-| `@foreman-ts/voice`              | STT and TTS adapter interfaces, Web Speech, cloud, realtime and local adapters, and the amplitude source.  |
-| `@foreman-ts/livery`             | The livery JSON Schema, token mapping onto Joinery, and personas.                                          |
-| `@foreman-ts/server`             | The Node server: JSON:API, sessions, the Dovetail bridge, rate limits, the vault, auth hooks, OTel.        |
-| `@foreman-ts/ember`              | Services, resources and the Joinery components (see "Components").                                         |
-| `@foreman-ts/inspector`          | The inspector panel (Ember addon).                                                                         |
-| `@foreman-ts/evals`              | Session recorder, replay provider and eval runner.                                                         |
-| `@foreman-ts/cli`                | The `foreman` binary and the `workbench` plugin.                                                           |
-| `@foreman-ts/authz-benchdog`     | Optional Benchdog Authz adapter.                                                                           |
-| `@foreman-ts/test-support`       | Harnesses, `FakeProvider`, `ScriptedAgent`, recorded streams, fake audio, and Dovetail fakes.              |
-| `@foreman-ts/conformance`        | The server conformance suite: HTTP requests and JSON fixtures, so Node, Ruby and Python run the same cases. |
-| `ruby/foreman-harness`, `ruby/foreman-rails` | The Ruby core and the Rails engine (ActiveRecord, ActionCable through Dovetail, Pundit hook).  |
-| `python/foreman-fastapi`         | The FastAPI package (SQLAlchemy, SSE and WebSocket through Dovetail, a policy hook).                      |
+| Package                                      | Contents                                                                                                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@foreman-ts/protocol`                       | Session event types, `parseEvent` (the trust boundary), JSON:API resource types, the OpenAPI document.                                                |
+| `@foreman-ts/machines`                       | Switchyard definitions of the session, turn and tool-call machines. No DOM, no Node APIs.                                                             |
+| `@foreman-ts/core`                           | The agent loop: `Provider` and `Agent` interfaces, turn runner, tool router, approvals, budgets, context builder, prompt cache layout, compression.   |
+| `@foreman-ts/provider-anthropic`             | Anthropic Messages API, with cache breakpoints.                                                                                                       |
+| `@foreman-ts/provider-openai`                | OpenAI and every OpenAI-compatible endpoint: OpenRouter, Ollama, vLLM, llama.cpp, Groq, Together, Fireworks. Tool-call format repair for open models. |
+| `@foreman-ts/provider-ollama`                | The native Ollama API (model pull, list, keep-alive).                                                                                                 |
+| `@foreman-ts/provider-webllm`                | WebLLM in the browser (WebGPU).                                                                                                                       |
+| `@foreman-ts/agent-ag-ui`                    | Remote agents over AG-UI.                                                                                                                             |
+| `@foreman-ts/agent-a2a`                      | Remote agents over A2A.                                                                                                                               |
+| `@foreman-ts/agent-mcp`                      | An agent exposed as an MCP server, and the MCP client (stdio, Streamable HTTP) for tools, prompts and resources.                                      |
+| `@foreman-ts/agent-sdk`                      | Subpaths for the Claude Agent SDK, Vercel AI SDK agents, LangGraph and the OpenAI Agents SDK.                                                         |
+| `@foreman-ts/agent-acp`                      | CLI agents (Claude Code, Codex, Gemini CLI) over ACP and plain stdio. Node only.                                                                      |
+| `@foreman-ts/skills`                         | The skill model and JSON Schema, activation, and the format codecs (subpaths per format).                                                             |
+| `@foreman-ts/store-fs`                       | Skill store on a folder or a git repo.                                                                                                                |
+| `@foreman-ts/store-sql`                      | Skill store on Postgres and SQLite, with versions.                                                                                                    |
+| `@foreman-ts/store-http`                     | Skill store on a JSON:API registry, and skills from npm packages.                                                                                     |
+| `@foreman-ts/store-browser`                  | Skill store on IndexedDB and memory.                                                                                                                  |
+| `@foreman-ts/registry`                       | The registry of tools, rules, skills, agents, providers, MCP servers, hooks and liveries.                                                             |
+| `@foreman-ts/voice`                          | STT and TTS adapter interfaces, Web Speech, cloud, realtime and local adapters, and the amplitude source.                                             |
+| `@foreman-ts/livery`                         | The livery JSON Schema, token mapping onto Joinery, and personas.                                                                                     |
+| `@foreman-ts/server`                         | The Node server: JSON:API, sessions, the Dovetail bridge, rate limits, the vault, auth hooks, OTel.                                                   |
+| `@foreman-ts/ember`                          | Services, resources and the Joinery components (see "Components").                                                                                    |
+| `@foreman-ts/inspector`                      | The inspector panel (Ember addon).                                                                                                                    |
+| `@foreman-ts/evals`                          | Session recorder, replay provider and eval runner.                                                                                                    |
+| `@foreman-ts/cli`                            | The `foreman` binary and the `workbench` plugin.                                                                                                      |
+| `@foreman-ts/authz-benchdog`                 | Optional Benchdog Authz adapter.                                                                                                                      |
+| `@foreman-ts/test-support`                   | Harnesses, `FakeProvider`, `ScriptedAgent`, recorded streams, fake audio, and Dovetail fakes.                                                         |
+| `@foreman-ts/conformance`                    | The server conformance suite: HTTP requests and JSON fixtures, so Node, Ruby and Python run the same cases.                                           |
+| `ruby/foreman-harness`, `ruby/foreman-rails` | The Ruby core and the Rails engine (ActiveRecord, ActionCable through Dovetail, Pundit hook).                                                         |
+| `python/foreman-fastapi`                     | The FastAPI package (SQLAlchemy, SSE and WebSocket through Dovetail, a policy hook).                                                                  |
 
 ## Components
 
 All components are in `@foreman-ts/ember` unless the row names another package.
 
-| Component              | What it does                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------------ |
-| `<Foreman::Chat>`      | The full chat: thread, composer, turn bar, agent picker, skills panel. It yields each part.      |
-| `<Foreman::Thread>`    | The turns of a session, with branches. Renders text as Marquetry markdown and gen-UI parts with the Marquetry renderer. |
-| `<Foreman::Turn>`      | One turn: author, persona, status from the turn machine, tool calls, cost.                       |
-| `<Foreman::Composer>`  | Text input, attachments, voice button. Locks when the agent holds the turn. Queues offline.     |
-| `<Foreman::TurnBar>`   | Stop, regenerate, edit, branch navigator, and who holds the turn.                                |
-| `<Foreman::AgentPicker>` | Selects and configures the agents of a thread, and the multi-agent mode.                       |
-| `<Foreman::SkillsPanel>` | Lists skills; toggles; shows pinned and triggered skills.                                      |
-| `<Foreman::ToolCall>`  | One tool call from the tool-call machine: arguments, progress, result, trimmed output handle.   |
-| `<Foreman::Approval>`  | A human-in-the-loop step: approve or deny, a Formwright form through Marquetry, or a choice.     |
-| `<Foreman::VoiceButton>` | Push to talk, toggle, and duplex modes.                                                        |
-| `<Foreman::SpeechIndicator>` | The audio-reactive indicator, presets orb, bars, ring, waveform, and a component slot.     |
-| `<Foreman::Launcher>`  | The embeddable shell: bubble, side panel, full page, inline.                                     |
-| `<Foreman::Livery>`    | Applies a livery: tokens, persona, launcher options.                                             |
-| `<Foreman::Presence>`  | The people in a session and who holds the turn (Dovetail presence).                              |
-| `<Foreman::Inspector>` (inspector) | Turns, prompts, cache hits, tool calls, tokens, cost, latency, machine state.        |
+| Component                          | What it does                                                                                                            |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `<Foreman::Chat>`                  | The full chat: thread, composer, turn bar, agent picker, skills panel. It yields each part.                             |
+| `<Foreman::Thread>`                | The turns of a session, with branches. Renders text as Marquetry markdown and gen-UI parts with the Marquetry renderer. |
+| `<Foreman::Turn>`                  | One turn: author, persona, status from the turn machine, tool calls, cost.                                              |
+| `<Foreman::Composer>`              | Text input, attachments, voice button. Locks when the agent holds the turn. Queues offline.                             |
+| `<Foreman::TurnBar>`               | Stop, regenerate, edit, branch navigator, and who holds the turn.                                                       |
+| `<Foreman::AgentPicker>`           | Selects and configures the agents of a thread, and the multi-agent mode.                                                |
+| `<Foreman::SkillsPanel>`           | Lists skills; toggles; shows pinned and triggered skills.                                                               |
+| `<Foreman::ToolCall>`              | One tool call from the tool-call machine: arguments, progress, result, trimmed output handle.                           |
+| `<Foreman::Approval>`              | A human-in-the-loop step: approve or deny, a Formwright form through Marquetry, or a choice.                            |
+| `<Foreman::VoiceButton>`           | Push to talk, toggle, and duplex modes.                                                                                 |
+| `<Foreman::SpeechIndicator>`       | The audio-reactive indicator, presets orb, bars, ring, waveform, and a component slot.                                  |
+| `<Foreman::Launcher>`              | The embeddable shell: bubble, side panel, full page, inline.                                                            |
+| `<Foreman::Livery>`                | Applies a livery: tokens, persona, launcher options.                                                                    |
+| `<Foreman::Presence>`              | The people in a session and who holds the turn (Dovetail presence).                                                     |
+| `<Foreman::Inspector>` (inspector) | Turns, prompts, cache hits, tool calls, tokens, cost, latency, machine state.                                           |
 
 ## Milestones
 
@@ -200,14 +200,14 @@ Each wave is one cloud run. Inside a run, agents work in parallel on non-overlap
 scopes, each on its own branch from `feat/joe/foreman-v1`. The coordinator merges them, runs
 the gate, and pushes.
 
-| Wave | Milestones   | File scopes (one agent each)                                                                 |
-| ---- | ------------ | -------------------------------------------------------------------------------------------- |
-| 1    | M0           | One agent: all shared files and the contract packages.                                       |
-| 2    | M1, M2, M3   | `core` + providers; `skills` + stores; `registry` + `server` + `agent-mcp`.                  |
-| 3    | M4, M5, M6   | `ember` thread and turns; `voice` + voice components; `livery` + Livery + Launcher.          |
-| 4    | M7, M8, M9   | agent adapters + `provider-webllm`; `ruby/` + `python/`; `cli`.                              |
-| 5    | M10          | `inspector`; `evals` + OTel + cost; memory + `authz-benchdog` + Scribe adapter.              |
-| 6    | M11, M12     | `docs-app` + site + demo; stories audit; the site repo and the Jig repo (other sources).     |
+| Wave | Milestones | File scopes (one agent each)                                                             |
+| ---- | ---------- | ---------------------------------------------------------------------------------------- |
+| 1    | M0         | One agent: all shared files and the contract packages.                                   |
+| 2    | M1, M2, M3 | `core` + providers; `skills` + stores; `registry` + `server` + `agent-mcp`.              |
+| 3    | M4, M5, M6 | `ember` thread and turns; `voice` + voice components; `livery` + Livery + Launcher.      |
+| 4    | M7, M8, M9 | agent adapters + `provider-webllm`; `ruby/` + `python/`; `cli`.                          |
+| 5    | M10        | `inspector`; `evals` + OTel + cost; memory + `authz-benchdog` + Scribe adapter.          |
+| 6    | M11, M12   | `docs-app` + site + demo; stories audit; the site repo and the Jig repo (other sources). |
 
 Only the coordinator changes shared root files and the lockfile, and only between merges. A
 package agent that needs a new dependency asks in its report.
@@ -223,6 +223,10 @@ M0 installs these so that later waves do not change the lockfile: `@anthropic-ai
 `hono` and `@hono/node-server`, `@ember-marquetry/*`, `@switchyard-ts/*`, `@harnessed-ts/*`,
 `@ember-joinery/*`, `@ember-formwright/ember`, `jig`. Check each name and version with
 `npm view` before you add it. Record any change in "Changes to the plan".
+
+M0 changed some names of this list (ADR 0012): ACP is `@agentclientprotocol/sdk`,
+`@opentelemetry/sdk-trace` replaces the deprecated `@opentelemetry/sdk-trace-base`, and Jig is
+`@jig-ts/*` (the npm package `jig` is another tool).
 
 ## Tests that need live services
 
@@ -284,4 +288,23 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
 
 ## Changes to the plan
 
-None yet.
+- 2026-12-03, M0 (ADR 0012): Jig is `@jig-ts/*` 0.2.0, not `jig` 0.3.0 (the npm package `jig`
+  is an unrelated tool). ACP is `@agentclientprotocol/sdk` (the Zed package is deprecated).
+  OpenTelemetry uses `@opentelemetry/sdk-trace` (the `-base` package is deprecated).
+  `@ember-formwright/ember` is ^1.3.0, because the Joinery and Marquetry Formwright adapters
+  ask for it. Each `@switchyard-ts/*` package is overridden to 0.6.0 for Jig, Marquetry and
+  Dovetail too.
+- 2026-12-03, M0 (ADR 0012): the third-party dependencies of later waves are `devDependencies`
+  of the root (Node) and of `test-app` (Ember). A later package adds the same range, and the
+  coordinator runs `pnpm install`, which changes only the importers of the lockfile. The
+  workspace uses pnpm 10.28.0. Dovetail packages are declared as `^1.0.0` and overridden to
+  `.vendor/`.
+- 2026-12-03, M0 (ADR 0013): the machine contract (states, events and their arguments), the
+  provider stream contract (`ProviderRequest`, `ProviderChunk`) and the skill and livery JSON
+  Schemas are in `@foreman-ts/protocol`. `@foreman-ts/skills` and `@foreman-ts/livery`
+  re-export the schemas. M0 chose the names of the machine events.
+- 2026-12-03, M0 (ADR 0014): the conformance cases are JSON with a matcher that has
+  placeholders. The session events are covered by `fixtures/events.json`. Until the gems and
+  the FastAPI package exist, the `ruby` and `python` steps test the Ruby and Python readers of
+  the suite in `packages/conformance/`, and the `conformance` step checks the cases against
+  the OpenAPI document and the fixtures.

@@ -1,0 +1,9 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/conformance" },
+    { "path": "./packages/machines" },
+    { "path": "./packages/protocol" },
+    { "path": "./packages/test-support" }
+  ]
+}

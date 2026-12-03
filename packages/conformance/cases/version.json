@@ -1,0 +1,23 @@
+{
+  "id": "version",
+  "title": "The server gives its protocol versions, with no token",
+  "covers": ["version"],
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/version",
+        "auth": "none"
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "$prefix:application/json"
+        },
+        "body": {
+          "versions": [1]
+        }
+      }
+    }
+  ]
+}

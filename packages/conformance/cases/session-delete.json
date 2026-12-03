@@ -1,0 +1,59 @@
+{
+  "id": "session-delete",
+  "title": "A deleted session is gone",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "round-robin"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session",
+            "attributes": {
+              "mode": "round-robin"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "path": "/foreman/sessions/${session}"
+      },
+      "expect": {
+        "status": 204
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${session}"
+      },
+      "expect": {
+        "status": 404,
+        "body": {
+          "errors": [
+            {
+              "status": "404",
+              "code": "not-found",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

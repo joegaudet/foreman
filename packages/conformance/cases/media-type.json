@@ -1,0 +1,39 @@
+{
+  "id": "media-type",
+  "title": "A body that is not JSON:API gets 415",
+  "covers": ["errors"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 415,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "errors": [
+            {
+              "status": "415",
+              "code": "unsupported-media-type",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
