@@ -1,0 +1,31 @@
+{
+  "id": "version-unsupported",
+  "title": "The server refuses a version that it does not support",
+  "covers": ["version", "errors"],
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions",
+        "headers": {
+          "foreman-version": "99"
+        }
+      },
+      "expect": {
+        "status": 400,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "errors": [
+            {
+              "status": "400",
+              "code": "unsupported-version",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,397 @@
+{
+  "$comment": "The session events (docs/protocol.md). The parseEvent of each language accepts each valid event as it is, and refuses each invalid input at its path (an empty path is the event itself).",
+  "valid": [
+    {
+      "name": "a token delta",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "token.delta",
+        "turn": "t1",
+        "message": "m1",
+        "text": "Hello"
+      }
+    },
+    {
+      "name": "a turn machine event with no argument",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "turn",
+        "id": "t1",
+        "event": "stream",
+        "args": []
+      }
+    },
+    {
+      "name": "a session machine event with a list of agents",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "session",
+        "id": "s1",
+        "event": "submit",
+        "args": [["agent-a", "agent-b"]]
+      }
+    },
+    {
+      "name": "the stop event of the session",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "session",
+        "id": "s1",
+        "event": "stop",
+        "args": []
+      }
+    },
+    {
+      "name": "a tool-call machine event with an optional reason",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "tool-call",
+        "id": "c1",
+        "event": "deny",
+        "args": ["Not safe"]
+      }
+    },
+    {
+      "name": "a human step of the kind form",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "turn",
+        "id": "t1",
+        "event": "requestHuman",
+        "args": ["form"]
+      }
+    },
+    {
+      "name": "a tool call for the client",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "tool.call",
+        "toolCall": "c1",
+        "turn": "t1",
+        "name": "getLocation",
+        "arguments": {
+          "precise": false
+        }
+      }
+    },
+    {
+      "name": "a tool result",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "tool.result",
+        "toolCall": "c1",
+        "ok": true,
+        "result": {
+          "lat": 44.6,
+          "lon": -63.6
+        }
+      }
+    },
+    {
+      "name": "a tool error",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "tool.result",
+        "toolCall": "c1",
+        "ok": false,
+        "error": {
+          "message": "Permission denied",
+          "code": "denied"
+        }
+      }
+    },
+    {
+      "name": "presence with the holder",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "presence",
+        "members": [
+          {
+            "id": "u1",
+            "kind": "user",
+            "name": "Ada"
+          },
+          {
+            "id": "agent-a",
+            "kind": "agent"
+          }
+        ],
+        "holder": "u1"
+      }
+    },
+    {
+      "name": "an approval notification",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "notification",
+        "kind": "approval-needed",
+        "title": "Approve the call",
+        "turn": "t1",
+        "toolCall": "c1"
+      }
+    },
+    {
+      "name": "a stream error",
+      "event": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "error",
+        "code": "budget-exceeded",
+        "message": "The budget of the session is spent"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "text that is not JSON",
+      "input": "{\"v\":1",
+      "path": ""
+    },
+    {
+      "name": "a list",
+      "input": [],
+      "path": ""
+    },
+    {
+      "name": "version 2",
+      "input": {
+        "v": 2,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "token.delta",
+        "turn": "t1",
+        "message": "m1",
+        "text": "x"
+      },
+      "path": "v"
+    },
+    {
+      "name": "an unknown type",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "magic"
+      },
+      "path": "type"
+    },
+    {
+      "name": "a negative seq",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": -1,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "token.delta",
+        "turn": "t1",
+        "message": "m1",
+        "text": "x"
+      },
+      "path": "seq"
+    },
+    {
+      "name": "a time that is not ISO 8601",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "today",
+        "type": "token.delta",
+        "turn": "t1",
+        "message": "m1",
+        "text": "x"
+      },
+      "path": "at"
+    },
+    {
+      "name": "an empty session id",
+      "input": {
+        "v": 1,
+        "session": "",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "token.delta",
+        "turn": "t1",
+        "message": "m1",
+        "text": "x"
+      },
+      "path": "session"
+    },
+    {
+      "name": "an unknown machine",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "robot",
+        "id": "x",
+        "event": "go",
+        "args": []
+      },
+      "path": "machine"
+    },
+    {
+      "name": "an event that the machine does not have",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "turn",
+        "id": "t1",
+        "event": "explode",
+        "args": []
+      },
+      "path": "event"
+    },
+    {
+      "name": "an inherited name as an event",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "session",
+        "id": "s1",
+        "event": "constructor",
+        "args": []
+      },
+      "path": "event"
+    },
+    {
+      "name": "a missing argument",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "turn",
+        "id": "t1",
+        "event": "fail",
+        "args": []
+      },
+      "path": "args"
+    },
+    {
+      "name": "a wrong turn mode",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "machine",
+        "machine": "session",
+        "id": "s1",
+        "event": "setMode",
+        "args": ["chaos"]
+      },
+      "path": "args[0]"
+    },
+    {
+      "name": "tool arguments that are a list",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "tool.call",
+        "toolCall": "c1",
+        "turn": "t1",
+        "name": "x",
+        "arguments": []
+      },
+      "path": "arguments"
+    },
+    {
+      "name": "a tool error with no error object",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "tool.result",
+        "toolCall": "c1",
+        "ok": false
+      },
+      "path": "error"
+    },
+    {
+      "name": "a presence member of an unknown kind",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "presence",
+        "members": [
+          {
+            "id": "u1",
+            "kind": "cat"
+          }
+        ],
+        "holder": null
+      },
+      "path": "members[0].kind"
+    },
+    {
+      "name": "an unknown notification kind",
+      "input": {
+        "v": 1,
+        "session": "s1",
+        "seq": 0,
+        "at": "2026-12-03T10:00:00.000Z",
+        "type": "notification",
+        "kind": "party",
+        "title": "x"
+      },
+      "path": "kind"
+    }
+  ]
+}

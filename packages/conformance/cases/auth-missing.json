@@ -1,0 +1,29 @@
+{
+  "id": "auth-missing",
+  "title": "A request with no token gets 401",
+  "covers": ["auth", "errors"],
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions",
+        "auth": "none"
+      },
+      "expect": {
+        "status": 401,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "errors": [
+            {
+              "status": "401",
+              "code": "unauthenticated",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
