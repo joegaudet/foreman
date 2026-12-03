@@ -2,7 +2,7 @@
 
 The cloud coordinator updates this file. See `docs/remote.md`.
 
-LOCK: none
+LOCK: wave 1 since 2026-12-03T22:08:46Z
 
 | Wave | Milestones | Status  | Merge SHA | Gate counts | Notes |
 | ---- | ---------- | ------- | --------- | ----------- | ----- |
