@@ -1,6 +1,7 @@
 # 0194: The page size error and the webhook body in Ruby and Python
 
-Status: accepted, 2026-12-04. Wave 7d, server2. It adds to ADR 0131 and ADR 0132.
+Status: accepted, 2026-12-04. Wave 7d, server2. It adds to ADR 0131 and ADR 0132. Amended by
+ADR 0196: the Node server has the page parameters, and the case is not pending.
 
 ## Context
 
