@@ -106,6 +106,22 @@ function restore(
   if (machine.state.value !== state) machine.restore({ configuration: [state] })
 }
 
+/**
+ * Sets context fields of a machine with no event. A plain write does not make the state dirty,
+ * so Ember would not render it (ADR 0030). `restore` with the same configuration and the new
+ * context does, and it runs no action.
+ */
+function setContext(
+  machine: {
+    snapshot(): { configuration: string[]; context?: Record<string, unknown> }
+    restore(snapshot: { configuration: string[]; context?: Record<string, unknown> }): unknown
+  },
+  fields: Record<string, unknown>,
+): void {
+  const snapshot = machine.snapshot()
+  machine.restore({ ...snapshot, context: { ...snapshot.context, ...fields } })
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -500,7 +516,7 @@ export class ChatSession {
       case 'session':
         if (raw['id'] !== this.id) return
         if (typeof a['mode'] === 'string' && a['mode'] !== this.machine.mode) {
-          this.machine.mode = a['mode'] as TurnMode
+          setContext(this.machine, { mode: a['mode'] })
         }
         if (typeof a['state'] === 'string') restore(this.machine, a['state'])
         if (isObject(a['skills'])) this.#applySkills(a['skills'])
@@ -532,7 +548,9 @@ export class ChatSession {
         call.trimmed = a['trimmed'] === true
         call.outputHandle = typeof a['outputHandle'] === 'string' ? a['outputHandle'] : null
         if (typeof a['state'] === 'string') restore(call.machine, a['state'])
-        if (typeof a['error'] === 'string') call.machine.reason = a['error']
+        if (typeof a['error'] === 'string' && a['error'] !== call.machine.reason) {
+          setContext(call.machine, { reason: a['error'] })
+        }
         return
       }
       case 'approval': {

@@ -119,6 +119,23 @@ module('Chat | Thread', function (hooks) {
     await turn.cost.should.equal('$0.0042, 0 in, 0 out')
   })
 
+  test('renders again when a tool-call resource changes only the reason (context only)', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.agentTurn({ id: 'a1', by: 'coder', state: 'awaitingTool' })
+    const call = (error: string | null) => ({
+      type: 'tool-call',
+      id: 'c1',
+      attributes: { name: 'search', arguments: {}, state: 'failed', error },
+      relationships: { turn: { data: { type: 'turn', id: 'a1' } } },
+    })
+    await s.fake.resource(call('The first reason.'))
+    const tool = new ThreadHarness(ember()).turns.nth(0).toolCalls.nth(0)
+    await tool.reason.should.equal('The first reason.')
+    await s.fake.resource(call('The second reason.'))
+    await tool.reason.should.equal('The second reason.')
+  })
+
   test('refuses an event that is not valid, and shows nothing of it', async function () {
     const session = s.session
     await render(<template><Thread @session={{session}} /></template>)

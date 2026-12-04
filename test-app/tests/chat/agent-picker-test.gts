@@ -17,6 +17,17 @@ module('Chat | AgentPicker', function (hooks) {
     s.session.stop()
   })
 
+  test('renders again when a session resource changes only the mode (context only)', async function () {
+    const session = s.session
+    await render(<template><AgentPicker @session={{session}} /></template>)
+    const picker = new AgentPickerHarness(ember())
+    await picker.mode.should.equal('strict')
+    await s.fake.resource({ type: 'session', id: 's1', attributes: { mode: 'moderator' } })
+    await picker.state.should.equal('idle')
+    await picker.mode.should.equal('moderator')
+    await picker.order.should.equal('Next answer: Planner (the moderator).')
+  })
+
   test('lists the agents, and selects the first one', async function () {
     const session = s.session
     await render(<template><AgentPicker @session={{session}} /></template>)
