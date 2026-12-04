@@ -271,6 +271,24 @@ importers:
       '@embroider/vite':
         specifier: ^1.8.1
         version: 1.8.3(@babel/core@7.29.17)(@embroider/core@4.6.11(@glint/template@1.11.1))(@glint/template@1.11.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1))
+      '@foreman-ts/agent-a2a':
+        specifier: workspace:*
+        version: link:../packages/agent-a2a
+      '@foreman-ts/agent-acp':
+        specifier: workspace:*
+        version: link:../packages/agent-acp
+      '@foreman-ts/agent-ag-ui':
+        specifier: workspace:*
+        version: link:../packages/agent-ag-ui
+      '@foreman-ts/agent-mcp':
+        specifier: workspace:*
+        version: link:../packages/agent-mcp
+      '@foreman-ts/agent-sdk':
+        specifier: workspace:*
+        version: link:../packages/agent-sdk
+      '@foreman-ts/cli':
+        specifier: workspace:*
+        version: link:../packages/cli
       '@foreman-ts/core':
         specifier: workspace:*
         version: link:../packages/core
@@ -280,18 +298,45 @@ importers:
       '@foreman-ts/evals':
         specifier: workspace:*
         version: link:../packages/evals
+      '@foreman-ts/inspector':
+        specifier: workspace:*
+        version: link:../packages/inspector
       '@foreman-ts/livery':
         specifier: workspace:*
         version: link:../packages/livery
+      '@foreman-ts/memory':
+        specifier: workspace:*
+        version: link:../packages/memory
       '@foreman-ts/protocol':
         specifier: workspace:*
         version: link:../packages/protocol
       '@foreman-ts/provider-anthropic':
         specifier: workspace:*
         version: link:../packages/provider-anthropic
+      '@foreman-ts/provider-ollama':
+        specifier: workspace:*
+        version: link:../packages/provider-ollama
       '@foreman-ts/provider-openai':
         specifier: workspace:*
         version: link:../packages/provider-openai
+      '@foreman-ts/provider-webllm':
+        specifier: workspace:*
+        version: link:../packages/provider-webllm
+      '@foreman-ts/registry':
+        specifier: workspace:*
+        version: link:../packages/registry
+      '@foreman-ts/server':
+        specifier: workspace:*
+        version: link:../packages/server
+      '@foreman-ts/skills':
+        specifier: workspace:*
+        version: link:../packages/skills
+      '@foreman-ts/store-browser':
+        specifier: workspace:*
+        version: link:../packages/store-browser
+      '@foreman-ts/store-fs':
+        specifier: workspace:*
+        version: link:../packages/store-fs
       '@foreman-ts/test-support':
         specifier: workspace:*
         version: link:../packages/test-support

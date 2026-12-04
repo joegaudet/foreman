@@ -58,11 +58,12 @@ export default {
 ```
 
 ```bash
-ANTHROPIC_API_KEY=... foreman dev --port 4000 --module foreman.server.mjs -f foreman.config.ts
+ANTHROPIC_API_KEY=... foreman dev --port 4000 --user joe --module foreman.server.mjs -f foreman.config.ts
 ```
 
-The dev server accepts one token: `--token`, then `FOREMAN_TOKEN`, then `dev`. Check the
-agent with `foreman agent list`.
+The dev server accepts one token: `--token`, then `FOREMAN_TOKEN`, then `dev`. The principal of
+that token is the `--user` (default `dev`). Check the agent with `foreman agent list`, and the
+principal with `foreman whoami`.
 
 ## 3. Connect the session
 
@@ -107,7 +108,8 @@ export default class SupportChat extends Component<{ Args: Args }> {
 ```
 
 The session id comes from `POST /foreman/sessions`. The agent id is the id of the agent
-resource. `ChatSession.for(owner, options)` stops the session when the owner is destroyed.
+resource. The `user` of the connection is the id of the principal of the token (`joe` here): the
+server makes it the `authorId` of each user turn. `ChatSession.for(owner, options)` stops the session when the owner is destroyed.
 
 The Dovetail SyncClient comes from `@dovetail-ts/core`. See the
 [Dovetail guide](https://joegaudet.com/dovetail/guide/) for its transport and its queue. Give
@@ -130,7 +132,8 @@ import { Chat, Launcher, Livery } from '@foreman-ts/ember'
 `<Livery>` with no `@livery` applies the default Foreman livery. `<Launcher>` puts the chat in a
 side panel with a trigger. `<Chat>` shows the thread, the turn bar, the composer, the people,
 the agent picker and the skills panel. Type a message, and the agent answers. The composer
-locks while the agent holds the turn.
+locks while the agent holds the turn. The **Stop** button of the turn bar stops the turn, and the
+turn bar shows the cost of the session.
 
 ## 5. Test it
 

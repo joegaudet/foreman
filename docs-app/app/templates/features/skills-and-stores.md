@@ -9,37 +9,43 @@ server and in a browser.
 import { parseSkill, validateSkill } from '@foreman-ts/skills'
 
 const skill = parseSkill({ name: 'pdf-forms', description: 'Fill PDF forms.', body: '...' })
-validateSkill({ name: 'Bad Name' }) // { ok: false, issues: [{ path: '/name', ... }] }
+const result = validateSkill({ name: 'Bad Name' })
 ```
+
+`result` is `{ ok: false, issues: [{ path: '/name', ... }] }`.
 
 ## Activation
 
 ```ts
-import {
-  activateSkills,
-  activeSkillsText,
-  loadSkill,
-  loadSkillTool,
-  skillIndex,
-} from '@foreman-ts/skills'
+import { activateSkills, activeSkillsText, loadSkillRunner, skillIndex } from '@foreman-ts/skills'
 
 const activations = activateSkills(
   skills,
   { files: ['a.pdf'], route: 'admin.users', message, agent },
   { toggles: { billing: false }, pinned: ['house-style'] },
 )
-skillIndex(activations) // names and descriptions, for the prompt
-activeSkillsText(activations) // the full text of the pinned and the triggered skills
-loadSkillTool() // the definition of the load_skill tool
-loadSkill(activations, { name: 'billing' }) // the result of a load_skill call
+const index = skillIndex(activations)
+const text = activeSkillsText(activations)
+const tool = loadSkillRunner(() => activations)
 ```
 
 Each skill gets a state: `pinned`, `triggered`, `available` or `off`. A pin of an admin wins
 over a toggle of the user, and a toggle wins over a trigger. A trigger matches a glob of a file,
 a route and its child routes, a keyword (a whole word), or an agent id.
 
-In the chat, `<SkillsPanel>` shows the skills, the pins and the triggers, and toggles a skill.
-The server has no route for a skill toggle of one session yet.
+| Value   | What it has                                                           |
+| ------- | --------------------------------------------------------------------- |
+| `index` | The name and the description of each skill that is on, for the prompt |
+| `text`  | The full text of the pinned and the triggered skills                  |
+| `tool`  | The `load_skill` tool with its `run`, for the tools of an agent       |
+
+The model calls `load_skill` with a `name`, and an optional `file` of the skill folder. A
+skill that is off or unknown gives an error result. A function as the argument reads the
+activations at each call, so a toggle between turns applies. The Node server gives
+`load_skill` to each `LoopAgent` that has a skill index.
+
+In the chat, `<SkillsPanel>` shows the skills, the pins and the triggers. A toggle applies only
+to its session: see [chat and turns](chat-and-turns.md).
 
 ## The formats
 
@@ -60,8 +66,8 @@ Each codec has `encode(skill)` and `decode(value, options)`. `encode` gives
 ```ts
 import { cursorRule } from '@foreman-ts/skills/cursor'
 
-const { value, lost, path } = cursorRule.encode(skill)
-const back = cursorRule.decode(value, { path })
+const encoded = cursorRule.encode(skill)
+const back = cursorRule.decode(encoded.value, { path: encoded.path })
 ```
 
 ## The stores
@@ -76,14 +82,20 @@ const back = cursorRule.decode(value, { path })
 | `@foreman-ts/store-browser` | `indexedDbSkillStore`, `memorySkillStore`  | Yes               |
 
 ```ts
-import { folderSkillStore } from '@foreman-ts/store-fs'
 import { indexedDbSkillStore } from '@foreman-ts/store-browser'
+
+const browser = await indexedDbSkillStore({ database: 'foreman-skills' })
+await browser.put({ name: 'pdf-forms', description: 'Fill PDF forms.', body: '...' })
+const versions = await browser.versions('pdf-forms')
+```
+
+On Node, a folder store has the same API:
+
+```ts
+import { folderSkillStore } from '@foreman-ts/store-fs'
 
 const folder = folderSkillStore({ dir: '.agents/skills' })
 await folder.put({ name: 'pdf-forms', description: 'Fill PDF forms.', body: '...' })
-
-const browser = await indexedDbSkillStore({ database: 'foreman-skills' })
-await browser.versions('pdf-forms') // [{ version: 1, updatedAt }]
 ```
 
 A package gives skills to `npmSkillStore` with `"foreman": { "skills": "skills" }` in its

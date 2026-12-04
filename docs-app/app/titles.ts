@@ -11,6 +11,12 @@ const NAMES: Record<string, string> = {
   nestjs: 'NestJS',
   openfeature: 'OpenFeature',
   fastapi: 'FastAPI',
+  'ag-ui': 'AG-UI',
+  a2a: 'A2A',
+  mcp: 'MCP',
+  openai: 'OpenAI',
+  webllm: 'WebLLM',
+  'agent-sdks': 'Agent SDKs',
 }
 
 /**

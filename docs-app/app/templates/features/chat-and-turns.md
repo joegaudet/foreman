@@ -4,9 +4,36 @@ The chat of `@foreman-ts/ember` is turn based. A session machine holds who has t
 turn has a turn machine, and each tool call has a tool-call machine. The server is the
 authority: it sends each machine event, and the client applies it.
 
+## The connection
+
+A `ChatConnection` carries the events and the resources to the session, and sends the commands
+of the user.
+
+| Connection                 | Use                                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `feed.connection(options)` | A server: Dovetail for the events, HTTP for the commands. See [Dovetail](dovetail.md). |
+| `LocalConnection`          | No server: the agent runs in the page (decision 4, ADR 0143).                          |
+| `FakeChatConnection`       | Tests and stories. See [testing](../testing/index.md).                                 |
+
+```ts
+import { LocalConnection } from '@foreman-ts/ember'
+
+const connection = new LocalConnection({
+  session: 'session-1',
+  user: 'ana',
+  agent: 'planner',
+  agentFor: () => agent, // the core Agent that answers, for example a LoopAgent
+})
+```
+
+`LocalConnection` keeps no state on a server, so a new page starts a new session. It sends
+`message`, `stop` and `answer`. It refuses `edit`, `regenerate`, `mode`, `skill` and
+`tool-result`. `session.commandError` holds the message, and `<Chat>` with no block shows it.
+It sends no attachments, and it reads each answer other than `approve` as `deny`.
+
 ## The session
 
-`ChatSession` is the client copy of one session (ADR 0031). It takes a `ChatConnection`.
+`ChatSession` is the client copy of one session (ADR 0031).
 
 ```ts
 import { ChatSession } from '@foreman-ts/ember'
@@ -14,14 +41,12 @@ import { ChatSession } from '@foreman-ts/ember'
 const session = ChatSession.for(this, {
   id: 'session-1',
   user: { id: 'ana', name: 'Ana' },
-  connection, // ForemanFeed#connection(...), or your own ChatConnection
+  connection, // a ChatConnection (see the table)
   agents: [
     { id: 'planner', name: 'Planner', persona: { name: 'Ada', accent: '#2563eb' } },
     { id: 'coder', name: 'Coder' },
   ],
-  skills: [
-    { id: 'style', name: 'House style', description: 'Our style.', pinned: true, enabled: true },
-  ],
+  skills: [{ id: 'style', name: 'Style', description: 'Ours.', pinned: true, enabled: true }],
   tools: { now: () => new Date().toISOString() }, // tools that run in this client
 })
 ```
@@ -33,24 +58,24 @@ the visible branch), and `turn.state` (`pending`, `streaming`, `awaitingTool`,
 
 ## The components
 
-| Component     | What it does                                                       |
-| ------------- | ------------------------------------------------------------------ |
-| `Chat`        | The full chat. With a block, it yields each part for your layout.  |
-| `Thread`      | The turns of the visible path, with markdown and gen-UI parts.     |
-| `Turn`        | One turn: author, persona, status, tool calls, cost.               |
-| `Composer`    | Text input, attachments and actions. Locks while an agent answers. |
-| `TurnBar`     | Stop, regenerate, edit, the branch navigator, and the holder.      |
-| `AgentPicker` | The agents of the next message, and the turn mode.                 |
-| `SkillsPanel` | The skills, with toggles, pins and triggers.                       |
-| `ToolCall`    | One tool call: arguments, state, result, trimmed output handle.    |
-| `Approval`    | A human step: approve or deny, a choice, or a form.                |
-| `Presence`    | The people in the session and who holds the turn.                  |
+| Component     | What it does                                                                |
+| ------------- | --------------------------------------------------------------------------- |
+| `Chat`        | The full chat. With a block, it yields each part for your layout.           |
+| `Thread`      | The turns of the visible path, with markdown and gen-UI parts.              |
+| `Turn`        | One turn: author, persona, status, tool calls, cost.                        |
+| `Composer`    | Text input, attachments and actions. Locks while an agent answers.          |
+| `TurnBar`     | Stop, regenerate, edit, the branch navigator, the holder, the session cost. |
+| `AgentPicker` | The agents of the next message, and the turn mode.                          |
+| `SkillsPanel` | The skills, with toggles, pins and triggers.                                |
+| `ToolCall`    | One tool call: arguments, state, result, trimmed output handle.             |
+| `Approval`    | A human step: approve or deny, a choice, or a form.                         |
+| `Presence`    | The people in the session and who holds the turn.                           |
 
 ```gts
 import { Chat } from '@foreman-ts/ember'
 
-<template>
-  <Chat @session={{this.session}} as |c|>
+const ChatPage = <template>
+  <Chat @session={{session}} as |c|>
     <c.Thread />
     <c.TurnBar />
     <c.Composer />
@@ -62,50 +87,87 @@ The package exports each component by name. There are no `Foreman::*` re-exports
 
 ## Strict turns and stop
 
-The composer locks while an agent holds the turn (`session.agentsHoldTurn`). The stop button of
-the turn bar sends the `stop` command. **The HTTP API has no stop route yet**, so the
-`ForemanFeed` connection cannot stop a run on the server. The Node runtime can stop the runs of
-a session in code (`runtime.stop(sessionId)`).
+The composer locks while an agent holds the turn (`session.agentsHoldTurn`). The stop button
+of the turn bar calls `session.stopAgents()`. It names the agent turn that runs, and the
+connection sends `POST /foreman/turns/{id}/stop` (ADR 0101, ADR 0140). The turn and its running
+tool calls go to `cancelled`, and the session goes to `idle`.
 
 ## Multi-agent turns
 
 The session has a turn mode: `strict`, `round-robin`, `moderator` or `handoff` (`MODE_LABELS`
-has the labels). `session.setMode(mode)` asks the server for a new mode; only an idle session
+has the labels). `session.setMode(mode)` asks the server for a new mode. Only an idle session
 can change it. `session.selectAgents(ids)` sets the agents of the next message.
 
-- `strict`: the first selected agent answers.
-- `round-robin`: each selected agent answers, in order.
-- `moderator` and `handoff`: the first agent answers, and the server can give the turn to
-  another agent (`handOff`, then `acceptHandoff`).
+| Mode                      | Who answers                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------- |
+| `strict`                  | The first selected agent.                                                                         |
+| `round-robin`             | Each selected agent, in order.                                                                    |
+| `moderator` and `handoff` | The first agent. The server can give the turn to another agent (`handOff`, then `acceptHandoff`). |
 
-`agentsFor(mode, selected)` gives the agents of a message. The client sends them in order.
-The Node server takes one agent for each agent turn over HTTP, so a multi-agent reply is a
-series of agent turns.
+`agentsFor(mode, selected)` gives the agents of a message. With two agents or more, the
+connection sends one `POST /foreman/turns` with the `agents` relationship in order and the
+`mode` (ADR 0122, ADR 0140). The server makes one agent turn for each agent, and each turn has
+the turn before it as `parent`. A stop ends the queue. A new turn while an agent holds the turn
+gets 409 `session-busy`.
+
+## Attachments
+
+The composer keeps the `File` of each attachment. When the message goes, the connection makes an
+`attachment` resource and sends the bytes to `POST /foreman/attachments/{id}/content`. The `file`
+part of the message gets the `url` of the server (ADR 0120, ADR 0140). The Node server
+refuses a file above `maxAttachmentBytes` (default 10 MiB) with 422.
+
+## Skills of a session
+
+A toggle in the `SkillsPanel` calls `session.toggleSkill(id, enabled)`. The session keeps the
+names in `session.sessionSkills` (`{ enabled, disabled }`), and the connection sends a PATCH of
+`session.skills` (ADR 0141). A pinned skill stays on. When the server refuses the change, the
+toggle goes back.
+
+## Cost
+
+`session.costUsd` and `session.usage` come from the session resource. The turn bar shows them,
+for example `Session: $0.04, 18,200 in, 2,150 out`. Each turn shows its own cost.
 
 ## Human in the loop
 
 A tool with the policy `ask` puts the turn in `awaitingHuman`. The server makes an approval
 resource, and `<Approval>` shows it:
 
-- `approval`: approve or deny. The answer is `approve` or `deny`.
-- `choice`: one of the `options`.
-- `form`: one input for each name in `options`. The form uses the Marquetry Joinery `Input`,
-  not Formwright yet.
+| Kind       | What the person does                                | The answer          |
+| ---------- | --------------------------------------------------- | ------------------- |
+| `approval` | Approve or deny.                                    | `approve` or `deny` |
+| `choice`   | Select one of the `options`.                        | The option          |
+| `form`     | Fill one required field for each name in `options`. | `{ name: value }`   |
+
+A form step is a Formwright form, rendered with Marquetry (ADR 0147). A submit with an empty
+field shows the errors and sends nothing.
 
 `session.answer(approval, answer)` sends the answer. The approval machine shows `sending`,
 then `answered`, or `failed` with the error.
 
+An agent can also ask for a form: `AgentTurn.askForm` sends the `form` agent event, and the
+`form` function of the run options gives the answer (ADR 0158). The AG-UI and MCP adapters use
+it for interrupts and elicitations. See [AG-UI](../agents/ag-ui.md) and
+[MCP](../agents/mcp.md).
+
 ## History
 
-- `session.edit(turn)` puts a user turn in the composer. The next send makes a new branch at
-  the parent of the turn.
-- `session.regenerate(turn)` asks the agent of a turn for a new answer: a new branch.
-- `session.selectBranch(turn)` shows another branch. The turn bar has the branch navigator.
+| Call                         | What it does                                                                                                   |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `session.edit(turn)`         | Puts a user turn in the composer. The next send makes a new user turn at the parent of the turn: a new branch. |
+| `session.regenerate(turn)`   | Asks the agent of a turn for a new answer at the parent of the turn: a new branch.                             |
+| `session.selectBranch(turn)` | Shows another branch. The turn bar has the branch navigator.                                                   |
+
+## Message parts
+
+The thread shows the `text`, `ui` and `file` parts, and the tool calls of the turn. It does not
+show the `thinking` and `tool-result` parts. See [generative UI](generative-ui.md).
 
 ## Offline
 
 While the connection is closed, a new message waits in the outbox (`OutboxMachine`). It goes
-when the connection opens again. Edits do not wait.
+when the connection opens again, with no attachments. Edits do not wait.
 
 ## Notifications
 
@@ -115,4 +177,6 @@ when the connection opens again. Edits do not wait.
 
 ## Not done
 
-A skill toggle for one session has no server route yet, and attachments have no upload route.
+The Node server does not make an approval from the `form` agent event yet. So a form from an
+AG-UI interrupt or an MCP elicitation reaches `<Approval>` only when the host makes the
+approval resource.

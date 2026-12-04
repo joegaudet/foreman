@@ -10,8 +10,18 @@ A tool runs in one of four places. The `execution` attribute of the tool resourc
 | `client`  | In the browser of the user    | A `ClientTool` of the `ChatSession`, over Dovetail |
 | `bridge`  | On the machine of a developer | `foreman bridge` of the CLI                        |
 
-Each call goes through the approval policy of the tool first: `auto`, `ask` or `deny`, with
-argument rules. See [safety](safety.md).
+Each call goes through two checks before it runs:
+
+1. The arguments must match the `inputSchema` of the tool (JSON Schema, draft 2020-12). A call
+   with bad arguments fails, and nobody is asked to approve it. The model gets an error that
+   names each problem, and can call the tool again in the next step.
+2. The approval policy of the tool: `auto`, `ask` or `deny`, with argument rules. See
+   [safety](safety.md).
+
+An `ask` call waits for the answer of a person (`PATCH /foreman/approvals/{id}`). The server
+then sends the session event `tool.resume`, and the run that waits for the answer runs or
+denies the call. After a restart of the Node server, the answer runs the call, and the turn
+ends. See [the Node server](../servers/node.md).
 
 ## In the server
 
@@ -22,7 +32,7 @@ const server = createForemanServer({
   authenticate,
   tools: {
     add: ({ a, b }) => Number(a) + Number(b),
-    lookup: async ({ id }, { session, signal }) => orders.find(String(id), { signal }),
+    lookup: async ({ id }, { signal }) => orders.find(String(id), { signal }),
   },
 })
 ```
@@ -39,10 +49,15 @@ const server = createForemanServer({
 })
 ```
 
-The tool resource has a `webhookUrl`. `callWebhook` sends a POST with
+The tool resource has a `webhookUrl`. The body of the POST is
+`{ session, turn, toolCall, name, arguments }`. The result is the `result` field of the JSON
+answer, or the whole answer when it has no `result`. `callWebhook`
+sends the POST with
 `Foreman-Signature: t=<seconds>,v1=<HMAC-SHA256>`. It sends no request to a host that is not on
 the allow list, needs `https:`, does not follow a redirect, and limits the size of the answer.
-The receiver checks the signature with `verifyWebhookSignature(secret, header, body)`.
+The receiver checks the signature with `verifyWebhookSignature(secret, header, body)`. The Rails
+engine and the FastAPI package take a `Webhooks` client with the same rules. See
+[Rails](../servers/rails.md) and [FastAPI](../servers/fastapi.md).
 
 ## In the client
 
@@ -63,23 +78,24 @@ The server waits for the result for 60 s (`clientToolTimeoutMs`). The bridge ref
 
 ## On a developer machine
 
-```js
-// tools.mjs
+```ts
+// tools.mts
 import { readFile } from 'node:fs/promises'
+import type { BridgeModule } from '@foreman-ts/cli'
 
 export default {
   tools: {
     read_file: {
       description: 'Reads a file on the machine of the developer.',
       inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
-      run: ({ path }) => readFile(path, 'utf8'),
+      run: ({ path }) => readFile(String(path), 'utf8'),
     },
   },
-}
+} satisfies BridgeModule
 ```
 
 ```bash
-foreman bridge --module tools.mjs --register
+foreman bridge --module tools.mts --register
 ```
 
 The bridge connects out to the server, joins the room of each session, runs each `bridge` call
@@ -88,7 +104,7 @@ that is still `running`, and sends the result.
 ## MCP tools
 
 `connectMcp(...).toolHandlers()` of `@foreman-ts/agent-mcp` gives a server handler for each
-tool of an MCP server. See [agent protocols](agent-protocols.md).
+tool of an MCP server. See [MCP](../agents/mcp.md).
 
 ## Long output
 
@@ -97,6 +113,6 @@ handle, and the `fetch_output` tool to read more. See [token economy](token-econ
 
 ## Not done
 
-The Rails and FastAPI servers have no webhook tools. Tool results are not in the model history
-as their own message part yet. The arguments of a call are not checked against the JSON Schema
-of the tool yet.
+Only the core turn runner (`LoopAgent` and `AgentTurn`) checks the arguments against the
+`inputSchema`. The `runTurn` seam of the Node server and the runtimes of Rails and FastAPI do not
+check them.

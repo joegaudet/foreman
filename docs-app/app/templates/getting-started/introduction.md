@@ -10,6 +10,8 @@ A foreman directs the crew at the bench. The crew here is the agents.
 ## Status
 
 Foreman is on the bench. The packages are at version 0.0.0, and they are not on npm yet. The
+first release comes after the release of Dovetail. [Installation](installation.md) tells you how
+to build Foreman from the repository. The
 [plan](https://github.com/joegaudet/foreman/blob/main/docs/plan.md) has each decision, and
 [the progress file](https://github.com/joegaudet/foreman/blob/main/docs/progress.md) lists
 what is not done. Each page of this guide tells you when a part is not done.

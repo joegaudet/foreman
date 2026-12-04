@@ -1,8 +1,8 @@
 # The CLI
 
 `@foreman-ts/cli` is the `foreman` binary. It registers and manages the resources of the
-registry, applies a config file, chats with an agent in the terminal, runs a local dev server,
-and runs a tool bridge on a developer machine. It is also a plugin of the `workbench` CLI.
+registry, applies a config file, chats with an agent in the terminal, runs evals, runs a local
+dev server, and runs a tool bridge on a developer machine. It is also a plugin of the `workbench` CLI.
 
 ```bash
 npm install --global @foreman-ts/cli
@@ -60,12 +60,50 @@ with the same file changes nothing.
 ## Chat
 
 ```bash
-FOREMAN_USER=joe foreman chat --agent Helper
-foreman chat --user joe --message "Write the release notes."
+foreman whoami
+foreman chat --agent Helper
+foreman chat --agent Helper,Critic --message "Review the release notes."
 ```
 
-The chat streams the agent turn and asks you to approve or deny each tool call that needs an
-approval. Type `/exit` to stop. The chat shows text only, and has no stop.
+`foreman whoami` writes the id of the user of the token. The chat uses that id for each user
+turn, so a token is enough to chat.
+
+| Flag                   | What it does                                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| `-a, --agent <names>`  | The agent, by name or id. `a,b` sends a multi-agent turn. Default: the only agent.                    |
+| `-u, --user <id>`      | The user. Default: `FOREMAN_USER`, then `foreman whoami`. Use it for a server with no `whoami` route. |
+| `-s, --session <id>`   | Continue this session. Default: a new session.                                                        |
+| `--title <title>`      | The title of a new session.                                                                           |
+| `-m, --message <text>` | Send one message, wait for the turn, and stop.                                                        |
+
+On a terminal, the chat is an Ink UI. It streams the agent turn, and shows the thinking text,
+each tool call and its state, and the members of the session.
+
+| Key      | What it does                        |
+| -------- | ----------------------------------- |
+| Enter    | Sends the message.                  |
+| Esc      | Stops the current turn.             |
+| `y`, `n` | Approves or denies the tool call.   |
+| `/exit`  | Ends the chat. Ctrl+C also ends it. |
+
+With `--message`, or with a stdin that is not a terminal, the chat writes plain lines, so
+scripts and pipes get the same output. Ctrl+C then stops the current turn. A stop of a
+multi-agent turn also ends its queue.
+
+The chat and the bridge get the events over Dovetail on the SSE transport. After a network
+drop, the link connects again and joins each room again from its last cursor. So the events of
+the drop come after the reconnect. The link sends a ping each 30 seconds.
+
+## Evals
+
+```bash
+foreman eval evals.mjs
+```
+
+The default export of the module is the config of
+[`runEval`](../features/observability.md), or a function that gives it. The config holds
+provider objects, so the module is JavaScript. The command writes the report. The exit code is
+1 when a check fails.
 
 ## The dev server
 
@@ -90,5 +128,9 @@ A tool with `execution: 'bridge'` runs on the machine of the developer. See
 
 `runCli(argv, io)` runs one command line and gives the exit code. `io` can hold `fetch`,
 `stdout`, `stderr`, `stdin`, `env` and `cwd`, so a test can run the CLI in process.
-`@foreman-ts/cli/workbench` is the plugin of the `workbench` CLI (contract version 1). The plugin
-shape is a proposal until the `workbench` CLI agrees it.
+
+## The workbench plugin
+
+`@foreman-ts/cli/workbench` is the plugin of the `workbench` CLI (contract version 1):
+`workbench foreman <command>` runs a `foreman` command. The plugin gives the version of the
+package from its `package.json`, and lists each command, `eval` and `whoami` included.

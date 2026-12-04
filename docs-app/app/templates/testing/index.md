@@ -57,6 +57,7 @@ resources, and reads the commands that the session sent.
 
 ```ts
 import { settled } from '@ember/test-helpers'
+import { ChatSession } from '@foreman-ts/ember'
 import { ConnectionHarness, FakeChatConnection } from '@foreman-ts/test-support'
 
 const fake = new FakeChatConnection({ session: 's1', settle: settled })
@@ -125,8 +126,16 @@ Each suite gives a list of cases `{ name, run }` and does not depend on a test r
 
 ```ts
 import { agentContract } from '@foreman-ts/core/contract'
+import type { ContractContext } from '@foreman-ts/core/contract'
 
-for (const c of agentContract({ create: context => makeAgent(context.scenario) })) it(c.name, c.run)
+const create = (context: ContractContext) => makeAgent(context.scenario)
+for (const c of agentContract({ create })) it(c.name, c.run)
+```
+
+The guide tests do the same in QUnit: `docs-app/tests/guide/testing/index-test.gts`.
+
+```bash
+pnpm test:guide
 ```
 
 ## Stories
@@ -137,5 +146,5 @@ an axe audit in the light and the dark theme. See them live at
 
 ## Live tests
 
-Tests that need a live service are opt-in scripts, not part of the gate:
-`pnpm test:live:conformance`, `pnpm test:live:store-sql` and `pnpm test:live:memory`.
+The gate does not run the tests that need a live service. Each one is an opt-in
+`pnpm test:live:<area>` script. The list is in `docs/gate.md` of the repo.
