@@ -25,6 +25,11 @@ export interface CliIo {
    * Resolves when a long command (`dev`, `bridge`) must stop. Default: on SIGINT or SIGTERM.
    */
   stopped?: () => Promise<void>
+  /**
+   * Calls `listener` on Ctrl+C while a chat turn runs, and gives a function that stops it.
+   * Default: SIGINT of the process.
+   */
+  interrupt?: (listener: () => void) => () => void
   /** Loads a module by its file URL. Default: `import()`. */
   importModule?: (url: string) => Promise<unknown>
 }
@@ -116,6 +121,13 @@ export class Context {
       process.on('SIGINT', stop)
       process.on('SIGTERM', stop)
     })
+  }
+
+  /** Calls `listener` on Ctrl+C, until the function that it gives runs. */
+  interrupt(listener: () => void): () => void {
+    if (this.io.interrupt !== undefined) return this.io.interrupt(listener)
+    process.on('SIGINT', listener)
+    return () => process.off('SIGINT', listener)
   }
 
   importModule(url: string): Promise<unknown> {

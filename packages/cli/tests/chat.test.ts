@@ -9,8 +9,13 @@ function chat(server: TestServer, args: string[]) {
   const stdin = new PassThrough()
   let out = ''
   let errors = ''
+  const interrupts = new Set<() => void>()
   const done = run(server, ['chat', ...args], {
     stdin,
+    interrupt: listener => {
+      interrupts.add(listener)
+      return () => interrupts.delete(listener)
+    },
     stdout: text => {
       out += text
     },
@@ -24,7 +29,17 @@ function chat(server: TestServer, args: string[]) {
     out: () => out,
     errors: () => errors,
     type: (line: string) => stdin.write(`${line}\n`),
+    /** Sends Ctrl+C, as the terminal does. */
+    interrupt: () => {
+      for (const listener of [...interrupts]) listener()
+    },
   }
+}
+
+/** A turn runner that writes the name of the agent, then waits for a stop. */
+const waitForStop: RunTurn = async turn => {
+  await turn.text(`${turn.agent.attributes.name} works.`)
+  await new Promise(resolve => turn.signal.addEventListener('abort', resolve))
 }
 
 async function agent(server: TestServer, name = 'Helper') {
@@ -177,6 +192,56 @@ describe('foreman chat', () => {
     await agent(server)
     const result = await run(server, ['chat', '--user', 'joe', '--message', 'Hi'])
     expect(result.stdout).toContain('You said: Hi')
+    server.close()
+  })
+
+  it('stops the agent turn on Ctrl+C with POST /foreman/turns/{id}/stop', async () => {
+    const server = testServer({ runTurn: waitForStop })
+    await agent(server)
+    const session = chat(server, ['--message', 'Go'])
+    await until(() => session.out().includes('Helper works.'))
+    session.interrupt()
+    expect((await session.done).code).toBe(1)
+    expect(session.out()).toContain('The turn stopped.')
+    const turns = await server.resources.list('turn')
+    expect(turns.find(turn => turn.attributes.author === 'agent')?.attributes.state).toBe(
+      'cancelled',
+    )
+    server.close()
+  })
+
+  it('runs a multi-agent turn with --agent a,b, and waits for each agent', async () => {
+    const server = testServer({
+      runTurn: async turn => turn.text(`${turn.agent.attributes.name} says hi.`),
+    })
+    await agent(server, 'Helper')
+    await agent(server, 'Critic')
+    const session = chat(server, ['--agent', 'Helper,Critic', '--message', 'Hi'])
+    expect((await session.done).code).toBe(0)
+    expect(session.out()).toContain('Helper: Helper says hi.')
+    expect(session.out()).toContain('Critic: Critic says hi.')
+    server.close()
+  })
+
+  it('stops the current turn of a multi-agent turn, and the next agents do not run', async () => {
+    const server = testServer({
+      runTurn: async turn => {
+        if (turn.agent.attributes.name === 'Helper') return turn.text('Helper is done.')
+        return waitForStop(turn)
+      },
+    })
+    await agent(server, 'Helper')
+    await agent(server, 'Critic')
+    await agent(server, 'Judge')
+    const session = chat(server, ['--agent', 'Helper,Critic,Judge', '--message', 'Hi'])
+    await until(() => session.out().includes('Critic works.'))
+    session.interrupt()
+    expect((await session.done).code).toBe(1)
+    const states = (await server.resources.list('turn'))
+      .filter(turn => turn.attributes.author === 'agent')
+      .map(turn => turn.attributes.state)
+    expect(states).toEqual(['done', 'cancelled'])
+    expect(session.out()).not.toContain('Judge')
     server.close()
   })
 })

@@ -249,6 +249,11 @@ export class ForemanApi {
     return id
   }
 
+  /** Stops a turn: `POST /foreman/turns/{id}/stop`, with no body. */
+  async stopTurn(id: string): Promise<void> {
+    await this.request('POST', `/foreman/turns/${encodeURIComponent(id)}/stop`)
+  }
+
   async remove(type: ResourceType, id: string): Promise<void> {
     await this.request('DELETE', resourcePath(type, id))
   }
