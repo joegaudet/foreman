@@ -2,7 +2,8 @@
 // of the turn: a store can list its records in any order, so the server must not lose a tool
 // call when its assistant message and its tool message have the same millisecond.
 import { describe, expect, it } from 'vitest'
-import type { RecordOf, ResourceType } from '@foreman-ts/protocol'
+import type { ResourceType } from '@foreman-ts/protocol'
+import type { RecordOf } from '@foreman-ts/registry'
 import { LoopAgent } from '@foreman-ts/core'
 import { MemoryRecordStore } from '@foreman-ts/registry'
 import { FakeProvider } from '@foreman-ts/test-support'
