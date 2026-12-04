@@ -1,6 +1,7 @@
 // A small embedder with no model and no network (ADR 0070). It hashes each word of a text into
 // a bucket of the vector, so texts with the same words point in a similar direction. Use it in
 // tests and for a demo. It does not know synonyms: use a real embedding model for real recall.
+import type { EmbeddingProvider } from '@foreman-ts/core'
 import type { Embedder } from './types'
 
 /** The words of a text: runs of letters and digits, in lower case. */
@@ -63,4 +64,42 @@ export function cosineSimilarity(a: readonly number[], b: readonly number[]): nu
     nb += b[i] * b[i]
   }
   return na === 0 || nb === 0 ? 0 : dot / Math.sqrt(na * nb)
+}
+
+export interface ProviderEmbedderOptions {
+  /** A provider with an embeddings API: `OpenAIProvider` or `OllamaProvider`. */
+  provider: EmbeddingProvider
+  model: string
+  /** The length of each vector of the model. A pgvector table needs it. */
+  dimensions: number
+  /**
+   * Send `dimensions` in each request, for a model that can give shorter vectors
+   * (`text-embedding-3-*`). Default true. Set it to false for a model with one size.
+   */
+  sendDimensions?: boolean
+}
+
+/** An embedder on the embeddings API of a provider. It checks the length of each vector. */
+export function providerEmbedder(options: ProviderEmbedderOptions): Embedder {
+  const dimensions = positiveInteger(options.dimensions, 'dimensions')
+  return {
+    dimensions,
+    async embed(texts, embedOptions = {}) {
+      if (texts.length === 0) return []
+      const vectors = await options.provider.embed(
+        {
+          model: options.model,
+          input: texts,
+          ...(options.sendDimensions === false ? {} : { dimensions }),
+        },
+        embedOptions.signal ? { signal: embedOptions.signal } : {},
+      )
+      for (const vector of vectors)
+        if (vector.length !== dimensions)
+          throw new Error(
+            `The model ${options.model} gave a vector of ${vector.length} dimensions, not ${dimensions}.`,
+          )
+      return vectors
+    },
+  }
 }

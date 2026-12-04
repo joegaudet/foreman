@@ -150,6 +150,11 @@ export class AgentTurn {
     return `${this.input.turnId}-m${this.#messageCount + 1}`
   }
 
+  /** Moves the turn to `streaming` with no text, for an agent that works before it writes. */
+  start(): AgentEvent[] {
+    return this.#ended ? [] : this.#stream()
+  }
+
   /** A piece of the text of the agent. */
   text(text: string): AgentEvent[] {
     if (text === '' || this.#ended) return []
@@ -369,6 +374,12 @@ export class AgentTurn {
   /** Applies the approval policy: `run`, `deny`, or a person decides. */
   async *#decide(call: CallState): AsyncGenerator<AgentEvent> {
     const { request } = call
+    const invalid = this.#router.check(request)
+    if (invalid !== null) {
+      call.outcome = { ok: false, error: invalid }
+      yield this.#callEvent(call, 'run')
+      return
+    }
     const decision = this.#router.approval(request.name, request.arguments)
     const deny = (reason: string, message: string): AgentEvent => {
       call.outcome = { ok: false, error: message }

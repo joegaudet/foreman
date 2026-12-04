@@ -8,17 +8,25 @@ export interface CheckResult {
   name: string
   pass: boolean
   message: string
+  /** What the check cost, for a check that asks a model (`llmJudge`). */
+  costUsd?: number
 }
+
+/** What a test gives: true, the reason that it fails, or a verdict with a cost. */
+export type CheckOutcome = true | string | { pass: boolean; message: string; costUsd: number }
 
 /** A check of a case: a name for the report and a test of the run. */
 export interface Check {
   readonly name: string
-  /** Gives true when the run passes, or a sentence that tells why it fails. */
-  test(run: CaseRun): true | string
+  /** Gives true when the run passes, or a sentence that tells why it fails. It can be async. */
+  test(run: CaseRun): CheckOutcome | Promise<CheckOutcome>
 }
 
 /** A check with a name and a test of your own. */
-export function check(name: string, test: (run: CaseRun) => true | string): Check {
+export function check(
+  name: string,
+  test: (run: CaseRun) => CheckOutcome | Promise<CheckOutcome>,
+): Check {
   return { name, test }
 }
 

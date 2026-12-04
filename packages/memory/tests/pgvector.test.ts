@@ -1,19 +1,18 @@
 import { PGlite } from '@electric-sql/pglite'
+import { vector } from '@electric-sql/pglite-pgvector'
 import type pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { HashEmbedder, memoryTableSql, pgvectorMemoryStore } from '@foreman-ts/memory'
 import type { PgQueryable } from '@foreman-ts/memory'
 import { memoryStoreContract } from '@foreman-ts/memory/contract'
-import { installPgvectorShim } from './pgvector-shim.ts'
 
-// The pgvector store on PGlite with a stand-in for the pgvector extension (tests/pgvector-shim.ts),
-// so that the gate needs no Postgres server. The live test (tests/live) runs the same store on
-// a real server with the real extension.
+// The pgvector store on PGlite with the real pgvector extension (`@electric-sql/pglite-pgvector`),
+// so that the gate needs no Postgres server. The store makes the extension and the HNSW index.
+// The live test (tests/live) runs the same store on a Postgres server.
 let db: PGlite
 let count = 0
 beforeAll(async () => {
-  db = await PGlite.create()
-  await installPgvectorShim(db)
+  db = await PGlite.create({ extensions: { vector } })
 })
 afterAll(async () => {
   await db.close()
@@ -23,8 +22,6 @@ const options = () => ({
   client: db,
   embedder: new HashEmbedder({ dimensions: 64 }),
   table: `memories_${++count}`,
-  extension: false,
-  index: 'none' as const,
 })
 
 describe('pgvectorMemoryStore on PGlite', () => {
@@ -59,6 +56,16 @@ describe('pgvectorMemoryStore on PGlite', () => {
     expect(added.map(memory => memory.text)).toEqual(['first text', 'second text'])
     const hits = await store.search('text', { limit: 10 })
     expect(hits.map(hit => hit.memory.text)).toEqual(['second text'])
+  })
+
+  it('uses the real extension, with the HNSW index on the embedding', async () => {
+    await pgvectorMemoryStore({ ...options(), table: 'indexed' })
+    const extension = await db.query(`SELECT extname FROM pg_extension WHERE extname = 'vector'`)
+    expect(extension.rows).toEqual([{ extname: 'vector' }])
+    const index = await db.query<{ indexdef: string }>(
+      `SELECT indexdef FROM pg_indexes WHERE indexname = 'indexed_embedding_idx'`,
+    )
+    expect(index.rows[0]?.indexdef).toContain('USING hnsw (embedding vector_cosine_ops)')
   })
 
   it('refuses a table name that is not a plain SQL name', async () => {

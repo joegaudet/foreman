@@ -22,3 +22,36 @@ export interface Provider {
 export function isAbortError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
 }
+
+/** A request for the embeddings of texts. */
+export interface EmbeddingRequest {
+  model: string
+  input: readonly string[]
+  /** The length of each vector, for a model that can give shorter vectors. */
+  dimensions?: number
+}
+
+/**
+ * A provider that turns texts into vectors (the memory of ADR 0070 uses it). The OpenAI and
+ * Ollama providers implement it. The Anthropic API has no embeddings endpoint, so the
+ * Anthropic provider does not.
+ */
+export interface EmbeddingProvider {
+  readonly name: string
+  /** One vector for each text, in the order of the input. Throws when the request fails. */
+  embed(request: EmbeddingRequest, options?: StreamOptions): Promise<number[][]>
+}
+
+/** Checks the vectors of an embeddings answer: one list of numbers for each of `count` texts. */
+export function checkEmbeddings(vectors: unknown, count: number): number[][] {
+  const valid =
+    Array.isArray(vectors) &&
+    vectors.every(
+      (vector: unknown) =>
+        Array.isArray(vector) && vector.every((x: unknown) => typeof x === 'number'),
+    )
+  if (!valid) throw new Error('The embeddings answer has no list of vectors.')
+  if (vectors.length !== count)
+    throw new Error(`The embeddings answer has ${vectors.length} vectors for ${count} texts.`)
+  return vectors as number[][]
+}

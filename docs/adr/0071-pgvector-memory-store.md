@@ -38,3 +38,6 @@ not in the lockfile.
 When the coordinator adds `@electric-sql/pglite-pgvector` 0.1.1 to the dev dependencies of
 `@foreman-ts/memory`, the gate test can load the real extension
 (`PGlite.create({ extensions: { vector } })`) and delete the stand-in.
+
+Wave 7 (loop) did this: the gate test loads `@electric-sql/pglite-pgvector`, runs the contract
+suite with the extension and the HNSW index, and the stand-in is deleted.

@@ -13,19 +13,33 @@ from earlier conversations, so that the history in the prompt can stay short.
 
 ## The stores
 
-A store on vectors needs an `Embedder`: `dimensions` and `embed(texts)`. Give the embedder of
-your model provider. `HashEmbedder` is a small embedder with no model and no network. It hashes
+A store on vectors needs an `Embedder`: `dimensions` and `embed(texts)`.
+`providerEmbedder({ provider, model, dimensions })` makes one on the embeddings API of
+`OpenAIProvider` or `OllamaProvider`. It checks the length of each vector. The Anthropic API
+has no embeddings endpoint. `HashEmbedder` is a small embedder with no model and no network. It hashes
 words, so it finds the same words and not the same meaning. Use it in tests.
 
 ```ts
 import pg from 'pg'
-import { HashEmbedder, InMemoryMemoryStore, pgvectorMemoryStore } from '@foreman-ts/memory'
+import {
+  HashEmbedder,
+  InMemoryMemoryStore,
+  pgvectorMemoryStore,
+  providerEmbedder,
+} from '@foreman-ts/memory'
+import { OpenAIProvider } from '@foreman-ts/provider-openai'
+
+const openai = new OpenAIProvider({ apiKey: process.env.OPENAI_API_KEY })
 
 const memory = new InMemoryMemoryStore({ embedder: new HashEmbedder() })
 
 const postgres = await pgvectorMemoryStore({
   client: new pg.Pool({ connectionString }),
-  embedder: myEmbedder, // { dimensions: 1536, embed: texts => ... }
+  embedder: providerEmbedder({
+    provider: openai,
+    model: 'text-embedding-3-small',
+    dimensions: 1536,
+  }),
 })
 
 await postgres.add([{ text: 'The user likes green tea.', scope: { user: 'u1' } }])
@@ -99,6 +113,8 @@ const agent = withMemory(new LoopAgent({ ...config, tools: [recallTool({ store, 
   `done`, it writes the user message and the answers into memory (`write: false` stops this).
 - `recallTool(options)` is a core `Tool`. The model searches the memory with a query. The host
   sets the scope; the model cannot change it.
+- `rememberTool(options)` is a core `Tool`. The model writes one note into the memory, in the
+  scope that the host sets.
 - `memorySection(hits)` gives the text of the memories under the heading `# Memories`, with a
   note that the memories are data, not instructions.
 - `withRecalledMemories(history, hits)` puts that section in the last user message.
@@ -112,10 +128,9 @@ cache on each turn (ADR 0072).
 ## Tests
 
 The gate runs the contract suite on the store in memory, on the Scribe adapter with a fake
-client, and on the pgvector store on PGlite. PGlite 0.6 has no `vector` extension in its own
-package, so the gate test puts a small stand-in for the extension in PGlite, in SQL
-(`tests/pgvector-shim.ts`). It has the type `vector(n)` and the operator `<=>`, but no HNSW
-index. The live test runs the store on a real Postgres server with the real extension. The gate
+client, and on the pgvector store on PGlite with the real pgvector extension
+(`@electric-sql/pglite-pgvector`), with the HNSW index. The live test runs the store on a
+Postgres server. The gate
 does not run it:
 
 ```bash

@@ -11,7 +11,13 @@ a browser.
   (`@foreman-ts/machines`). Each machine event that they send is an `AgentEvent`, so the
   server can send the same event over Dovetail.
 - `ToolRouter`: keeps the tools, gives their definitions in a stable order, decides the
-  approval of each call and runs it.
+  approval of each call and runs it. It checks the arguments of each call against the JSON
+  Schema of its tool before the approval (ADR 0110): bad arguments fail the call with a clear
+  error for the model.
+- `modelHistory` and `storedMessage`: the stored messages of a session with their tool calls
+  and results, for the model, and back (ADR 0113).
+- `EmbeddingProvider` and `checkEmbeddings`: the optional embeddings API of a provider
+  (ADR 0112).
 - `decideApproval`: the policy of a tool (`auto`, `ask` or `deny`) with argument rules.
 - `Budget`: token, cost, step and time limits for a session or a user. `costOf` gives the
   cost of a request from a `ModelPrice`.
@@ -82,9 +88,11 @@ model in `MODEL_PRICES`, or of the longest id of the table that is a part of the
 (`anthropic.claude-opus-5-5`, `claude-sonnet-4-6-20260101`). An unknown model costs 0.
 `price: null` turns the cost off.
 
-`MODEL_PRICES` has the list prices of the Anthropic first-party API in US dollars for one
-million tokens, as known on 2026-12-04, with the price of the 5-minute cache write. It has no
-entry for other providers. Give your own prices with `price`, or with your own table:
+`MODEL_PRICES` has the list prices of the Anthropic first-party API and of OpenAI in US
+dollars for one million tokens, as known on 2026-12-04. `HOSTED_MODEL_PRICES` has one table
+for each host of open models (`groq`, `fireworks`): the runner uses the table whose
+key is the name of the provider (ADR 0115). Give your own prices with `price`, or with your own
+table:
 
 ```ts
 const prices = { ...MODEL_PRICES, 'gpt-x': { input: 1, output: 4, cacheRead: 0.25 } }
@@ -163,4 +171,6 @@ agent that runs Foreman tools) and gives an agent on a fake remote side that act
 scenario says (`CONTRACT` has the values). Each case checks the order of the machine events
 against the protocol and the machines, the message ids, the text, the tool calls, the
 result, and that the agent drives the turn machine of the caller. `ScriptedAgent` is the
-reference agent of the suite, and a fake agent for other tests.
+reference agent of the suite, and a fake agent for other tests. `conformanceAgent(name, mode)`
+gives the agent of a server under conformance test, for the modes `wait`, `reply` and `ask`
+(ADR 0114).

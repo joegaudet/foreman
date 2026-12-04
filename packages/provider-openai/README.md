@@ -38,6 +38,16 @@ provider repairs these outputs (`repairToolCalls: false` stops it):
 Plain text goes out at once. From the start of a possible call, the provider holds the text
 until the end of the answer. If the held text has no valid call, it goes out as text.
 
+## Embeddings
+
+`embed({ model, input, dimensions })` posts to `/embeddings` and gives one vector for each
+text, in the order of the input. It throws an `HttpError` when the request fails. The memory
+package uses it through `providerEmbedder`.
+
+```ts
+const vectors = await provider.embed({ model: 'text-embedding-3-small', input: ['green tea'] })
+```
+
 ## Other behavior
 
 - **System prompt.** The system blocks become one system message. OpenAI caches a prefix

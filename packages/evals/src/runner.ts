@@ -65,6 +65,8 @@ export interface EvalReport {
   cases: CaseReport[]
   usage: Required<Usage>
   costUsd: number
+  /** The cost of the checks that ask a model (the judge), apart from the cost of the cases. */
+  judgeCostUsd: number
   /** The sum of the time of the cases. */
   durationMs: number
 }
@@ -181,16 +183,22 @@ export async function runEvals(options: EvalOptions): Promise<EvalReport> {
   const cases: CaseReport[] = []
   const usage = emptyUsage()
   let costUsd = 0
+  let judgeCostUsd = 0
   let durationMs = 0
   for (const [index, evalCase] of options.cases.entries()) {
     if (options.signal?.aborted) break
     const run = await runCase(options, evalCase, index, now)
-    const checks = evalCase.checks.map((check): CheckResult => {
-      const outcome = check.test(run)
-      return outcome === true
-        ? { name: check.name, pass: true, message: '' }
-        : { name: check.name, pass: false, message: outcome }
-    })
+    const checks: CheckResult[] = []
+    for (const check of evalCase.checks) {
+      const outcome = await check.test(run)
+      if (outcome === true) checks.push({ name: check.name, pass: true, message: '' })
+      else if (typeof outcome === 'string')
+        checks.push({ name: check.name, pass: false, message: outcome })
+      else {
+        judgeCostUsd += outcome.costUsd
+        checks.push({ name: check.name, ...outcome })
+      }
+    }
     const caseUsage = emptyUsage()
     addUsage(caseUsage, run.result.usage)
     addUsage(usage, run.result.usage)
@@ -219,6 +227,7 @@ export async function runEvals(options: EvalOptions): Promise<EvalReport> {
     cases,
     usage,
     costUsd,
+    judgeCostUsd,
     durationMs,
   }
 }

@@ -14,3 +14,4 @@ models that the provider repairs. They are not from a live account, and they hol
 | `broken-arguments.sse` | Tool calls with no id and no index, arguments in a code fence with a trailing comma, and JSON in a string. |
 | `error-midstream.sse`  | An OpenRouter error after the first text.                                                                  |
 | `rate-limit.json`      | The body of a 429 answer.                                                                                  |
+| `embeddings.json`      | `POST /embeddings`: two vectors, not in the order of the input.                                            |

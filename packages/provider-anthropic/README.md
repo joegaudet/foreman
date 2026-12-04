@@ -25,5 +25,8 @@ for await (const chunk of provider.stream({ model: 'claude-sonnet-4-5', messages
 - **Options.** `baseURL` (a proxy or a gateway), `version`, `maxTokens` (the default when the
   request has none: 4096), `headers` (for example `anthropic-beta`) and `fetch`.
 
+The Anthropic API has no embeddings endpoint, so this provider has no `embed`. For the memory,
+use the embeddings of another provider (`OpenAIProvider` or `OllamaProvider`).
+
 Thinking blocks are not given to the turn. The tests use the recorded streams in
 `recordings/` through `RecordedFetch`, with no network and no key.

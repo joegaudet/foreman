@@ -26,6 +26,8 @@ await ollama.unload('qwen3:8b')
 - **Usage.** `prompt_eval_count` and `eval_count` of the last line.
 - **Errors.** An HTTP error, an `error` line and a stream that stops before the last line
   become an `error` chunk and `finish` with the reason `error`.
+- **Embeddings.** `embed({ model, input, dimensions })` posts to `/api/embed` with the
+  `keepAlive` option, and gives one vector for each text. It throws when the request fails.
 - **Models.** `pull(model)` gives the progress and throws when the pull fails. `list()` gives
   the local models. `keepAlive(model, duration)` loads a model and keeps it in memory;
   `unload(model)` removes it. The `keepAlive` option sets `keep_alive` on each chat request.

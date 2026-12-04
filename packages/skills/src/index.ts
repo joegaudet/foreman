@@ -22,6 +22,7 @@ export {
   activateSkills,
   activeSkillsText,
   loadSkill,
+  loadSkillRunner,
   loadSkillTool,
   matchTrigger,
   skillIndex,

@@ -1,6 +1,6 @@
 // Skill activation (ADR 0007, ADR 0022): progressive disclosure through the `load_skill`
 // tool, user toggles, triggers (glob, route, keyword, agent) and admin pinning.
-import type { ProviderTool } from '@foreman-ts/protocol'
+import type { JsonObject, ProviderTool } from '@foreman-ts/protocol'
 import { matchGlob } from './glob'
 import type { Skill, Trigger } from './model'
 
@@ -167,4 +167,25 @@ export function loadSkill(activations: readonly SkillActivation[], args: unknown
       ? `\n\nFiles: ${paths.join(', ')}. Call ${LOAD_SKILL_TOOL} with "file" to read one.`
       : ''
   return { ok: true, text: `${skillText(found.skill)}${list}` }
+}
+
+/**
+ * The `load_skill` tool with its `run`, for the tools of an agent. It has the shape of a
+ * `Tool` of `@foreman-ts/core`. A skill that is off or unknown throws, so the model gets an
+ * error result. Give a function to read the activations of the session at each call.
+ */
+export function loadSkillRunner(
+  activations: readonly SkillActivation[] | (() => readonly SkillActivation[]),
+): ProviderTool & { run(args: JsonObject): string } {
+  return {
+    ...loadSkillTool(),
+    run(args) {
+      const result = loadSkill(
+        typeof activations === 'function' ? activations() : activations,
+        args,
+      )
+      if (!result.ok) throw new Error(result.error)
+      return result.text
+    },
+  }
 }
