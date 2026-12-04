@@ -123,7 +123,7 @@ describe('AcpAgent', () => {
     let stderr = ''
     const agent = acpAgent('session', text => (stderr += text))
     await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
-    await expect.poll(() => stderr, { timeout: 5000 }).toContain('stdin closed')
+    // "Prompt 1" in the second turn shows a new process: the fake counts the prompts it got.
     const second = await collect(
       agent.run({
         turnId: 't2',

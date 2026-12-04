@@ -5,6 +5,7 @@ import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type {
   AgentEvent,
   ApprovalRequest,
+  FormRequest,
   RunOptions,
   TurnInput,
   TurnResult,
@@ -19,6 +20,22 @@ import {
 } from '@foreman-ts/core/contract'
 import { McpAgent, McpClient, agentMcpServer } from '../src/index.ts'
 import type { McpConnectOptions } from '../src/index.ts'
+
+/** A server whose tool asks for a city with a form elicitation, and gives the answer. */
+function formServer() {
+  const server = new Server({ name: 'forms', version: '1.0.0' }, { capabilities: { tools: {} } })
+  server.setRequestHandler(CallToolRequestSchema, async () => {
+    const answer = await server.elicitInput({
+      mode: 'form',
+      message: 'Which city?',
+      requestedSchema: { type: 'object', properties: { city: { type: 'string' } } },
+    })
+    return {
+      content: [{ type: 'text', text: `${answer.action} ${JSON.stringify(answer.content)}` }],
+    }
+  })
+  return server
+}
 
 /** A scripted agent that keeps the signal of its last turn. */
 class SignalAgent extends ScriptedAgent {
@@ -136,18 +153,61 @@ describe('McpAgent', () => {
     await agent.close()
   })
 
-  it('gives a form elicitation to the elicit function of the config', async () => {
-    const server = new Server({ name: 'forms', version: '1.0.0' }, { capabilities: { tools: {} } })
-    server.setRequestHandler(CallToolRequestSchema, async () => {
-      const answer = await server.elicitInput({
-        mode: 'form',
-        message: 'Which city?',
-        requestedSchema: { type: 'object', properties: { city: { type: 'string' } } },
-      })
-      return {
-        content: [{ type: 'text', text: `${answer.action} ${JSON.stringify(answer.content)}` }],
-      }
+  it('makes a form elicitation a form step of the turn', async () => {
+    const server = formServer()
+    const agent = new McpAgent({
+      name: 'remote',
+      tool: 'ask',
+      connect: async options => {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+        await server.connect(serverSide)
+        return McpClient.connect(clientSide, undefined, options)
+      },
     })
+    const forms: FormRequest[] = []
+    const { events, result } = await collect(
+      agent.run(
+        { turnId: 't1', history: [prompt] },
+        {
+          form: async request => {
+            forms.push(request)
+            return { submitted: true, values: { city: 'Paris' } }
+          },
+        },
+      ),
+    )
+    expect(forms).toMatchObject([{ prompt: 'Which city?', fields: ['city'] }])
+    expect(events).toContainEqual(
+      expect.objectContaining({ machine: 'turn', event: 'requestHuman', args: ['form'] }),
+    )
+    expect(result.messages.at(-1)?.message.content).toEqual([
+      { type: 'text', text: 'accept {"city":"Paris"}' },
+    ])
+    await agent.close()
+  })
+
+  it('declines a form elicitation when the person does not submit it', async () => {
+    const server = formServer()
+    const agent = new McpAgent({
+      name: 'remote',
+      tool: 'ask',
+      connect: async options => {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+        await server.connect(serverSide)
+        return McpClient.connect(clientSide, undefined, options)
+      },
+    })
+    const { result } = await collect(
+      agent.run({ turnId: 't1', history: [prompt] }, { form: async () => ({ submitted: false }) }),
+    )
+    expect(result.messages.at(-1)?.message.content).toEqual([
+      { type: 'text', text: 'decline undefined' },
+    ])
+    await agent.close()
+  })
+
+  it('gives a form elicitation to the elicit function of the config', async () => {
+    const server = formServer()
     const forms: unknown[] = []
     const agent = new McpAgent({
       name: 'remote',

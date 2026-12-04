@@ -87,7 +87,8 @@ const agent = new McpAgent({
 - Each turn calls the tool with the last user text as `prompt` and the earlier text messages
   as `history`. The progress messages give the text. An error result fails the turn.
 - An elicitation with a `foreman/tool-call` in `_meta` goes to the `approve` function of the
-  run, as an approval of a remote call. Another elicitation goes to `elicit`. Without
-  `elicit`, the agent declines it.
+  run, as an approval of a remote call. A form elicitation goes to `elicit` when it is
+  given; else it is a form step of the turn (the `form` function of the run, ADR 0158). With
+  neither, the agent declines it.
 - The signal of the turn cancels the call of the tool, so the server stops the remote turn.
 - `close()` closes the connection. The next turn connects again.

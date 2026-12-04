@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { HttpAgent } from '@ag-ui/client'
 import type { ProviderMessage } from '@foreman-ts/protocol'
-import type { AgentEvent, TurnResult } from '@foreman-ts/core'
+import type { AgentEvent, FormRequest, TurnResult } from '@foreman-ts/core'
 import type { ContractContext, ContractSubject } from '@foreman-ts/core/contract'
 import { CONTRACT, agentContract, contractTool } from '@foreman-ts/core/contract'
 import { RecordedFetch, heldResponse } from '@foreman-ts/test-support'
@@ -260,6 +260,53 @@ describe('AgUiAgent', () => {
       resume: [{ interruptId: 'int-2', status: 'resolved', payload: { city: 'Which city?' } }],
     })
     expect(result.state).toBe('done')
+  })
+
+  it('makes another interrupt a form step of the turn, and resumes with the values', async () => {
+    const recorded = runsOf(['form-interrupt.sse', 'after-form.sse'])
+    const agent = new AgUiAgent({
+      name: 'remote',
+      url: 'https://agent.test/run',
+      fetch: recorded.fetch,
+    })
+    const forms: FormRequest[] = []
+    const { events, result } = await collect(
+      agent.run(
+        { turnId: 't1', history: [user('Weather?')] },
+        {
+          form: async request => {
+            forms.push(request)
+            return { submitted: true, values: { city: 'Paris' } }
+          },
+        },
+      ),
+    )
+    expect(forms).toMatchObject([{ id: 'int-2', prompt: 'Which city?', fields: ['city'] }])
+    expect(events).toContainEqual(
+      expect.objectContaining({ machine: 'turn', event: 'requestHuman', args: ['form'] }),
+    )
+    expect(recorded.requests[1].body).toMatchObject({
+      resume: [{ interruptId: 'int-2', status: 'resolved', payload: { city: 'Paris' } }],
+    })
+    expect(result.state).toBe('done')
+  })
+
+  it('cancels the interrupt when the person does not submit the form', async () => {
+    const recorded = runsOf(['form-interrupt.sse', 'after-form.sse'])
+    const agent = new AgUiAgent({
+      name: 'remote',
+      url: 'https://agent.test/run',
+      fetch: recorded.fetch,
+    })
+    await collect(
+      agent.run(
+        { turnId: 't1', history: [user('Weather?')] },
+        { form: async () => ({ submitted: false }) },
+      ),
+    )
+    expect(recorded.requests[1].body).toMatchObject({
+      resume: [{ interruptId: 'int-2', status: 'cancelled' }],
+    })
   })
 
   it('ends the turn at an interrupt that nobody can answer', async () => {

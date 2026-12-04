@@ -20,6 +20,8 @@ import { costOf } from './budget'
 import type {
   AgentEvent,
   ApprovalRequest,
+  FormAnswer,
+  FormRequest,
   MachineUpdate,
   RunOptions,
   TurnInput,
@@ -225,6 +227,32 @@ export class AgentTurn {
     if (call.outcome === null) return true
     yield* this.#endCall(call, call.outcome)
     return false
+  }
+
+  /**
+   * Asks a person to fill a form, with the `form` function of the run (ADR 0158). The turn goes
+   * to `awaitingHuman` (kind `form`) and back. Without a `form` function, the form gets no
+   * values and the turn does not change.
+   */
+  async *askForm(
+    id: string,
+    prompt: string,
+    schema: JsonObject,
+  ): AsyncGenerator<AgentEvent, FormAnswer> {
+    const form = this.#options.form
+    if (!form || this.#ended) return { submitted: false }
+    const properties = schema.properties
+    const fields =
+      typeof properties === 'object' && properties !== null && !Array.isArray(properties)
+        ? Object.keys(properties)
+        : []
+    const request: FormRequest = { turnId: this.input.turnId, id, prompt, fields, schema }
+    yield* this.#stream()
+    yield this.#turnEvent('requestHuman', 'form')
+    yield { type: 'form', request }
+    const answer = await untilAborted(form(request, this.signal), this.signal)
+    yield this.#turnEvent('answerHuman')
+    return answer
   }
 
   /** The result of a call that the remote agent ran. */

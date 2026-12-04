@@ -16,6 +16,8 @@
   `interrupt` function, and a new run resumes them; stop calls `abortRun()`.
 - [ADR 0157](../adr/0157-acp-keep-session-is-opt-in.md): the open ACP session is opt-in
   (`keepSession`).
+- [ADR 0158](../adr/0158-form-step-for-agents.md): the form human step (`RunOptions.form`,
+  `AgentTurn.askForm`); AG-UI form interrupts and MCP form elicitations use it.
 
 ## Opt-in live tests
 
@@ -34,11 +36,6 @@ browser test runner for a package.
 
 ## Not done
 
-- **Form steps.** Core has no form step for adapters: `RunOptions` has only `approve`, and
-  `AgentTurn` has only `approveCall`. A form interrupt of AG-UI goes to the `interrupt` function
-  of `AgUiAgent`, and a form elicitation of MCP goes to the `elicit` function of `McpAgent`.
-  Core needs a `form` function in `RunOptions` and an `AgentTurn` method that sends
-  `requestHuman('form')` and `answerHuman`.
 - **WebLLM live test.** See above.
 
 ## Wiring for the Node server
@@ -47,3 +44,5 @@ browser test runner for a package.
   session, and call `close()` when the session ends (ADR 0157). The default starts a process
   for each turn.
 - Give the registry tools to the SDK adapters with `tools` (ADR 0154, ADR 0155).
+- Give a `form` function to the turns, and show each `form` agent event as an `approval`
+  resource of the kind `form` (ADR 0158).

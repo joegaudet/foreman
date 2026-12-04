@@ -26,7 +26,10 @@ export interface McpAgentConfig {
   tool: string
   /** Connects to the server, with the client options of the agent (its elicit handler). */
   connect(options: McpClientOptions): Promise<McpClient>
-  /** Answers a form elicitation of the server. Without it, the agent declines each form. */
+  /**
+   * Answers a form elicitation of the server. Without it, a form elicitation is a form step of
+   * the turn (the `form` function of the run, ADR 0158), or the agent declines it.
+   */
   elicit?: McpElicitHandler
 }
 
@@ -54,6 +57,17 @@ export function agentToolArguments(history: readonly ProviderMessage[]): JsonObj
     prompt: last === -1 ? '' : messages[last].text,
     history: messages.slice(0, Math.max(last, 0)),
   }
+}
+
+/** The values of a form, in the types that an elicitation answer takes. */
+function contentOf(values: JsonObject): ElicitResult['content'] {
+  const content: NonNullable<ElicitResult['content']> = {}
+  for (const [key, value] of Object.entries(values))
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+      content[key] = value
+    else if (Array.isArray(value) && value.every(item => typeof item === 'string'))
+      content[key] = value
+  return content
 }
 
 /** The tool call of an approval elicitation, or null for another elicitation. */
@@ -115,6 +129,7 @@ export class McpAgent implements Agent {
       const queue = new AsyncQueue<Item>()
       setActive(queue)
       let streamed = false
+      let forms = 0
       client
         .callTool(config.tool, agentToolArguments(input.history), {
           signal: turn.signal,
@@ -140,11 +155,20 @@ export class McpAgent implements Agent {
           }
           const call = toolCallOf(item.request)
           if (!call) {
-            item.answer(
-              config.elicit
-                ? await config.elicit(item.request, turn.signal)
-                : { action: 'decline' },
-            )
+            if (config.elicit) item.answer(await config.elicit(item.request, turn.signal))
+            else if (item.request.mode !== 'url' && options.form) {
+              forms += 1
+              const filled = yield* turn.askForm(
+                `${input.turnId}-form-${forms}`,
+                item.request.message,
+                item.request.requestedSchema as JsonObject,
+              )
+              item.answer(
+                filled.submitted
+                  ? { action: 'accept', content: contentOf(filled.values) }
+                  : { action: 'decline' },
+              )
+            } else item.answer({ action: 'decline' })
             continue
           }
           if (!turn.hasCall(call.id))

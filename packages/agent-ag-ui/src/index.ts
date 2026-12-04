@@ -51,7 +51,8 @@ export interface AgUiAgentConfig {
   forwardedProps?: JsonObject
   /**
    * Answers an interrupt that is not the approval of a tool call (ADR 0156). Without it, such
-   * an interrupt ends the turn.
+   * an interrupt is a form step of the turn (the `form` function of the run, ADR 0158); with no
+   * `form` function either, it ends the turn.
    */
   interrupt?: (
     interrupt: Interrupt,
@@ -269,11 +270,25 @@ export class AgUiAgent implements Agent {
               })
               continue
             }
-            if (!config.interrupt) return null
-            entries.push({
-              interruptId: interrupt.id,
-              ...(await config.interrupt(interrupt, turn.signal)),
-            })
+            if (config.interrupt) {
+              entries.push({
+                interruptId: interrupt.id,
+                ...(await config.interrupt(interrupt, turn.signal)),
+              })
+              continue
+            }
+            // A form step of the turn (ADR 0158); without a form function, the turn ends.
+            if (!options.form) return null
+            const filled = yield* turn.askForm(
+              interrupt.id,
+              interrupt.message ?? interrupt.reason,
+              (interrupt.responseSchema ?? { type: 'object', properties: {} }) as JsonObject,
+            )
+            entries.push(
+              filled.submitted
+                ? { interruptId: interrupt.id, status: 'resolved', payload: filled.values }
+                : { interruptId: interrupt.id, status: 'cancelled' },
+            )
           }
           return entries
         }
