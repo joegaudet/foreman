@@ -55,8 +55,18 @@ module Foreman
           Harness::Api.new(resources: resources, authenticate: config.authenticate, authorize: authorize,
                            rate_limiter: config.rate_limiter || Harness::RateLimiter.new, run_turn: config.run_turn,
                            on_answer: config.on_answer, on_error: config.on_error, bridge: bridge,
-                           tracer: config.tracer)
+                           tracer: config.tracer, runtime: runtime,
+                           contents: config.contents || Harness::MemoryContents.new)
         end
+      end
+
+      # The built-in agent loop (ADR 0130). Each turn runs in a thread in the Rails executor.
+      def runtime
+        @runtime ||= Harness::Runtime.new(
+          resources: resources, bridge: bridge, provider_for: config.provider_for, tools: config.tools || {},
+          webhooks: config.webhooks, tracer: config.tracer, prices: config.prices || {},
+          spawn: config.spawn || ->(&work) { Thread.new { ::Rails.application.executor.wrap(&work) } }
+        )
       end
 
       # The authorize hook: `config.authorize`, the policy of `config.policy`, or allow each one.
@@ -86,7 +96,8 @@ module Foreman
 
       # Forgets the configuration, the API and the bridge. For tests.
       def reset!
-        @config = @resources = @bridge = @api = @fallbacks = nil
+        @runtime&.shutdown
+        @config = @resources = @bridge = @api = @fallbacks = @runtime = nil
         @dovetail_installed = false
       end
     end

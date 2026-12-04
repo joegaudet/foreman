@@ -1,0 +1,117 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+
+class ProvidersTest < Minitest::Test
+  H = Foreman::Harness
+  RECORDINGS = File.expand_path("../../../packages", __dir__)
+
+  # A transport that answers each request with a recording, in chunks of 7 bytes, and keeps
+  # the request.
+  def recorded(file, status: 200)
+    text = File.read(File.join(RECORDINGS, file))
+    @requests = []
+    lambda do |url, headers, body, &block|
+      @requests << { url: url, headers: headers, body: JSON.parse(body) }
+      text.scan(/.{1,7}/m).each(&block)
+      status
+    end
+  end
+
+  REQUEST = { "model" => "m", "system" => "Be brief.",
+              "messages" => [{ "role" => "user", "parts" => [{ "type" => "text", "text" => "Weather?" }] }],
+              "tools" => [{ "name" => "weather", "description" => "The weather.", "inputSchema" => { "type" => "object" } }] }.freeze
+
+  def test_anthropic_reads_thinking_text_and_tool_calls
+    provider = H::AnthropicProvider.new(api_key: "k", transport: recorded("provider-anthropic/recordings/tool-use.sse"))
+    deltas = []
+    response = provider.chat(REQUEST, H::CancelSignal.new) { |text| deltas << text }
+    assert_equal [{ "type" => "thinking", "text" => "The user wants the weather.", "signature" => "EqQBCgIYAhIM" },
+                  { "type" => "text", "text" => "I will check." },
+                  { "type" => "tool-use", "id" => "toolu_01A", "name" => "weather",
+                    "arguments" => { "city" => "Halifax", "units" => ["c"] } },
+                  { "type" => "tool-use", "id" => "toolu_01B", "name" => "time", "arguments" => {} }], response["parts"]
+    assert_equal "tool_use", response["stopReason"]
+    assert_equal({ "inputTokens" => 400, "outputTokens" => 89, "cacheReadTokens" => 0, "cacheWriteTokens" => 0 },
+                 response["usage"])
+    assert_equal ["I will check."], deltas
+    request = @requests.first
+    assert_equal "https://api.anthropic.com/v1/messages", request[:url]
+    assert_equal "k", request[:headers]["x-api-key"]
+    assert_equal({ "model" => "m", "system" => "Be brief.", "max_tokens" => 4096, "stream" => true,
+                   "messages" => [{ "role" => "user", "content" => [{ "type" => "text", "text" => "Weather?" }] }],
+                   "tools" => [{ "name" => "weather", "description" => "The weather.",
+                                 "input_schema" => { "type" => "object" } }] }, request[:body])
+  end
+
+  def test_anthropic_sends_the_history_of_tool_calls_and_thinking
+    provider = H::AnthropicProvider.new(api_key: "k", transport: recorded("provider-anthropic/recordings/text.sse"))
+    messages = [
+      { "role" => "assistant", "parts" => [{ "type" => "thinking", "text" => "t", "signature" => "s" },
+                                           { "type" => "tool-use", "id" => "u1", "name" => "time", "arguments" => {} }] },
+      { "role" => "user", "parts" => [{ "type" => "tool-result", "toolCall" => "u1", "result" => "noon", "error" => nil }] }
+    ]
+    provider.chat(REQUEST.merge("messages" => messages), H::CancelSignal.new)
+    assert_equal [{ "role" => "assistant", "content" => [{ "type" => "thinking", "thinking" => "t", "signature" => "s" },
+                                                         { "type" => "tool_use", "id" => "u1", "name" => "time", "input" => {} }] },
+                  { "role" => "user", "content" => [{ "type" => "tool_result", "tool_use_id" => "u1", "content" => "\"noon\"",
+                                                      "is_error" => false }] }], @requests.first[:body]["messages"]
+  end
+
+  def test_anthropic_errors
+    provider = H::AnthropicProvider.new(api_key: "k", transport: recorded("provider-anthropic/recordings/overloaded.sse"))
+    assert_raises(H::ProviderError) { provider.chat(REQUEST, H::CancelSignal.new) }
+    provider = H::AnthropicProvider.new(api_key: "k", transport: recorded("provider-anthropic/recordings/rate-limit.json", status: 429))
+    error = assert_raises(H::ProviderError) { provider.chat(REQUEST, H::CancelSignal.new) }
+    assert_equal 429, error.status
+    assert_match(/rate limit/, error.message)
+  end
+
+  def test_a_cancel_stops_the_stream
+    cancel = H::CancelSignal.new
+    cancel.cancel!
+    provider = H::AnthropicProvider.new(api_key: "k", transport: recorded("provider-anthropic/recordings/text.sse"))
+    assert_raises(H::Cancelled) { provider.chat(REQUEST, cancel) }
+  end
+
+  def test_openai_reads_text_and_tool_calls
+    provider = H::OpenAIProvider.new(api_key: "k", base_url: "https://example.test/v1",
+                                     transport: recorded("provider-openai/recordings/tool-calls.sse"))
+    response = provider.chat(REQUEST, H::CancelSignal.new)
+    assert_equal [{ "type" => "tool-use", "id" => "call_abc", "name" => "weather", "arguments" => { "city" => "Halifax" } },
+                  { "type" => "tool-use", "id" => "call_def", "name" => "time", "arguments" => {} }], response["parts"]
+    assert_equal "tool_calls", response["stopReason"]
+    assert_equal 300, response["usage"]["inputTokens"]
+    request = @requests.first
+    assert_equal "https://example.test/v1/chat/completions", request[:url]
+    assert_equal "Bearer k", request[:headers]["authorization"]
+    assert_equal [{ "role" => "system", "content" => "Be brief." }, { "role" => "user", "content" => "Weather?" }],
+                 request[:body]["messages"]
+    assert_equal [{ "type" => "function", "function" => { "name" => "weather", "description" => "The weather.",
+                                                         "parameters" => { "type" => "object" } } }], request[:body]["tools"]
+
+    deltas = []
+    text = H::OpenAIProvider.new(api_key: "k", transport: recorded("provider-openai/recordings/text.sse"))
+                            .chat(REQUEST, H::CancelSignal.new) { |delta| deltas << delta }
+    assert_equal [{ "type" => "text", "text" => deltas.join }], text["parts"]
+    refute_empty deltas
+  end
+
+  def test_openai_sends_the_history_of_tool_calls
+    provider = H::OpenAIProvider.new(api_key: "k", transport: recorded("provider-openai/recordings/text.sse"))
+    messages = [
+      { "role" => "assistant", "parts" => [{ "type" => "tool-use", "id" => "u1", "name" => "time", "arguments" => {} }] },
+      { "role" => "user", "parts" => [{ "type" => "tool-result", "toolCall" => "u1", "result" => "noon", "error" => nil }] }
+    ]
+    provider.chat(REQUEST.merge("messages" => messages, "system" => nil), H::CancelSignal.new)
+    assert_equal [{ "role" => "assistant", "content" => nil,
+                    "tool_calls" => [{ "id" => "u1", "type" => "function",
+                                       "function" => { "name" => "time", "arguments" => "{}" } }] },
+                  { "role" => "tool", "tool_call_id" => "u1", "content" => "\"noon\"" }], @requests.first[:body]["messages"]
+  end
+
+  def test_openai_error_in_the_stream
+    provider = H::OpenAIProvider.new(api_key: "k", transport: recorded("provider-openai/recordings/error-midstream.sse"))
+    assert_raises(H::ProviderError) { provider.chat(REQUEST, H::CancelSignal.new) }
+  end
+end

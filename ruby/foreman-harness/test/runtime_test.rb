@@ -1,0 +1,144 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+
+class RuntimeTest < Minitest::Test
+  H = Foreman::Harness
+
+  # A provider that gives the answers of a list, one for each call, and keeps the requests.
+  class ListProvider
+    attr_reader :requests
+
+    def initialize(*answers)
+      @answers = answers
+      @requests = []
+    end
+
+    def chat(request, _cancel)
+      @requests << request
+      yield "Hi" if block_given?
+      { "parts" => @answers.shift || [{ "type" => "text", "text" => "done" }], "stopReason" => "end_turn",
+        "usage" => { "inputTokens" => 1000, "outputTokens" => 100, "cacheReadTokens" => 0, "cacheWriteTokens" => 0 } }
+    end
+  end
+
+  def setup
+    @resources = H::Resources.new
+    @events = []
+    bridge = Object.new
+    events = @events
+    bridge.define_singleton_method(:emit) { |_session, body| events << body }
+    @bridge = bridge
+  end
+
+  def runtime(provider, **options)
+    @runtime = H::Runtime.new(resources: @resources, bridge: @bridge, provider_for: ->(*) { provider },
+                              spawn: ->(&work) { work.call }, **options)
+  end
+
+  def create(type, attributes, relationships = {})
+    @resources.insert(type, { "attributes" => attributes, "relationships" => relationships })
+  end
+
+  def ref(type, id) = { "data" => { "type" => type, "id" => id } }
+
+  def start(tools: [], budget: nil)
+    tool_refs = tools.map { |tool| { "type" => "tool", "id" => tool["id"] } }
+    agent = create("agent", { "name" => "a#{rand(1_000_000)}", "kind" => "loop", "model" => "m" },
+                   { "tools" => { "data" => tool_refs } })
+    session = create("session", { "mode" => "strict" }, budget ? { "budget" => ref("budget", budget["id"]) } : {})
+    turn = create("turn", { "author" => "agent", "authorId" => agent["id"] }, { "session" => ref("session", session["id"]) })
+    @runtime.start(turn, session["id"], [agent["id"]])
+    [@resources.find("turn", turn["id"]), @resources.find("session", session["id"])]
+  end
+
+  def tool(name, approval)
+    create("tool", { "name" => name, "approval" => approval, "execution" => "server" })
+  end
+
+  def use(name) = { "type" => "tool-use", "id" => "u-#{name}", "name" => name, "arguments" => { "x" => 1 } }
+
+  def test_a_turn_runs_a_tool_and_gives_the_result_to_the_model
+    provider = ListProvider.new([use("echo")])
+    runtime(provider, tools: { "echo" => ->(arguments) { arguments } }, prices: { "m" => { "input" => 3, "output" => 15 } })
+    turn, session = start(tools: [tool("echo", "auto")])
+    assert_equal "done", turn["attributes"]["state"]
+    call = @resources.list("tool-call", { "turn" => turn["id"] }).first
+    assert_equal ["succeeded", { "x" => 1 }], [call["attributes"]["state"], call["attributes"]["result"]]
+    second = provider.requests.last["messages"]
+    assert_equal [{ "type" => "tool-use", "id" => call["id"], "name" => "echo", "arguments" => { "x" => 1 } }],
+                 second[0]["parts"]
+    assert_equal [{ "type" => "tool-result", "toolCall" => call["id"], "result" => { "x" => 1 }, "error" => nil }],
+                 second[1]["parts"]
+    assert_equal 2000, turn["attributes"]["usage"]["inputTokens"]
+    assert_in_delta 0.009, turn["attributes"]["costUsd"]
+    assert_in_delta 0.009, session["attributes"]["costUsd"]
+    assert_equal "idle", session["attributes"]["state"]
+    assert_includes @events, { "type" => "machine", "machine" => "tool-call", "id" => call["id"], "event" => "succeed",
+                               "args" => [] }
+    assert(@events.any? { |event| event["type"] == "token.delta" && event["text"] == "Hi" })
+  end
+
+  def test_the_policy_deny_and_an_unknown_tool_deny_the_call
+    runtime(ListProvider.new([use("rm"), use("nope")]))
+    turn, = start(tools: [tool("rm", "deny")])
+    states = @resources.list("tool-call", { "turn" => turn["id"] }).map { |call| call["attributes"]["state"] }
+    assert_equal %w[denied denied], states
+    assert_equal "done", turn["attributes"]["state"]
+  end
+
+  def test_a_tool_error_fails_the_call_and_the_model_sees_it
+    provider = ListProvider.new([use("boom")])
+    runtime(provider, tools: { "boom" => ->(_) { raise "No disk" } })
+    turn, = start(tools: [tool("boom", "auto")])
+    call = @resources.list("tool-call", { "turn" => turn["id"] }).first
+    assert_equal %w[failed No\ disk], [call["attributes"]["state"], call["attributes"]["error"]]
+    assert_equal "No disk", provider.requests.last["messages"].last["parts"][0]["error"]
+  end
+
+  def test_a_budget_stops_the_loop
+    budget = create("budget", { "scope" => "session", "maxSteps" => 1 })
+    runtime(ListProvider.new([use("echo")]), tools: { "echo" => ->(_) { 1 } })
+    turn, session = start(tools: [tool("echo", "auto")], budget: budget)
+    assert_equal "error", turn["attributes"]["state"]
+    assert_equal 1, @resources.find("budget", budget["id"])["attributes"]["used"]["steps"]
+    assert_equal "idle", session["attributes"]["state"]
+    assert H::Runtime.spent?(@resources.find("budget", budget["id"]))
+  end
+
+  def test_a_denied_approval_denies_the_call_with_the_reason
+    runtime(ListProvider.new([use("ask")]))
+    @runtime.instance_variable_set(:@spawn, ->(&work) { Thread.new(&work) })
+    turn, = start(tools: [tool("ask", "ask")])
+    approval = wait_for { @resources.list("approval", { "turn" => turn["id"] }).first }
+    assert_equal "awaitingHuman", wait_for { (t = @resources.find("turn", turn["id"]))["attributes"]["state"] == "awaitingHuman" && t }["attributes"]["state"]
+    @runtime.resume(approval, false, "Not now")
+    @runtime.wait
+    call = @resources.list("tool-call", { "turn" => turn["id"] }).first
+    assert_equal "denied", call["attributes"]["state"]
+    assert_equal "done", @resources.find("turn", turn["id"])["attributes"]["state"]
+  end
+
+  def test_a_stop_ends_a_turn_that_waits_for_an_approval
+    runtime(ListProvider.new([use("ask")]))
+    @runtime.instance_variable_set(:@spawn, ->(&work) { Thread.new(&work) })
+    turn, = start(tools: [tool("ask", "ask")])
+    wait_for { @resources.list("approval", { "turn" => turn["id"] }).first }
+    stopped = @runtime.stop(turn["id"])
+    @runtime.wait
+    assert_equal "cancelled", stopped["attributes"]["state"]
+    assert_equal "cancelled", @resources.list("tool-call", { "turn" => turn["id"] }).first["attributes"]["state"]
+    assert_equal "cancelled", @resources.find("turn", turn["id"])["attributes"]["state"]
+    assert_equal stopped, @runtime.stop(turn["id"])
+  end
+
+  def wait_for
+    100.times do
+      value = yield
+      return value if value
+
+      sleep 0.01
+    end
+    flunk "The condition did not come true."
+  end
+end

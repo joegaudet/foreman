@@ -15,7 +15,8 @@ module Foreman
         "session" => "sessions", "turn" => "turns", "message" => "messages", "tool-call" => "tool-calls",
         "tool" => "tools", "rule" => "rules", "skill" => "skills", "agent" => "agents",
         "provider" => "providers", "mcp-server" => "mcp-servers", "hook" => "hooks",
-        "livery" => "liveries", "approval" => "approvals", "budget" => "budgets"
+        "livery" => "liveries", "approval" => "approvals", "budget" => "budgets",
+        "attachment" => "attachments"
       }.freeze
       REGISTRY_KINDS = %w[tool rule skill agent provider mcp-server hook livery].freeze
       # A credential reference: a scheme and a name, as vault:anthropic. Never a raw key.
@@ -24,7 +25,8 @@ module Foreman
 
       # The value of each writable attribute that a create body can leave out.
       DEFAULTS = {
-        "session" => { "title" => nil },
+        "session" => { "title" => nil, "skills" => { "enabled" => [], "disabled" => [] } },
+        "turn" => { "mode" => nil },
         "message" => { "parts" => [] },
         "tool-call" => { "arguments" => {} },
         "tool" => { "description" => "", "inputSchema" => { "type" => "object" }, "execution" => "server",
@@ -42,10 +44,14 @@ module Foreman
 
       # The read-only attributes of a new resource. Only the server sets them.
       CREATED = {
-        "session" => ->(now) { { "state" => "idle", "createdAt" => now, "updatedAt" => now } },
-        "turn" => lambda do |now|
-          { "state" => "pending", "humanKind" => nil, "usage" => NO_USAGE.dup, "costUsd" => 0, "createdAt" => now }
+        "session" => lambda do |now|
+          { "state" => "idle", "usage" => NO_USAGE.dup, "costUsd" => 0, "createdAt" => now, "updatedAt" => now }
         end,
+        "turn" => lambda do |now|
+          { "state" => "pending", "humanKind" => nil, "usage" => NO_USAGE.dup, "costUsd" => 0, "createdAt" => now,
+            "startedAt" => nil, "endedAt" => nil }
+        end,
+        "attachment" => ->(now) { { "size" => nil, "url" => nil, "createdAt" => now } },
         "message" => ->(now) { { "createdAt" => now } },
         "tool-call" => lambda do |_|
           { "state" => "proposed", "result" => nil, "error" => nil, "trimmed" => false, "outputHandle" => nil }

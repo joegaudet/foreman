@@ -12,20 +12,7 @@
     "turn-times",
     "whoami"
   ],
-  "rails": [
-    "approval-resume",
-    "attachment-upload",
-    "budget-exceeded",
-    "message-thinking",
-    "message-tool-result",
-    "session-busy",
-    "session-skills",
-    "session-totals",
-    "turn-multi-agent",
-    "turn-stop",
-    "turn-times",
-    "whoami"
-  ],
+  "rails": [],
   "fastapi": [
     "approval-resume",
     "attachment-upload",

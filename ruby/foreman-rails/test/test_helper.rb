@@ -30,6 +30,9 @@ ActionCable.server.config.logger = Logger.new(nil)
 TestApp.routes.draw { mount Foreman::Rails::Engine => "/foreman" }
 require_relative "../db/migrate/20261204000000_create_foreman_records"
 CreateForemanRecords.migrate(:up)
+# Each SQLite connection in memory is a new database, so the threads of the agent turns share
+# the connection of the tests.
+ActiveRecord::Base.connection_pool.pin_connection!(true)
 
 # A wire in memory: it keeps each frame that the Dovetail server sends.
 class Wire

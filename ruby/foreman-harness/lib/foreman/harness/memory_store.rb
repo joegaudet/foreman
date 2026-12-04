@@ -26,5 +26,18 @@ module Foreman
 
       def copy(record) = Marshal.load(Marshal.dump(record))
     end
+
+    # The bytes of the attachments, in memory (ADR 0135). A content store has `get(id)`,
+    # `put(id, bytes)` and `delete(id)`. A host can give one on its file storage.
+    class MemoryContents
+      def initialize
+        @bytes = {}
+        @lock = Mutex.new
+      end
+
+      def get(id) = @lock.synchronize { @bytes[id] }
+      def put(id, bytes) = @lock.synchronize { @bytes[id] = bytes.b.freeze }
+      def delete(id) = @lock.synchronize { !@bytes.delete(id).nil? }
+    end
   end
 end
