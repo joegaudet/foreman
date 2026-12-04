@@ -67,6 +67,7 @@ export { decodePcm16, encodePcm16, geminiLive, openAIRealtime } from './realtime
 export type {
   GeminiLiveOptions,
   OpenAIRealtimeOptions,
+  OpenAISessionOptions,
   RealtimeConnectOptions,
   RealtimeEvent,
   RealtimeSession,
@@ -74,6 +75,15 @@ export type {
   WebSocketFactory,
   WebSocketLike,
 } from './realtime'
+export { openAIRealtimeWebRTC } from './webrtc'
+export type {
+  DataChannelLike,
+  MediaStreamLike,
+  OpenAIRealtimeWebRTCOptions,
+  PeerConnectionLike,
+} from './webrtc'
+export { deepgramLive } from './deepgram-live'
+export type { DeepgramLiveOptions } from './deepgram-live'
 export { VoiceSession } from './session'
 export type {
   PcmCapture,

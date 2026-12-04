@@ -7,7 +7,8 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import type { ProviderMessage } from '@foreman-ts/protocol'
+import type { JsonObject, ProviderMessage } from '@foreman-ts/protocol'
+import { TOOL_CALL_META } from './agent'
 
 /** The input of one turn: the input of a core `Agent`. */
 export interface ServedInput {
@@ -23,10 +24,25 @@ export interface ServedEvent {
   result?: unknown
 }
 
+/** A call that the agent asks a person to approve. A core `ApprovalRequest` fits it. */
+export interface ServedApproval {
+  toolCall: string
+  name: string
+  arguments: JsonObject
+}
+
+export type ServedAnswer = { approved: true } | { approved: false; reason?: string }
+
 /** An agent that the server can serve. A core `Agent` fits it. */
 export interface ServableAgent {
   readonly name: string
-  run(input: ServedInput, options?: { signal?: AbortSignal }): AsyncIterable<ServedEvent>
+  run(
+    input: ServedInput,
+    options?: {
+      signal?: AbortSignal
+      approve?: (request: ServedApproval, signal: AbortSignal) => Promise<ServedAnswer>
+    },
+  ): AsyncIterable<ServedEvent>
 }
 
 export interface AgentMcpServerOptions {
@@ -119,6 +135,27 @@ export function agentMcpServer(agent: ServableAgent, options: AgentMcpServerOpti
     capabilities: { tools: {} },
   })
   let turns = 0
+  /** Asks the client to approve a call, with an elicitation (ADR 0151). */
+  const approve = async (request: ServedApproval, signal: AbortSignal): Promise<ServedAnswer> => {
+    const answer = await server.elicitInput(
+      {
+        mode: 'form',
+        message: `The agent ${agent.name} asks to run the tool ${request.name}. Approve the call?`,
+        requestedSchema: { type: 'object', properties: {} },
+        _meta: {
+          [TOOL_CALL_META]: {
+            id: request.toolCall,
+            name: request.name,
+            arguments: request.arguments,
+          },
+        },
+      },
+      { signal },
+    )
+    return answer.action === 'accept'
+      ? { approved: true }
+      : { approved: false, reason: answer.action }
+  }
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: [
       {
@@ -142,7 +179,10 @@ export function agentMcpServer(agent: ServableAgent, options: AgentMcpServerOpti
       let streamed = ''
       let result: Record<string, unknown> | null = null
       try {
-        for await (const event of agent.run({ turnId, history }, { signal: extra.signal })) {
+        // Without the elicitation capability of the client, nobody can approve a call.
+        const canAsk = server.getClientCapabilities()?.elicitation !== undefined
+        const options = canAsk ? { signal: extra.signal, approve } : { signal: extra.signal }
+        for await (const event of agent.run({ turnId, history }, options)) {
           if (event.type === 'text-delta' && typeof event.text === 'string') {
             streamed += event.text
             if (progressToken !== undefined) {

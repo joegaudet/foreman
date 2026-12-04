@@ -4,7 +4,7 @@ import { Client } from '@langchain/langgraph-sdk'
 import type { ProviderMessage } from '@foreman-ts/protocol'
 import type { AgentEvent, TurnResult } from '@foreman-ts/core'
 import type { ContractContext, ContractSubject } from '@foreman-ts/core/contract'
-import { agentContract } from '@foreman-ts/core/contract'
+import { CONTRACT, agentContract, contractTool } from '@foreman-ts/core/contract'
 import type { RecordedRequest } from '@foreman-ts/test-support'
 import { RecordedFetch, heldResponse } from '@foreman-ts/test-support'
 import { LangGraphAgent, toLangGraphMessages } from '../src/langgraph.ts'
@@ -68,9 +68,92 @@ const user = (text: string): ProviderMessage => ({
   content: [{ type: 'text', text }],
 })
 
+/** A graph that ends its run at a call of a Foreman tool; the next run gets the result. */
+function foremanSubject(context: ContractContext): ContractSubject {
+  if (context.scenario === 'cancel') return subject(context)
+  const second = context.scenario === 'approval' ? 'after-denial' : 'after-tool'
+  const recorded = new RecordedFetch(
+    context.scenario === 'text'
+      ? [{ body: recording('text'), headers: SSE }]
+      : [
+          { body: recording('client-call'), headers: SSE },
+          { body: recording(second), headers: SSE },
+        ],
+  )
+  const agent = new LangGraphAgent({
+    name: 'graph',
+    client: clientOf(recorded.fetch),
+    assistantId: 'agent',
+    tools: context.tools,
+  })
+  return { agent, received: () => humanTexts(recorded.requests) }
+}
+
 describe('LangGraphAgent', () => {
   describe('the agent contract suite', () => {
     for (const c of agentContract({ create: subject })) it(c.name, c.run)
+  })
+
+  describe('the agent contract suite, with Foreman tools that the graph gives back', () => {
+    for (const c of agentContract({
+      create: foremanSubject,
+      scenarios: ['text', 'tool', 'approval', 'cancel'],
+    }))
+      it(c.name, c.run)
+  })
+
+  it('sends the Foreman tools, then a new run with the call and its result', async () => {
+    const recorded = new RecordedFetch([
+      { body: recording('client-call'), headers: SSE },
+      { body: recording('after-tool'), headers: SSE },
+    ])
+    const agent = new LangGraphAgent({
+      name: 'graph',
+      client: clientOf(recorded.fetch),
+      assistantId: 'agent',
+      tools: [contractTool()],
+    })
+    await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
+    expect(recorded.requests[0].body).toMatchObject({
+      input: {
+        tools: [
+          {
+            type: 'function',
+            function: { name: CONTRACT.toolName, parameters: contractTool().inputSchema },
+          },
+        ],
+      },
+    })
+    expect(recorded.requests[1].body).toMatchObject({
+      input: {
+        messages: [
+          { type: 'human', content: 'Hi' },
+          {
+            type: 'ai',
+            tool_calls: [{ id: 'call_1', name: CONTRACT.toolName, args: CONTRACT.toolArguments }],
+          },
+          { type: 'tool', tool_call_id: 'call_1', content: CONTRACT.toolResult },
+        ],
+      },
+    })
+  })
+
+  it('sends only the tool results to a thread', async () => {
+    const recorded = new RecordedFetch([
+      { body: recording('client-call'), headers: SSE },
+      { body: recording('after-tool'), headers: SSE },
+    ])
+    const agent = new LangGraphAgent({
+      name: 'graph',
+      client: clientOf(recorded.fetch),
+      assistantId: 'agent',
+      threadId: 'thread-1',
+      tools: [contractTool()],
+    })
+    await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
+    expect(recorded.requests[1].body).toMatchObject({
+      input: { messages: [{ type: 'tool', tool_call_id: 'call_1' }] },
+    })
   })
 
   it('posts a stateless run with the history and the messages stream mode', async () => {
@@ -87,6 +170,17 @@ describe('LangGraphAgent', () => {
       input: { messages: [{ type: 'human', content: 'Hi' }] },
       stream_mode: ['messages-tuple'],
     })
+  })
+
+  it('asks the server to cancel the run when the stream closes', async () => {
+    const recorded = new RecordedFetch([{ body: recording('text'), headers: SSE }])
+    const agent = new LangGraphAgent({
+      name: 'graph',
+      client: clientOf(recorded.fetch),
+      assistantId: 'agent',
+    })
+    await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
+    expect(recorded.requests[0].body).toMatchObject({ on_disconnect: 'cancel' })
   })
 
   it('sends only the new message to a thread', async () => {

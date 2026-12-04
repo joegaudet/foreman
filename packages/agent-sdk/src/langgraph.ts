@@ -11,6 +11,7 @@ import type {
   AgentEvent,
   AgentTurn,
   RunOptions,
+  Tool,
   TurnInput,
   TurnResult,
 } from '@foreman-ts/core'
@@ -31,6 +32,14 @@ export interface LangGraphAgentConfig {
   assistantId: string
   /** The thread of the run. Without it, each run is stateless. */
   threadId?: string | ((input: TurnInput) => string)
+  /**
+   * The Foreman tools (ADR 0155). They go to the graph as `input.tools` (OpenAI function
+   * definitions). When the graph ends a run at a call of one of them, the call runs here with
+   * the approval policy, and a new run gets the result.
+   */
+  tools?: readonly Tool[]
+  /** The most runs in one turn: one run, and one more after each set of Foreman tool results. */
+  maxRuns?: number
 }
 
 /** A LangChain message in the dictionary form of the LangGraph API. */
@@ -111,81 +120,144 @@ export class LangGraphAgent implements Agent {
         ? toLangGraphMessages(input.history)
         : [{ type: 'human', content: lastUserText(input.history) }]
     const getClient = () => this.#getClient()
-    return runAgentTurn(input, options, {}, async function* (turn: AgentTurn) {
+    const tools = { tools: config.tools ?? [] }
+    return runAgentTurn(input, options, tools, async function* (turn: AgentTurn) {
       const client = await getClient()
-      const payload = {
-        input: { messages },
-        streamMode: ['messages-tuple' as const],
-        signal: turn.signal,
+      const definitions: JsonObject[] = turn.definitions.map(tool => ({
+        type: 'function',
+        function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+      }))
+      const maxRuns = config.maxRuns ?? 8
+      let next = messages
+      for (let run = 1; ; run++) {
+        if (run > maxRuns) throw new Error(`The LangGraph agent made more than ${maxRuns} runs.`)
+        const local: LocalCall[] = []
+        let text = ''
+        const hooks: RunHooks = { text: piece => (text += piece), local: call => local.push(call) }
+        const payload = {
+          input:
+            definitions.length > 0 ? { messages: next, tools: definitions } : { messages: next },
+          streamMode: ['messages-tuple' as const],
+          signal: turn.signal,
+          // The server stops the run when the stream closes, so a stop ends the remote work.
+          onDisconnect: 'cancel' as const,
+        }
+        const stream =
+          threadId === null
+            ? client.runs.stream(null, config.assistantId, payload)
+            : client.runs.stream(threadId, config.assistantId, payload)
+        yield* runEvents(stream, turn, hooks)
+        if (local.length === 0 || turn.signal.aborted) return
+        const results = yield* turn.runTools()
+        const answers: LangGraphMessage[] = results.flatMap(part =>
+          part.type === 'tool-result'
+            ? [
+                {
+                  type: 'tool' as const,
+                  content: part.result,
+                  tool_call_id: part.id,
+                  name: local.find(call => call.id === part.id)?.name ?? 'unknown',
+                  ...(part.isError ? { status: 'error' as const } : {}),
+                },
+              ]
+            : [],
+        )
+        // A thread keeps the AI message of the run; a stateless run needs it again.
+        next =
+          threadId === null
+            ? [...next, { type: 'ai', content: text, tool_calls: local }, ...answers]
+            : answers
       }
-      const stream =
-        threadId === null
-          ? client.runs.stream(null, config.assistantId, payload)
-          : client.runs.stream(threadId, config.assistantId, payload)
-      /** The open tool calls of each AI message, by the index of the call. */
-      const open = new Map<string, OpenCall>()
-      const flushCalls = (): AgentEvent[] => {
-        const events: AgentEvent[] = []
-        for (const call of open.values())
-          events.push(...turn.toolCall(call.id, call.name, parseArguments(call.args, call.name)))
-        open.clear()
-        return events
-      }
-      for await (const part of stream) {
-        if (part.event === 'error') {
-          const data: unknown = part.data
-          throw new Error(
-            isRecord(data) && typeof data.message === 'string'
-              ? data.message
-              : 'The LangGraph run failed.',
-          )
-        }
-        if (part.event !== 'messages') continue
-        const data: unknown = part.data
-        const message = Array.isArray(data) ? data[0] : null
-        if (!isRecord(message)) continue
-        if (message.type === 'tool') {
-          yield* flushCalls()
-          const text = resultText(message.content)
-          yield* turn.toolResult(
-            String(message.tool_call_id),
-            message.status === 'error' ? { ok: false, error: text } : { ok: true, value: text },
-          )
-          continue
-        }
-        if (message.type !== 'AIMessageChunk' && message.type !== 'ai') continue
-        yield* turn.text(resultText(message.content))
-        const chunks = Array.isArray(message.tool_call_chunks) ? message.tool_call_chunks : []
-        for (const chunk of chunks) {
-          if (!isRecord(chunk)) continue
-          const key = `${String(message.id)}:${String(chunk.index ?? chunk.id)}`
-          const call = open.get(key) ?? { id: '', name: '', args: '' }
-          if (typeof chunk.id === 'string') call.id = chunk.id
-          if (typeof chunk.name === 'string') call.name = chunk.name
-          if (typeof chunk.args === 'string') call.args += chunk.args
-          open.set(key, call)
-        }
-        if (chunks.length === 0 && Array.isArray(message.tool_calls))
-          for (const call of message.tool_calls)
-            if (isRecord(call) && typeof call.id === 'string' && typeof call.name === 'string')
-              open.set(`${String(message.id)}:${call.id}`, {
-                id: call.id,
-                name: call.name,
-                args: JSON.stringify(call.args ?? {}),
-              })
-        const usage = message.usage_metadata
-        if (isRecord(usage)) {
-          const details = isRecord(usage.input_token_details) ? usage.input_token_details : {}
-          const count = (value: unknown) => (typeof value === 'number' ? value : 0)
-          yield* turn.usage({
-            inputTokens: count(usage.input_tokens),
-            outputTokens: count(usage.output_tokens),
-            cacheReadTokens: count(details.cache_read),
-            cacheWriteTokens: count(details.cache_creation),
-          })
-        }
-      }
-      yield* flushCalls()
     })
   }
+}
+
+interface LocalCall {
+  id: string
+  name: string
+  args: JsonObject
+}
+
+interface RunHooks {
+  text(piece: string): void
+  /** A call of a Foreman tool: the graph ended its run, and the adapter runs the call. */
+  local(call: LocalCall): void
+}
+
+/** The events of the stream of one run of the graph. */
+async function* runEvents(
+  stream: AsyncIterable<{ event: string; data: unknown }>,
+  turn: AgentTurn,
+  hooks: RunHooks,
+): AsyncGenerator<AgentEvent> {
+  /** The open tool calls of each AI message, by the index of the call. */
+  const open = new Map<string, OpenCall>()
+  const flushCalls = (): AgentEvent[] => {
+    const events: AgentEvent[] = []
+    for (const call of open.values()) {
+      const args = parseArguments(call.args, call.name)
+      const local = turn.isLocalTool(call.name)
+      if (local && !turn.hasCall(call.id)) hooks.local({ id: call.id, name: call.name, args })
+      events.push(...turn.toolCall(call.id, call.name, args, { local }))
+    }
+    open.clear()
+    return events
+  }
+  for await (const part of stream) {
+    if (part.event === 'error') {
+      const data: unknown = part.data
+      throw new Error(
+        isRecord(data) && typeof data.message === 'string'
+          ? data.message
+          : 'The LangGraph run failed.',
+      )
+    }
+    if (part.event !== 'messages') continue
+    const data: unknown = part.data
+    const message = Array.isArray(data) ? data[0] : null
+    if (!isRecord(message)) continue
+    if (message.type === 'tool') {
+      yield* flushCalls()
+      const text = resultText(message.content)
+      yield* turn.toolResult(
+        String(message.tool_call_id),
+        message.status === 'error' ? { ok: false, error: text } : { ok: true, value: text },
+      )
+      continue
+    }
+    if (message.type !== 'AIMessageChunk' && message.type !== 'ai') continue
+    const piece = resultText(message.content)
+    hooks.text(piece)
+    yield* turn.text(piece)
+    const chunks = Array.isArray(message.tool_call_chunks) ? message.tool_call_chunks : []
+    for (const chunk of chunks) {
+      if (!isRecord(chunk)) continue
+      const key = `${String(message.id)}:${String(chunk.index ?? chunk.id)}`
+      const call = open.get(key) ?? { id: '', name: '', args: '' }
+      if (typeof chunk.id === 'string') call.id = chunk.id
+      if (typeof chunk.name === 'string') call.name = chunk.name
+      if (typeof chunk.args === 'string') call.args += chunk.args
+      open.set(key, call)
+    }
+    if (chunks.length === 0 && Array.isArray(message.tool_calls))
+      for (const call of message.tool_calls)
+        if (isRecord(call) && typeof call.id === 'string' && typeof call.name === 'string')
+          open.set(`${String(message.id)}:${call.id}`, {
+            id: call.id,
+            name: call.name,
+            args: JSON.stringify(call.args ?? {}),
+          })
+    const usage = message.usage_metadata
+    if (isRecord(usage)) {
+      const details = isRecord(usage.input_token_details) ? usage.input_token_details : {}
+      const count = (value: unknown) => (typeof value === 'number' ? value : 0)
+      yield* turn.usage({
+        inputTokens: count(usage.input_tokens),
+        outputTokens: count(usage.output_tokens),
+        cacheReadTokens: count(details.cache_read),
+        cacheWriteTokens: count(details.cache_creation),
+      })
+    }
+  }
+  yield* flushCalls()
 }

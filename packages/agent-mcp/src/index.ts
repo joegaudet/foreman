@@ -1,6 +1,9 @@
 export { McpClient, McpError, connectMcp, createTransport, mcpToolName } from './client'
 export type {
   McpClientInfo,
+  McpClientOptions,
+  McpElicitHandler,
+  McpElicitation,
   McpConnectOptions,
   McpContent,
   McpPrompt,
@@ -13,4 +16,13 @@ export type {
   McpToolResult,
 } from './client'
 export { agentMcpServer } from './server'
-export type { AgentMcpServerOptions, ServableAgent, ServedEvent, ServedInput } from './server'
+export type {
+  AgentMcpServerOptions,
+  ServableAgent,
+  ServedAnswer,
+  ServedApproval,
+  ServedEvent,
+  ServedInput,
+} from './server'
+export { McpAgent, TOOL_CALL_META, agentToolArguments } from './agent'
+export type { McpAgentConfig } from './agent'

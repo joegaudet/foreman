@@ -20,3 +20,11 @@ export function promptOf(history: readonly ProviderMessage[]): string {
     ? last
     : `The conversation so far:\n\n${earlier.join('\n\n')}\n\n${last}`
 }
+
+/** The text of the last user message with text. */
+export function lastUserText(history: readonly ProviderMessage[]): string {
+  for (let index = history.length - 1; index >= 0; index--)
+    if (history[index].role === 'user' && textOf(history[index]) !== '')
+      return textOf(history[index])
+  return ''
+}

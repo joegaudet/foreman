@@ -56,6 +56,10 @@ function partsText(parts: readonly Part[] | undefined): string {
 }
 
 const FAILED = new Set<TaskState>([TaskState.TASK_STATE_FAILED, TaskState.TASK_STATE_REJECTED])
+const WAITING = new Set<TaskState>([
+  TaskState.TASK_STATE_INPUT_REQUIRED,
+  TaskState.TASK_STATE_AUTH_REQUIRED,
+])
 const ANSWERED = new Set<TaskState>([
   TaskState.TASK_STATE_COMPLETED,
   TaskState.TASK_STATE_INPUT_REQUIRED,
@@ -67,6 +71,8 @@ export class A2AAgent implements Agent {
   readonly name: string
   readonly config: A2AAgentConfig
   #client: Promise<A2AClient> | null
+  /** The task that waits for input (input-required or auth-required), by its context id. */
+  #waiting = new Map<string, string>()
 
   constructor(config: A2AAgentConfig) {
     this.name = config.name
@@ -104,12 +110,20 @@ export class A2AAgent implements Agent {
     const lastUser = input.history.filter(message => message.role === 'user').at(-1)
     const text = lastUser ? textOfMessage(lastUser) : ''
     const getClient = () => this.client()
+    const waiting = this.#waiting
+    // The next message of the context continues a task that waits for input (ADR 0152).
+    const openTask = waiting.get(contextId) ?? ''
+    waiting.delete(contextId)
+    const track = (id: string, status: Task['status']) => {
+      if (status && WAITING.has(status.state)) waiting.set(contextId, id)
+      else if (status) waiting.delete(contextId)
+    }
     return runAgentTurn(input, options, {}, async function* (turn: AgentTurn) {
       const client = await getClient()
       const message: Message = {
         messageId: `${input.turnId}-u`,
         contextId,
-        taskId: '',
+        taskId: openTask,
         role: Role.ROLE_USER,
         parts: [
           {
@@ -129,7 +143,7 @@ export class A2AAgent implements Agent {
         configuration: undefined,
         metadata: undefined,
       }
-      let taskId: string | null = null
+      let taskId: string | null = openTask || null
       let answered = false
       const signal = turn.signal
       const onAbort = () => {
@@ -157,6 +171,7 @@ export class A2AAgent implements Agent {
               const piece = partsText(task.artifacts.flatMap(artifact => artifact.parts))
               if (piece) answered = true
               yield* turn.text(piece)
+              track(task.id, task.status)
               yield* statusEvents(turn, task.status, answered)
               break
             }
@@ -169,6 +184,7 @@ export class A2AAgent implements Agent {
             }
             case 'statusUpdate':
               taskId = payload.value.taskId || taskId
+              if (taskId !== null) track(taskId, payload.value.status)
               yield* statusEvents(turn, payload.value.status, answered)
               break
           }

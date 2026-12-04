@@ -1,10 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  McpSdkServerConfigWithInstance,
+  Options,
+  SDKMessage,
+} from '@anthropic-ai/claude-agent-sdk'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { ProviderMessage } from '@foreman-ts/protocol'
 import type { AgentEvent, TurnResult } from '@foreman-ts/core'
 import type { ContractContext, ContractSubject } from '@foreman-ts/core/contract'
-import { agentContract } from '@foreman-ts/core/contract'
+import { CONTRACT, agentContract, contractTool } from '@foreman-ts/core/contract'
 import { ClaudeAgent } from '../src/claude.ts'
 import type { ClaudeQuery } from '../src/claude.ts'
 
@@ -39,6 +45,82 @@ function fakeQuery(name: string, options: { hold?: boolean } = {}) {
   return { query, calls }
 }
 
+const line = (value: object) => ({ ...value, uuid: crypto.randomUUID(), session_id: 's' })
+
+/**
+ * A fake `query` that acts as the SDK with an in-process MCP server: it calls the Foreman tool
+ * of `options.mcpServers.foreman` with an MCP client, then answers with the text of the scenario.
+ */
+function bridgedQuery(scenario: string) {
+  const calls: { prompt: string; options: Options }[] = []
+  const query: ClaudeQuery = params => {
+    const options = params.options ?? {}
+    calls.push({ prompt: typeof params.prompt === 'string' ? params.prompt : '', options })
+    const signal = options.abortController?.signal
+    return (async function* (): AsyncGenerator<SDKMessage> {
+      if (scenario === 'text' || scenario === 'cancel') {
+        yield* recording(scenario)
+        if (scenario === 'cancel')
+          await new Promise((_resolve, reject) =>
+            signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+          )
+        return
+      }
+      const server = options.mcpServers?.foreman as McpSdkServerConfigWithInstance
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+      await server.instance.connect(serverSide)
+      const client = new Client({ name: 'claude-code', version: '1.0.0' })
+      await client.connect(clientSide)
+      const { tools } = await client.listTools()
+      const name = `mcp__foreman__${tools[0].name}`
+      yield line({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          id: 'msg_1',
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name, input: CONTRACT.toolArguments }],
+        },
+      }) as unknown as SDKMessage
+      const result = await client.callTool({
+        name: tools[0].name,
+        arguments: CONTRACT.toolArguments,
+      })
+      const content = result.content as { type: string; text: string }[]
+      yield line({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content,
+              is_error: result.isError === true,
+            },
+          ],
+        },
+      }) as unknown as SDKMessage
+      const answer = result.isError === true ? CONTRACT.deniedText : CONTRACT.toolText
+      yield line({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { id: 'msg_2', role: 'assistant', content: [{ type: 'text', text: answer }] },
+      }) as unknown as SDKMessage
+      yield line({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        total_cost_usd: 0,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }) as unknown as SDKMessage
+      await client.close()
+    })()
+  }
+  return { query, calls }
+}
+
 function subject(context: ContractContext): ContractSubject {
   const fake = fakeQuery(context.scenario, { hold: context.scenario === 'cancel' })
   const agent = new ClaudeAgent({ name: 'claude', query: fake.query })
@@ -61,6 +143,32 @@ const user = (text: string): ProviderMessage => ({
 describe('ClaudeAgent', () => {
   describe('the agent contract suite', () => {
     for (const c of agentContract({ create: subject })) it(c.name, c.run)
+  })
+
+  describe('the agent contract suite, with Foreman tools in an SDK MCP server', () => {
+    for (const c of agentContract({
+      create: context => {
+        const fake = bridgedQuery(context.scenario)
+        return new ClaudeAgent({ name: 'claude', query: fake.query, tools: context.tools })
+      },
+      scenarios: ['text', 'tool', 'approval', 'cancel'],
+    }))
+      it(c.name, c.run)
+  })
+
+  it('gives the Foreman tools as an SDK MCP server, and allows them', async () => {
+    const fake = bridgedQuery('tool')
+    const agent = new ClaudeAgent({
+      name: 'claude',
+      query: fake.query,
+      tools: [contractTool()],
+      options: { allowedTools: ['Read'] },
+    })
+    const { events } = await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
+    expect(fake.calls[0].options.allowedTools).toEqual(['Read', 'mcp__foreman__lookup'])
+    expect(events.filter(e => e.type === 'tool-call')).toEqual([
+      expect.objectContaining({ toolCall: 'toolu_1', name: CONTRACT.toolName }),
+    ])
   })
 
   it('gives the text of the stream events one time', async () => {

@@ -1,0 +1,2 @@
+{"id": "chatcmpl-3", "object": "chat.completion.chunk", "created": 1764800000, "model": "Llama-3.1-8B-Instruct-q4f16_1-MLC", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call-1", "type": "function", "function": {"name": "lookup", "arguments": "{'query': 'foreman', 'exact': True"}}]}, "finish_reason": null, "logprobs": null}]}
+{"id": "chatcmpl-3", "object": "chat.completion.chunk", "created": 1764800000, "model": "Llama-3.1-8B-Instruct-q4f16_1-MLC", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls", "logprobs": null}]}

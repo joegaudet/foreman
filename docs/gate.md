@@ -64,11 +64,15 @@ pnpm gate --from ember
 The gate does not run these scripts. Each one needs a live service, the network, Docker or a
 key.
 
-| Script                       | What it needs                                                      | What it does                                                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:live:conformance` | A Foreman server that is running                                   | Runs the conformance cases against the server: `pnpm test:live:conformance http://localhost:4000` (or `FOREMAN_CONFORMANCE_URL`). |
-| `pnpm test:live:store-sql`   | A Postgres server and `FOREMAN_PG_URL`                             | Runs the skill store contract suite on real Postgres, then drops its tables.                                                      |
-| `pnpm test:live:memory`      | A Postgres server with the pgvector extension and `FOREMAN_PG_URL` | Runs the memory store contract suite on real pgvector.                                                                            |
-
-Later waves add more `test:live:<area>` scripts (for example the live providers and real
-Postgres) to this table.
+| Script                          | What it needs                                                      | What it does                                                                                                                      |
+| ------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:live:conformance`    | A Foreman server that is running                                   | Runs the conformance cases against the server: `pnpm test:live:conformance http://localhost:4000` (or `FOREMAN_CONFORMANCE_URL`). |
+| `pnpm test:live:store-sql`      | A Postgres server and `FOREMAN_PG_URL`                             | Runs the skill store contract suite on real Postgres, then drops its tables.                                                      |
+| `pnpm test:live:memory`         | A Postgres server with the pgvector extension and `FOREMAN_PG_URL` | Runs the memory store contract suite on real pgvector.                                                                            |
+| `pnpm test:live:ag-ui`          | An AG-UI agent and `AG_UI_URL`                                     | Runs the AG-UI adapter against the agent.                                                                                         |
+| `pnpm test:live:a2a`            | An A2A agent and `A2A_URL`                                         | Runs the A2A adapter against the agent.                                                                                           |
+| `pnpm test:live:agent-sdk`      | `FOREMAN_LIVE_CLAUDE=1` and a Claude login                         | Runs the Claude Agent SDK adapter against the real Claude. It costs tokens.                                                       |
+| `pnpm test:live:acp`            | A CLI agent that speaks ACP, in `ACP_COMMAND`                      | Runs the ACP adapter against the CLI agent.                                                                                       |
+| `pnpm test:live:voice`          | `DEEPGRAM_API_KEY`                                                 | Runs Deepgram live speech to text.                                                                                                |
+| `pnpm test:live:voice-realtime` | `OPENAI_API_KEY`                                                   | Runs OpenAI Realtime over the WebSocket in Node. The WebRTC path needs a browser.                                                 |
+| `pnpm test:live:voice-local`    | The network, one time                                              | Downloads a Whisper model and runs the transformers.js loader.                                                                    |

@@ -10,7 +10,7 @@ import type {
 import type { ProviderMessage } from '@foreman-ts/protocol'
 import type { AgentEvent, TurnResult } from '@foreman-ts/core'
 import type { ContractContext, ContractSubject } from '@foreman-ts/core/contract'
-import { CONTRACT, agentContract } from '@foreman-ts/core/contract'
+import { CONTRACT, agentContract, contractTool } from '@foreman-ts/core/contract'
 import { OpenAIAgentsAgent, toAgentInputItems } from '../src/openai-agents.ts'
 
 const usage = { requests: 1, inputTokens: 12, outputTokens: 5, totalTokens: 17 }
@@ -162,9 +162,49 @@ const user = (text: string): ProviderMessage => ({
   content: [{ type: 'text', text }],
 })
 
+/** An SDK agent with no tools of its own: the adapter gives it the Foreman tools. */
+function foremanSubject(context: ContractContext): ContractSubject {
+  const model = new FakeModel(
+    context.scenario === 'approval'
+      ? [callAnswer, textAnswer(CONTRACT.deniedText, 'resp-2')]
+      : answers(context),
+  )
+  const agent = new OpenAIAgentsAgent({
+    name: 'openai-agents',
+    agent: new Agent({ name: 'helper', instructions: 'Help.', model }),
+    runner,
+    tools: context.tools,
+  })
+  return { agent, received: () => userTexts(model) }
+}
+
 describe('OpenAIAgentsAgent', () => {
   describe('the agent contract suite', () => {
     for (const c of agentContract({ create: subject })) it(c.name, c.run)
+  })
+
+  describe('the agent contract suite, with Foreman tools', () => {
+    for (const c of agentContract({
+      create: foremanSubject,
+      scenarios: ['text', 'tool', 'approval', 'cancel'],
+    }))
+      it(c.name, c.run)
+  })
+
+  it('gives the Foreman tools to the SDK agent, and the model gets their results', async () => {
+    const model = new FakeModel([callAnswer, textAnswer('Done.', 'resp-2')])
+    const agent = new OpenAIAgentsAgent({
+      name: 'openai-agents',
+      agent: new Agent({ name: 'helper', model }),
+      runner,
+      tools: [{ ...contractTool(), run: () => 'From Foreman.' }],
+    })
+    const { events } = await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
+    expect(model.requests[0].tools.map(t => t.name)).toEqual([CONTRACT.toolName])
+    expect(JSON.stringify(model.requests[1].input)).toContain('From Foreman.')
+    expect(events.filter(e => e.type === 'tool-call')).toEqual([
+      expect.objectContaining({ toolCall: 'call-1', name: CONTRACT.toolName }),
+    ])
   })
 
   it('gives the usage of each response', async () => {

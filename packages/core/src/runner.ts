@@ -45,6 +45,24 @@ export type ApprovalAnswer = { approved: true } | { approved: false; reason?: st
 
 export type Approver = (request: ApprovalRequest, signal: AbortSignal) => Promise<ApprovalAnswer>
 
+/** A form that a person fills (ADR 0158): the human step of the kind `form`. */
+export interface FormRequest {
+  turnId: string
+  /** The id of the form in the turn, as the id of an interrupt or an elicitation. */
+  id: string
+  /** The question for the person. */
+  prompt: string
+  /** The names of the fields: the properties of the schema. */
+  fields: string[]
+  /** The JSON Schema of the values. */
+  schema: JsonObject
+}
+
+/** The answer of a person: the values, or no values when the person did not submit. */
+export type FormAnswer = { submitted: true; values: JsonObject } | { submitted: false }
+
+export type FormFiller = (request: FormRequest, signal: AbortSignal) => Promise<FormAnswer>
+
 /** A message of the turn with its id. */
 export interface TurnMessage {
   id: string
@@ -82,6 +100,7 @@ export type AgentEvent =
   | { type: 'text-delta'; message: string; text: string }
   | { type: 'tool-call'; toolCall: string; name: string; arguments: JsonObject }
   | { type: 'approval'; request: ApprovalRequest }
+  | { type: 'form'; request: FormRequest }
   | { type: 'tool-result'; toolCall: string; outcome: ToolOutcome }
   | { type: 'message'; id: string; message: ProviderMessage }
   | { type: 'usage'; usage: TokenUsage; costUsd: number }
@@ -103,6 +122,8 @@ export interface RunOptions {
   signal?: AbortSignal
   /** Decides each `ask` call. Without it, an `ask` call is denied. */
   approve?: Approver
+  /** Fills each form of the turn. Without it, a form gets no values. */
+  form?: FormFiller
   /** The turn machine to drive. The default is a new one. */
   turn?: TurnMachine
   /** Gets a span for each request to the model and for each tool run (ADR 0065). */

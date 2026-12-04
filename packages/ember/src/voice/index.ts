@@ -5,6 +5,7 @@ export { default as SpeechIndicator, SPEECH_INDICATOR_LABELS } from './speech-in
 export type {
   FrameScheduler,
   IndicatorPreset,
+  MatchMedia,
   SpeechIndicatorSignature,
   SpeechIndicatorSlotSignature,
 } from './speech-indicator.gts'
