@@ -12,3 +12,5 @@
   SDK, the AI SDK and the OpenAI Agents SDK, through a tool bridge.
 - [ADR 0155](../adr/0155-langgraph-foreman-tools.md): Foreman tools in a LangGraph graph, as
   tools that the graph gives back; `onDisconnect: 'cancel'`.
+- [ADR 0156](../adr/0156-ag-ui-interrupts.md): AG-UI interrupts become approvals or go to the
+  `interrupt` function, and a new run resumes them; stop calls `abortRun()`.

@@ -24,7 +24,13 @@ const agent = new AgUiAgent({
   `RUN_ERROR` fails the turn.
 - **Foreman tools.** When the remote agent calls a Foreman tool, the adapter runs it here with
   the approval policy, then starts a new run with the tool results (`maxRuns`, default 8).
-- **Stop.** The signal aborts the request of the `HttpAgent`.
+- **Interrupts.** A `RUN_FINISHED` with an `interrupt` outcome pauses the run (ADR 0156). An
+  interrupt with the `toolCallId` of a call of the run goes to the `approve` function of the
+  run, as the approval of that call. The `interrupt` function of the config answers each other
+  interrupt. Then a new run sends the answers in `resume` (`{ approved, reason }` for an
+  approval). Without an `interrupt` function, another interrupt ends the turn.
+- **Stop.** The signal calls `abortRun()` of the AG-UI agent; an `HttpAgent` then aborts its
+  request. A stop while an interrupt waits cancels the turn at once.
 - `agent` takes another AG-UI agent object (any `AbstractAgent`).
 
 The tests run the agent contract suite on `HttpAgent` with `RecordedFetch`. The recordings in

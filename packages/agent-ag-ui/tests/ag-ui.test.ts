@@ -185,6 +185,113 @@ describe('AgUiAgent', () => {
     })
   })
 
+  const runsOf = (names: string[]) =>
+    new RecordedFetch(names.map(name => ({ body: recording(name), headers: SSE })))
+
+  it('asks for the approval of an interrupt of a tool call, and resumes the run', async () => {
+    const recorded = runsOf(['interrupt.sse', 'after-interrupt.sse'])
+    const agent = new AgUiAgent({
+      name: 'remote',
+      url: 'https://agent.test/run',
+      fetch: recorded.fetch,
+    })
+    const asked: string[] = []
+    const { events, result } = await collect(
+      agent.run(
+        { turnId: 't1', history: [user('Delete it.')] },
+        {
+          approve: async request => {
+            asked.push(`${request.toolCall} ${request.name}`)
+            return { approved: true }
+          },
+        },
+      ),
+    )
+    expect(asked).toEqual(['tc-1 delete_file'])
+    expect(recorded.requests[1].body).toMatchObject({
+      runId: 't1-r2',
+      resume: [{ interruptId: 'int-1', status: 'resolved', payload: { approved: true } }],
+    })
+    const callEvents = events.flatMap(e =>
+      e.type === 'machine' && e.machine === 'tool-call' ? [e.event] : [],
+    )
+    expect(callEvents).toEqual(['requestApproval', 'approve', 'succeed'])
+    expect(result.state).toBe('done')
+    expect(result.messages.at(-1)?.message.content).toEqual([{ type: 'text', text: 'Done.' }])
+  })
+
+  it('sends a denial of an interrupt as the answer of the resume', async () => {
+    const recorded = runsOf(['interrupt.sse', 'after-denial.sse'])
+    const agent = new AgUiAgent({
+      name: 'remote',
+      url: 'https://agent.test/run',
+      fetch: recorded.fetch,
+    })
+    const { events } = await collect(
+      agent.run(
+        { turnId: 't1', history: [user('Delete it.')] },
+        { approve: async () => ({ approved: false, reason: 'not-now' }) },
+      ),
+    )
+    expect(recorded.requests[1].body).toMatchObject({
+      resume: [
+        {
+          interruptId: 'int-1',
+          status: 'resolved',
+          payload: { approved: false, reason: 'not-now' },
+        },
+      ],
+    })
+    expect(events).toContainEqual(
+      expect.objectContaining({ machine: 'tool-call', event: 'deny', args: ['not-now'] }),
+    )
+  })
+
+  it('gives another interrupt to the interrupt function of the config', async () => {
+    const recorded = runsOf(['form-interrupt.sse', 'after-form.sse'])
+    const agent = new AgUiAgent({
+      name: 'remote',
+      url: 'https://agent.test/run',
+      fetch: recorded.fetch,
+      interrupt: async interrupt => ({ status: 'resolved', payload: { city: interrupt.message } }),
+    })
+    const { result } = await collect(agent.run({ turnId: 't1', history: [user('Weather?')] }))
+    expect(recorded.requests[1].body).toMatchObject({
+      resume: [{ interruptId: 'int-2', status: 'resolved', payload: { city: 'Which city?' } }],
+    })
+    expect(result.state).toBe('done')
+  })
+
+  it('ends the turn at an interrupt that nobody can answer', async () => {
+    const recorded = runsOf(['form-interrupt.sse'])
+    const agent = new AgUiAgent({
+      name: 'remote',
+      url: 'https://agent.test/run',
+      fetch: recorded.fetch,
+    })
+    const { result } = await collect(agent.run({ turnId: 't1', history: [user('Weather?')] }))
+    expect(result.state).toBe('done')
+    expect(recorded.requests).toHaveLength(1)
+  })
+
+  it('cancels the turn when it stops during the approval of an interrupt', async () => {
+    const recorded = runsOf(['interrupt.sse', 'after-interrupt.sse'])
+    const agent = new AgUiAgent({
+      name: 'remote',
+      url: 'https://agent.test/run',
+      fetch: recorded.fetch,
+    })
+    const controller = new AbortController()
+    const { result } = await collect(
+      agent.run(
+        { turnId: 't1', history: [user('Delete it.')] },
+        { signal: controller.signal, approve: () => new Promise(() => controller.abort()) },
+      ),
+    )
+    expect(result.state).toBe('cancelled')
+    expect(recorded.requests).toHaveLength(1)
+  })
+
   it('fails the turn on an HTTP error', async () => {
     const recorded = new RecordedFetch([
       { body: '{"error":"down"}', status: 503, headers: { 'content-type': 'application/json' } },
@@ -197,6 +304,29 @@ describe('AgUiAgent', () => {
     const { result } = await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
     expect(result.state).toBe('error')
     expect(result.error).toContain('503')
+  })
+
+  it('calls abortRun of the AG-UI agent when the turn stops', async () => {
+    class Remote extends HttpAgent {
+      aborted = 0
+      override abortRun() {
+        this.aborted += 1
+        super.abortRun()
+      }
+    }
+    const remote = new Remote({
+      url: 'https://agent.test',
+      fetch: async (_url, init) =>
+        heldResponse(recording('cancel.sse'), init.signal, { headers: SSE }),
+    })
+    const agent = new AgUiAgent({ name: 'remote', agent: remote })
+    const controller = new AbortController()
+    for await (const event of agent.run(
+      { turnId: 't1', history: [user('Hi')] },
+      { signal: controller.signal },
+    ))
+      if (event.type === 'text-delta') controller.abort()
+    expect(remote.aborted).toBe(1)
   })
 
   it('takes an AG-UI agent object', async () => {

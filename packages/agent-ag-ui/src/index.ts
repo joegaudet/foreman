@@ -8,7 +8,9 @@ import type {
   BaseEvent,
   Event as AgUiEvent,
   HttpAgentFetchFn,
+  Interrupt,
   Message,
+  ResumeEntry,
   RunAgentInput,
   TokenUsage as AgUiUsage,
   Tool as AgUiTool,
@@ -20,6 +22,7 @@ import type {
   Agent,
   AgentEvent,
   AgentTurn,
+  ApprovalAnswer,
   ModelPrice,
   RunOptions,
   Tool,
@@ -46,6 +49,14 @@ export interface AgUiAgentConfig {
   price?: ModelPrice
   /** The `forwardedProps` of each run. */
   forwardedProps?: JsonObject
+  /**
+   * Answers an interrupt that is not the approval of a tool call (ADR 0156). Without it, such
+   * an interrupt ends the turn.
+   */
+  interrupt?: (
+    interrupt: Interrupt,
+    signal: AbortSignal,
+  ) => Promise<Omit<ResumeEntry, 'interruptId'>>
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -210,9 +221,22 @@ export class AgUiAgent implements Agent {
   run(input: TurnInput, options: RunOptions = {}): AsyncGenerator<AgentEvent, TurnResult> {
     const config = this.config
     const remote = this.#agent
+    /** The answer of each approval, by the tool call, for the resume of an interrupt. */
+    const answers = new Map<string, ApprovalAnswer>()
+    const approve = options.approve
+    const runOptions: RunOptions = approve
+      ? {
+          ...options,
+          approve: async (request, signal) => {
+            const answer = await approve(request, signal)
+            answers.set(request.toolCall, answer)
+            return answer
+          },
+        }
+      : options
     return runAgentTurn(
       input,
-      options,
+      runOptions,
       { tools: config.tools ?? [], ...(config.price ? { price: config.price } : {}) },
       async function* (turn: AgentTurn) {
         const messages = toAgUiMessages(input.history, input.turnId)
@@ -222,6 +246,37 @@ export class AgUiAgent implements Agent {
           parameters: tool.inputSchema,
         }))
         const maxRuns = config.maxRuns ?? 8
+        turn.signal.addEventListener('abort', () => remote.abortRun(), { once: true })
+        /** The answers to the interrupts of the run before, for the next run. */
+        let resume: ResumeEntry[] = []
+        /** Answers each interrupt; null when one has no answer (the turn then ends). */
+        async function* answer(
+          interrupts: readonly Interrupt[],
+        ): AsyncGenerator<AgentEvent, ResumeEntry[] | null> {
+          const entries: ResumeEntry[] = []
+          for (const interrupt of interrupts) {
+            const id = interrupt.toolCallId
+            if (id !== undefined && turn.hasCall(id)) {
+              const approved = yield* turn.approveCall(id)
+              const given = answers.get(id)
+              const reason = given && !given.approved ? given.reason : undefined
+              entries.push({
+                interruptId: interrupt.id,
+                status: 'resolved',
+                payload: approved
+                  ? { approved: true }
+                  : { approved: false, ...(reason ? { reason } : {}) },
+              })
+              continue
+            }
+            if (!config.interrupt) return null
+            entries.push({
+              interruptId: interrupt.id,
+              ...(await config.interrupt(interrupt, turn.signal)),
+            })
+          }
+          return entries
+        }
         for (let run = 1; ; run++) {
           if (run > maxRuns) throw new Error(`The AG-UI agent made more than ${maxRuns} runs.`)
           const runInput: RunAgentInput = {
@@ -232,13 +287,12 @@ export class AgUiAgent implements Agent {
             context: [],
             state: {},
             forwardedProps: config.forwardedProps ?? {},
+            ...(resume.length > 0 ? { resume } : {}),
           }
-          if (remote instanceof HttpAgent) {
-            const controller = new AbortController()
-            remote.abortController = controller
-            turn.signal.addEventListener('abort', () => controller.abort(), { once: true })
-          }
+          // A new controller for each run: `abortRun` of an HttpAgent aborts it.
+          if (remote instanceof HttpAgent) remote.abortController = new AbortController()
           const assistant = { text: '', calls: [] as AgUiToolCall[] }
+          let interrupts: readonly Interrupt[] = []
           const open = new Map<string, OpenCall>()
           let chunkCall: string | null = null
           const endCall = (id: string): AgentEvent[] => {
@@ -253,7 +307,8 @@ export class AgUiAgent implements Agent {
                 type: 'function',
                 function: { name: call.name, arguments: call.args || '{}' },
               })
-            return turn.toolCall(call.id, call.name, args, { local })
+            // A remote call waits: an interrupt can ask for its approval before it runs.
+            return turn.toolCall(call.id, call.name, args, { local, defer: !local })
           }
           const openCall = (id: string, name: string) => {
             if (!open.has(id)) open.set(id, { id, name, args: '' })
@@ -308,20 +363,25 @@ export class AgUiAgent implements Agent {
               case EventType.RUN_FINISHED: {
                 const usage = usageOf(data.usage)
                 if (usage) yield* turn.usage(usage)
+                if (data.outcome?.type === 'interrupt') interrupts = data.outcome.interrupts
                 break
               }
             }
           }
           yield* closeChunk()
           if (turn.signal.aborted) return
-          if (assistant.calls.length === 0) return
+          const entries = interrupts.length > 0 ? yield* answer(interrupts) : []
+          if (entries === null) return
+          resume = entries
+          if (assistant.calls.length === 0 && entries.length === 0) return
           const results = yield* turn.runTools()
-          messages.push({
-            id: `${input.turnId}-a${run}`,
-            role: 'assistant',
-            content: assistant.text,
-            toolCalls: assistant.calls,
-          })
+          if (assistant.text !== '' || assistant.calls.length > 0)
+            messages.push({
+              id: `${input.turnId}-a${run}`,
+              role: 'assistant',
+              content: assistant.text,
+              ...(assistant.calls.length > 0 ? { toolCalls: assistant.calls } : {}),
+            })
           for (const part of results)
             if (part.type === 'tool-result')
               messages.push({
