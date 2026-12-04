@@ -24,3 +24,6 @@ Status: accepted, 2026-12-04. Milestone M3. It applies ADR 0009 to the Node serv
   never a URL with a user name or a password, and never follows a redirect. An answer must be
   2xx JSON of 1 MiB or less. The secret of the signature is a credential reference in the
   vault.
+- **Hooks.** A `hook` resource names a session event: its type, its type and kind
+  (`notification.run-done`), or `*`. The server sends `{ hook, event }` to the URL of each
+  enabled hook that names the event, with the same signature and allow list.

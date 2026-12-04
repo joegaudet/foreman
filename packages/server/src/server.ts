@@ -15,7 +15,9 @@ import { foremanRoutes, notFound } from './http'
 import { RateLimiter } from './rate-limit'
 import type { RateLimiterOptions } from './rate-limit'
 import { SessionRuntime } from './runtime'
-import type { RunTurn, ServerTool, WebhookSettings } from './runtime'
+import type { RunTurn, ServerTool } from './runtime'
+import type { WebhookSettings } from './webhook'
+import { dispatchHooks } from './hooks'
 import type { Vault } from './vault'
 
 /** The path of the Dovetail routes in the app. */
@@ -91,6 +93,17 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
       ? {}
       : { clientToolTimeoutMs: options.clientToolTimeoutMs }),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
+  })
+  bridge.onEvent(event => {
+    void dispatchHooks(
+      {
+        registry,
+        ...(options.webhooks === undefined ? {} : { webhooks: options.webhooks }),
+        ...(options.vault === undefined ? {} : { vault: options.vault }),
+        ...(options.onError === undefined ? {} : { onError: options.onError }),
+      },
+      event,
+    )
   })
   const limiter =
     options.rateLimits instanceof RateLimiter

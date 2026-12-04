@@ -22,8 +22,8 @@ import type {
 import { ResourceError } from '@foreman-ts/registry'
 import type { AnyRecord, RecordOf, Registry, Resources } from '@foreman-ts/registry'
 import type { ClientToolResult, DovetailBridge } from './bridge'
-import { callWebhook } from './webhook'
-import type { WebhookFetch } from './webhook'
+import { callConfiguredWebhook } from './webhook'
+import type { WebhookSettings } from './webhook'
 import type { Vault } from './vault'
 
 /** The machine, the id and the event of a machine event. */
@@ -79,17 +79,6 @@ export type ServerTool = (
   args: JsonObject,
   context: ServerToolContext,
 ) => JsonValue | Promise<JsonValue>
-
-/** The settings of webhook tools. */
-export interface WebhookSettings {
-  /** The hosts that a webhook tool can call (ADR 0009). */
-  allow: readonly string[]
-  allowHttp?: boolean
-  fetch?: WebhookFetch
-  /** The credential reference of the HMAC secret, as `vault:webhook-secret`. */
-  secretRef: string
-  timeoutMs?: number
-}
 
 export interface RuntimeOptions {
   registry: Registry
@@ -522,27 +511,14 @@ export class SessionRuntime {
     tool: RecordOf<'tool'>,
     call: ToolCallRequest,
   ): Promise<JsonValue> {
-    const settings = this.#options.webhooks
     const url = tool.attributes.webhookUrl
-    if (settings === undefined) throw new Error('The server has no webhook settings.')
     if (url === null) throw new Error(`The tool ${call.name} has no webhookUrl.`)
-    const secret = await this.#options.vault?.resolve(settings.secretRef)
-    if (secret === undefined || secret === null)
-      throw new Error('The server has no secret for webhook signatures.')
-    const answer = await callWebhook({
-      url,
-      secret,
-      allow: settings.allow,
-      ...(settings.allowHttp === undefined ? {} : { allowHttp: settings.allowHttp }),
-      ...(settings.fetch === undefined ? {} : { fetch: settings.fetch }),
-      ...(settings.timeoutMs === undefined ? {} : { timeoutMs: settings.timeoutMs }),
-      body: {
-        session: sessionId,
-        turn: turnId,
-        toolCall: toolCallId,
-        name: call.name,
-        arguments: call.arguments,
-      },
+    const answer = await callConfiguredWebhook(this.#options.webhooks, this.#options.vault, url, {
+      session: sessionId,
+      turn: turnId,
+      toolCall: toolCallId,
+      name: call.name,
+      arguments: call.arguments,
     })
     if (
       typeof answer === 'object' &&

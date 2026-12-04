@@ -102,3 +102,10 @@ interface; `MemoryRateLimitStore` is for one process.
 sends no request to a host that is not on the allow list, needs `https:` (unless `allowHttp`),
 does not follow a redirect, and limits the size of the answer. A receiver checks the signature
 with `verifyWebhookSignature(secret, header, body)`.
+
+## Hooks
+
+A `hook` resource of the registry names a session event: its type (`machine`), its type and
+kind (`notification.run-done`), or `*`. For each event that an enabled hook names, the server
+sends `{ hook, event }` to the URL of the hook as a signed POST, with the `webhooks` settings
+of the server. A failed call goes to `onError`.

@@ -15,12 +15,13 @@ export type { KeyWrapper, VaultOptions, VaultStore } from './vault'
 export {
   SIGNATURE_HEADER,
   WebhookError,
+  callConfiguredWebhook,
   callWebhook,
   isAllowedHost,
   signWebhook,
   verifyWebhookSignature,
 } from './webhook'
-export type { WebhookCall, WebhookFetch } from './webhook'
+export type { WebhookCall, WebhookFetch, WebhookSettings } from './webhook'
 export { EVENT_TYPE, DovetailBridge, sessionOfRoom, sessionRoom } from './bridge'
 export type { BridgeOptions, ClientToolResult, ServerEventBody } from './bridge'
 export { foremanRoutes } from './http'
@@ -34,7 +35,8 @@ export type {
   ToolCallRequest,
   ToolOutcome,
   TurnRun,
-  WebhookSettings,
 } from './runtime'
 export { DOVETAIL_PATH, createForemanServer, listen } from './server'
 export type { ForemanServer, ForemanServerOptions, ListenOptions, Listening } from './server'
+export { dispatchHooks, hookMatches } from './hooks'
+export type { HookOptions } from './hooks'

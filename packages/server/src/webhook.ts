@@ -137,3 +137,41 @@ export async function callWebhook(call: WebhookCall): Promise<JsonValue> {
     throw new WebhookError('The webhook answer is not JSON.')
   }
 }
+
+/** The webhook settings of the server: for webhook tools and for hooks. */
+export interface WebhookSettings {
+  /** The hosts that the server can call (ADR 0009). */
+  allow: readonly string[]
+  allowHttp?: boolean
+  fetch?: WebhookFetch
+  /** The credential reference of the HMAC secret, as `vault:webhook-secret`. */
+  secretRef: string
+  timeoutMs?: number
+}
+
+/** The part of the vault that a webhook call uses. */
+interface SecretSource {
+  resolve(ref: string): Promise<string | null>
+}
+
+/** Sends a signed POST with the settings of the server and the secret of the vault. */
+export async function callConfiguredWebhook(
+  settings: WebhookSettings | undefined,
+  vault: SecretSource | undefined,
+  url: string,
+  body: JsonValue,
+): Promise<JsonValue> {
+  if (settings === undefined) throw new WebhookError('The server has no webhook settings.')
+  const secret = await vault?.resolve(settings.secretRef)
+  if (secret === undefined || secret === null)
+    throw new WebhookError('The server has no secret for webhook signatures.')
+  return callWebhook({
+    url,
+    body,
+    secret,
+    allow: settings.allow,
+    ...(settings.allowHttp === undefined ? {} : { allowHttp: settings.allowHttp }),
+    ...(settings.fetch === undefined ? {} : { fetch: settings.fetch }),
+    ...(settings.timeoutMs === undefined ? {} : { timeoutMs: settings.timeoutMs }),
+  })
+}
