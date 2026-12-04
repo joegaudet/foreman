@@ -49,3 +49,5 @@ export { TRACER_NAME, defaultTracer, otelAttributes, traceSpan, turnTracer } fro
 export { CONFORMANCE_TOOLS, conformanceTurn } from './conformance'
 export { DEFAULT_MAX_ATTACHMENT_BYTES, MemoryAttachmentStore } from './attachments'
 export type { AttachmentStore } from './attachments'
+export { MemorySnapshotStore } from './snapshots'
+export type { SnapshotStore } from './snapshots'

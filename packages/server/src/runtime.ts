@@ -5,7 +5,8 @@
 // The run of the model is a seam (ADR 0027): `runTurn` gets a `TurnRun` and streams text and
 // calls tools through it. `@foreman-ts/core` fills the seam with its turn runner; tests fill it
 // with FakeProvider.
-import { SessionMachine, ToolCallMachine, TurnMachine } from '@foreman-ts/machines'
+import { SessionMachine, ToolCallMachine, TurnMachine, restoreMachine } from '@foreman-ts/machines'
+import type { MachineSnapshot } from '@switchyard-ts/core'
 import { SESSION_STATES, TOOL_CALL_STATES, TURN_STATES } from '@foreman-ts/protocol'
 import type {
   HumanKind,
@@ -34,6 +35,8 @@ import { defaultTracer, otelAttributes, turnTracer } from './telemetry'
 import { callConfiguredWebhook } from './webhook'
 import type { WebhookSettings } from './webhook'
 import type { Vault } from './vault'
+import { MemorySnapshotStore } from './snapshots'
+import type { SnapshotStore } from './snapshots'
 
 /** The machine, the id and the event of a machine event. */
 type MachineTarget =
@@ -111,6 +114,8 @@ export interface RuntimeOptions {
   costs?: CostTracker
   /** The prices of the `runTurn` seam when a run gives no cost. Default: `MODEL_PRICES`. */
   prices?: PriceTable
+  /** Where the snapshots of the machines stay, for a restart (ADR 0124). Default: memory. */
+  snapshots?: SnapshotStore
   onError?(error: unknown): void
 }
 
@@ -148,38 +153,66 @@ export class SessionRuntime {
   readonly #options: RuntimeOptions
   readonly #resources: Resources
   readonly #live = new Map<string, Live>()
+  readonly #loading = new Map<string, Promise<Live>>()
+  readonly #snapshots: SnapshotStore
   readonly #approvals = new Map<string, (approved: boolean, reason?: string) => void>()
 
   constructor(options: RuntimeOptions) {
     this.#options = options
     this.#resources = options.registry.resources
+    this.#snapshots = options.snapshots ?? new MemorySnapshotStore()
+    // The process that runs the turn resumes the tool call at the `tool.resume` event.
+    options.bridge.onEvent(event => {
+      if (event.type !== 'tool.resume') return
+      const resolve = this.#approvals.get(event.approval)
+      if (resolve === undefined) return
+      this.#approvals.delete(event.approval)
+      resolve(event.approved, event.reason)
+    })
   }
 
-  /** The machine of a session. A session that this process did not open starts idle. */
-  #liveOf(sessionId: string): Live {
-    let live = this.#live.get(sessionId)
-    if (live === undefined) {
-      live = { session: new SessionMachine(), turns: new Map() }
-      this.#live.set(sessionId, live)
+  /**
+   * The machine of a session. After a restart, the machine comes back from its snapshot
+   * (ADR 0124). A session with no snapshot starts idle.
+   */
+  #liveOf(sessionId: string): Promise<Live> {
+    const live = this.#live.get(sessionId)
+    if (live !== undefined) return Promise.resolve(live)
+    let loading = this.#loading.get(sessionId)
+    if (loading === undefined) {
+      loading = this.#snapshot('session', sessionId).then(snapshot => {
+        const session =
+          snapshot === null ? new SessionMachine() : restoreMachine('session', snapshot)
+        const restored: Live = { session, turns: new Map() }
+        this.#live.set(sessionId, restored)
+        this.#loading.delete(sessionId)
+        return restored
+      })
+      this.#loading.set(sessionId, loading)
     }
-    return live
+    return loading
+  }
+
+  /** The snapshot of a machine, or null. */
+  #snapshot(machine: MachineTarget['machine'], id: string): Promise<MachineSnapshot | null> {
+    return this.#snapshots.get(`${machine}:${id}`)
   }
 
   /** The session machine of a session, for a check of its state. */
-  machineOf(sessionId: string): SessionMachine {
-    return this.#liveOf(sessionId).session
+  async machineOf(sessionId: string): Promise<SessionMachine> {
+    return (await this.#liveOf(sessionId)).session
   }
 
   /** Starts the machine of a new session in its mode. */
   async opened(session: RecordOf<'session'>): Promise<void> {
-    const live = this.#liveOf(session.id)
+    const live = await this.#liveOf(session.id)
     if (session.attributes.mode !== live.session.mode)
       await this.#sessionEvent(session.id, 'setMode', [session.attributes.mode])
   }
 
   /** Changes the mode of a session. Only an idle session can change its mode. */
   async changeMode(sessionId: string, mode: RecordOf<'session'>['attributes']['mode']) {
-    const machine = this.#liveOf(sessionId).session
+    const machine = (await this.#liveOf(sessionId)).session
     if (machine.mode === mode) return
     if (!machine.can.setMode)
       throw new ResourceError(
@@ -197,12 +230,13 @@ export class SessionRuntime {
     for (const turn of live.turns.values()) turn.abort.abort()
     await Promise.allSettled([...live.turns.values()].map(turn => turn.done))
     this.#live.delete(sessionId)
+    await this.#snapshots.delete(`session:${sessionId}`)
     this.#options.costs?.forgetSession(sessionId)
   }
 
   /** True while an agent holds the turn of the session: a new turn gets `session-busy`. */
-  isBusy(sessionId: string): boolean {
-    const state = this.#liveOf(sessionId).session.state.value
+  async isBusy(sessionId: string): Promise<boolean> {
+    const state = (await this.#liveOf(sessionId)).session.state.value
     return state === 'agentTurn' || state === 'handoff'
   }
 
@@ -236,20 +270,25 @@ export class SessionRuntime {
    * go to `cancelled`, and the session goes to `idle`. A turn that has ended does not change.
    */
   async stopTurn(turnId: string): Promise<RecordOf<'turn'>> {
-    await this.#resources.find('turn', turnId)
+    const turn = await this.#resources.find('turn', turnId)
+    let running = false
     for (const live of this.#live.values()) {
       const entry = live.turns.get(turnId)
       if (entry === undefined) continue
+      running = true
       live.stopped = true
       entry.abort.abort()
       await entry.done
     }
+    const sessionId = turn.relationships?.session?.data?.id
+    if (!running && sessionId !== undefined && turn.attributes.endedAt === null)
+      await this.#stopOrphan(sessionId, turn)
     return this.#resources.find('turn', turnId)
   }
 
   /** Stops the agent turns of a session (the `stop` event). */
   async stop(sessionId: string): Promise<void> {
-    const live = this.#liveOf(sessionId)
+    const live = await this.#liveOf(sessionId)
     live.stopped = true
     for (const turn of live.turns.values()) turn.abort.abort()
     await Promise.allSettled([...live.turns.values()].map(turn => turn.done))
@@ -265,7 +304,7 @@ export class SessionRuntime {
     user: string | null = null,
     options: AgentTurnOptions = {},
   ): Promise<void> {
-    const live = this.#liveOf(sessionId)
+    const live = await this.#liveOf(sessionId)
     const agent = await this.#options.registry.get('agent', turn.attributes.authorId)
     if (agent === null)
       throw new ResourceError(
@@ -342,20 +381,120 @@ export class SessionRuntime {
     if (approval.attributes.state !== 'pending')
       throw new ResourceError('invalid', 'The approval has an answer.', '/data/attributes/answer')
     const approved = answer === true || answer === 'approve' || answer === 'approved'
-    const resolve = this.#approvals.get(approval.id)
+    const reason = approved ? undefined : 'The user denied the tool call.'
     const answered = await this.#resources.patch('approval', approval.id, {
       answer,
       state: 'answered',
     })
     const turnId = approval.relationships?.turn?.data?.id
+    const toolCall = approval.relationships?.toolCall?.data?.id
     const turn = turnId === undefined ? null : await this.#resources.get('turn', turnId)
     const sessionId = turn?.relationships?.session?.data?.id
-    if (sessionId !== undefined) this.#publish(answered, sessionId)
-    if (resolve !== undefined) {
+    if (sessionId === undefined || turn === null || toolCall === undefined) {
+      this.#approvals.get(approval.id)?.(approved, reason)
       this.#approvals.delete(approval.id)
-      resolve(approved, approved ? undefined : 'The user denied the tool call.')
+      return answered
     }
+    this.#publish(answered, sessionId)
+    const runs = this.#approvals.has(approval.id)
+    this.#options.bridge.emit(sessionId, {
+      type: 'tool.resume',
+      toolCall,
+      turn: turn.id,
+      approval: approval.id,
+      approved,
+      ...(reason === undefined ? {} : { reason }),
+    })
+    if (!runs) await this.#resumeOrphan(sessionId, turn, toolCall, approved, reason)
     return answered
+  }
+
+  /**
+   * Resumes a tool call that no run of this process waits for, as after a restart (ADR 0124).
+   * The machines come back from their snapshots. The call runs (or is denied), then the turn
+   * ends with an error, because no run of the model goes on, and the session goes idle.
+   */
+  async #resumeOrphan(
+    sessionId: string,
+    turn: RecordOf<'turn'>,
+    toolCallId: string,
+    approved: boolean,
+    reason: string | undefined,
+  ): Promise<void> {
+    const turnSnapshot = await this.#snapshot('turn', turn.id)
+    const callSnapshot = await this.#snapshot('tool-call', toolCallId)
+    const call = await this.#resources.get('tool-call', toolCallId)
+    if (turnSnapshot === null || callSnapshot === null || call === null) return
+    const turnMachine = restoreMachine('turn', turnSnapshot)
+    const callMachine = restoreMachine('tool-call', callSnapshot)
+    const turnEvent = (event: TurnEventName, args: JsonValue[] = []) =>
+      this.#machineEvent(sessionId, { machine: 'turn', id: turn.id, event }, turnMachine, args)
+    const callEvent = (event: ToolCallEventName, args: JsonValue[] = []) =>
+      this.#machineEvent(
+        sessionId,
+        { machine: 'tool-call', id: toolCallId, event },
+        callMachine,
+        args,
+      )
+    if (turnMachine.can.answerHuman) await turnEvent('answerHuman')
+    const toolId = call.relationships?.tool?.data?.id
+    const tool = toolId === undefined ? null : await this.#resources.get('tool', toolId)
+    let saved: Partial<RecordOf<'tool-call'>['attributes']>
+    if (approved && tool !== null && callMachine.can.approve) {
+      await callEvent('approve')
+      const { name, arguments: args } = call.attributes
+      const result = await this.#execute(
+        sessionId,
+        turn.id,
+        toolCallId,
+        tool,
+        { name, arguments: args },
+        new AbortController().signal,
+      )
+      if (result.ok) await callEvent('succeed')
+      else await callEvent('fail', [result.error.message])
+      saved = result.ok
+        ? { result: result.result, error: null }
+        : { result: null, error: result.error.message }
+    } else {
+      const why = reason ?? 'The tool of the call does not exist.'
+      if (callMachine.can.deny) await callEvent('deny', [why])
+      saved = { result: null, error: why }
+    }
+    this.#publish(await this.#resources.patch('tool-call', toolCallId, saved), sessionId)
+    if (turnMachine.can.receiveToolResult) await turnEvent('receiveToolResult', [toolCallId])
+    if (turnMachine.can.fail) await turnEvent('fail', [RESTARTED])
+    const session = await this.machineOf(sessionId)
+    if (session.can.stopAgents) await this.#sessionEvent(sessionId, 'stop', [])
+  }
+
+  /** Cancels a turn that no run of this process runs, and its open tool calls (ADR 0124). */
+  async #stopOrphan(sessionId: string, turn: RecordOf<'turn'>): Promise<void> {
+    for (const call of await this.#resources.list('tool-call', { turn: turn.id })) {
+      const snapshot = await this.#snapshot('tool-call', call.id)
+      if (snapshot === null) continue
+      const machine = restoreMachine('tool-call', snapshot)
+      if (machine.can.cancel)
+        await this.#machineEvent(
+          sessionId,
+          { machine: 'tool-call', id: call.id, event: 'cancel' },
+          machine,
+          [],
+        )
+    }
+    const snapshot = await this.#snapshot('turn', turn.id)
+    if (snapshot !== null) {
+      const machine = restoreMachine('turn', snapshot)
+      if (machine.can.cancel)
+        await this.#machineEvent(
+          sessionId,
+          { machine: 'turn', id: turn.id, event: 'cancel' },
+          machine,
+          [],
+        )
+    }
+    const session = await this.machineOf(sessionId)
+    if (session.can.stopAgents) await this.#sessionEvent(sessionId, 'stop', [])
   }
 
   /** Runs a turn in its `invoke_agent` span (ADR 0065). */
@@ -538,7 +677,7 @@ export class SessionRuntime {
       await this.#finishMessage(sessionId, assistant, thinking, text)
       if (signal.aborted || error instanceof Cancelled) {
         await turnEvent('cancel')
-        if (this.#liveOf(sessionId).session.can.stopAgents)
+        if ((await this.#liveOf(sessionId)).session.can.stopAgents)
           await this.#sessionEvent(sessionId, 'stop', [])
         return
       }
@@ -616,7 +755,7 @@ export class SessionRuntime {
     const name = record.attributes.name
     const state = machine.state.value
     if (state === 'cancelled') {
-      if (this.#liveOf(sessionId).session.can.stopAgents)
+      if ((await this.#liveOf(sessionId)).session.can.stopAgents)
         await this.#sessionEvent(sessionId, 'stop', [])
       return
     }
@@ -1003,7 +1142,7 @@ export class SessionRuntime {
     event: SessionEventName,
     args: JsonValue[],
   ): Promise<void> {
-    const machine = this.#liveOf(sessionId).session
+    const machine = (await this.#liveOf(sessionId)).session
     await this.#machineEvent(sessionId, { machine: 'session', id: sessionId, event }, machine, args)
   }
 
@@ -1050,6 +1189,7 @@ export class SessionRuntime {
       const record = await this.#resources.patch('tool-call', id, { state: toolCallStateOf(state) })
       this.#publish(record, sessionId)
     }
+    if (machine !== null) await this.#snapshots.put(`${target.machine}:${id}`, machine.snapshot())
     this.#options.bridge.emit(sessionId, { type: 'machine', ...target, args })
   }
 
@@ -1079,6 +1219,9 @@ const TOOL_CALL_STATE_AFTER: Partial<Record<string, ToolCallState>> = {
   fail: 'failed',
   cancel: 'cancelled',
 }
+
+/** The error of a turn whose run stopped at a restart of the server. */
+const RESTARTED = 'The server restarted during the turn. Start a new turn to go on.'
 
 /** The run of a turn stopped. */
 class Cancelled extends Error {

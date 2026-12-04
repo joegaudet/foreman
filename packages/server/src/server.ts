@@ -26,6 +26,7 @@ import { defaultTracer } from './telemetry'
 import type { Vault } from './vault'
 import { DEFAULT_MAX_ATTACHMENT_BYTES, MemoryAttachmentStore } from './attachments'
 import type { AttachmentStore } from './attachments'
+import type { SnapshotStore } from './snapshots'
 
 /** The path of the Dovetail routes in the app. */
 export const DOVETAIL_PATH = '/foreman/dovetail'
@@ -71,6 +72,8 @@ export interface ForemanServerOptions {
    * `MODEL_PRICES` of `@foreman-ts/core`. A `LoopAgent` takes its own `price`.
    */
   prices?: PriceTable
+  /** Where the snapshots of the machines stay, for a restart (ADR 0124). Default: memory. */
+  snapshots?: SnapshotStore
   /** Where the bytes of the attachments stay. Default: memory. */
   attachments?: AttachmentStore
   /** The largest attachment, in bytes. Default 10 MiB. */
@@ -129,6 +132,7 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
       ? {}
       : { clientToolTimeoutMs: options.clientToolTimeoutMs }),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
+    ...(options.snapshots === undefined ? {} : { snapshots: options.snapshots }),
   })
   bridge.onEvent(event => {
     void dispatchHooks(

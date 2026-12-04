@@ -141,7 +141,7 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
           const before = await resources.find('session', id)
           const mode = attributesOf(body)['mode']
           const changesMode = mode !== undefined && mode !== before.attributes.mode
-          if (changesMode && !runtime.machineOf(id).can.setMode)
+          if (changesMode && !(await runtime.machineOf(id)).can.setMode)
             throw new ResourceError(
               'invalid',
               'The mode can change only when the session is idle.',
@@ -177,11 +177,11 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
               '/data/attributes/authorId',
             )
           await resources.find('session', sessionId)
-          if (runtime.isBusy(sessionId))
+          if (await runtime.isBusy(sessionId))
             throw new ResourceError('session-busy', 'An agent turn of the session runs.')
           const agents = relatedIds(body, 'agents')
           if (author === 'agent') {
-            const machine = runtime.machineOf(sessionId)
+            const machine = await runtime.machineOf(sessionId)
             if (!machine.can.submit)
               throw new ResourceError('conflict', 'The session is not ready for an agent turn.')
             const agentId = attributes['authorId']

@@ -8,3 +8,5 @@
   a stop ends the queue; `session-busy` while an agent holds the turn.
 - ADR 0123: the scripted conformance agents are a `RunTurn` (`conformanceTurn`); `TurnRun` has
   `thinking`; the one-server conformance test deletes the agents and tools between cases.
+- ADR 0124: a `SnapshotStore` keeps the machine snapshots; after a restart, `restoreMachine`
+  restores them; an approval answer sends `tool.resume` and resumes the tool call.

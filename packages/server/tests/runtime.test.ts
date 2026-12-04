@@ -223,7 +223,7 @@ describe('an agent turn', () => {
     })
     expect(sent.status).toBe(200)
     expect(lines()).toEqual(['session setMode ["round-robin"]'])
-    expect(server.runtime.machineOf(session).mode).toBe('round-robin')
+    expect((await server.runtime.machineOf(session)).mode).toBe('round-robin')
   })
 })
 
@@ -306,6 +306,7 @@ describe('the tool router', () => {
     expect(lines()).toEqual(
       expect.arrayContaining([
         'turn requestHuman ["approval"]',
+        'tool.resume',
         'turn answerHuman',
         'tool-call approve',
       ]),
