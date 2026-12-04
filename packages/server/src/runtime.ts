@@ -905,16 +905,35 @@ export class SessionRuntime {
     this.#publish(changed, sessionId)
   }
 
-  /** The messages of the turns before `turnId`, the oldest first. */
+  /**
+   * The messages of the turns before `turnId`, the oldest first. A store can list its records
+   * in any order, and two records can have the same millisecond. So a tie keeps a turn after its
+   * parent, and a message in the order of its core id (`<turn>-m<n>`).
+   */
   async #history(sessionId: string, turnId: string): Promise<RecordOf<'message'>[]> {
-    const turns = (await this.#resources.list('turn', { session: sessionId })).filter(
-      turn => turn.id !== turnId,
+    const all = await this.#resources.list('turn', { session: sessionId })
+    const parents = new Map(all.map(turn => [turn.id, turn.relationships?.parent?.data?.id]))
+    const depth = (id: string | undefined): number => {
+      let count = 0
+      for (let at = parents.get(id ?? ''); at !== undefined && count < all.length; count++)
+        at = parents.get(at)
+      return count
+    }
+    const turns = all.filter(turn => turn.id !== turnId)
+    turns.sort(
+      (a, b) =>
+        a.attributes.createdAt.localeCompare(b.attributes.createdAt) || depth(a.id) - depth(b.id),
     )
-    turns.sort((a, b) => a.attributes.createdAt.localeCompare(b.attributes.createdAt))
     const history: RecordOf<'message'>[] = []
     for (const turn of turns) {
+      const sequence = (message: RecordOf<'message'>) =>
+        Number(/-m(\d+)$/.exec(message.id.slice(turn.id.length))?.[1] ?? 0)
       const messages = await this.#resources.list('message', { turn: turn.id })
-      messages.sort((a, b) => a.attributes.createdAt.localeCompare(b.attributes.createdAt))
+      messages.sort(
+        (a, b) =>
+          a.attributes.createdAt.localeCompare(b.attributes.createdAt) ||
+          sequence(a) - sequence(b),
+      )
       history.push(...messages)
     }
     return history
