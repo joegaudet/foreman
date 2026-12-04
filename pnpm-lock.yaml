@@ -646,6 +646,9 @@ importers:
       '@embroider/addon-shim':
         specifier: ^1.10.3
         version: 1.11.0
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
       '@foreman-ts/livery':
         specifier: workspace:*
         version: link:../livery
