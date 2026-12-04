@@ -130,7 +130,7 @@ with no SDK.
   `runTurn` seam, the server makes the `execute_tool` span, with `foreman.tool.execution`.
 
 The run of a turn goes on after the answer to `POST /foreman/turns`, so `invoke_agent` is the
-root of its own trace.
+root of its own trace. It has a link to the span of the `POST /foreman/turns` request.
 
 ## The Dovetail bridge
 
@@ -145,8 +145,8 @@ each join (`join`) and each write (`send`). (ADR 0026.)
   checks it with `parseEvent` (from the client), and refuses an event that is not a
   `tool.result` of the session of the room, or that no tool call waits for.
 
-For WebSocket, give `listen` a `ws` server: `listen(server, { websocket: new
-WebSocketServer({ noServer: true }) })`. Without it, clients use SSE.
+`listen` makes a `ws` server for the WebSocket route, and closes it at `close()`. To use your
+own, give it: `listen(server, { websocket: new WebSocketServer({ noServer: true }) })`.
 
 ## The vault
 

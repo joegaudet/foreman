@@ -6,6 +6,7 @@ import type { WebSocketServerLike } from '@hono/node-server'
 import { dovetailRoutes } from '@dovetail-ts/server'
 import type { DovetailServer } from '@dovetail-ts/server'
 import { Hono } from 'hono'
+import { WebSocketServer } from 'ws'
 import type { Tracer } from '@opentelemetry/api'
 import type { PriceTable } from '@foreman-ts/core'
 import { Registry } from '@foreman-ts/registry'
@@ -188,7 +189,7 @@ export interface ListenOptions {
   hostname?: string
   /**
    * A WebSocket server for the Dovetail `ws` route, as `new WebSocketServer({ noServer: true })`
-   * of the `ws` package. Without it, clients use the SSE route.
+   * of the `ws` package. Default: `listen` makes one, and closes it at `close()`.
    */
   websocket?: WebSocketServerLike
 }
@@ -202,13 +203,15 @@ export interface Listening {
 
 /** Serves a Foreman server on Node. */
 export function listen(server: ForemanServer, options: ListenOptions = {}): Promise<Listening> {
+  const own = options.websocket === undefined ? new WebSocketServer({ noServer: true }) : null
+  const websocket = options.websocket ?? own
   return new Promise(resolve => {
     const http = serve(
       {
         fetch: server.app.fetch,
         port: options.port ?? 4000,
         ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
-        ...(options.websocket === undefined ? {} : { websocket: { server: options.websocket } }),
+        ...(websocket === null ? {} : { websocket: { server: websocket } }),
       },
       info => {
         resolve({
@@ -217,6 +220,7 @@ export function listen(server: ForemanServer, options: ListenOptions = {}): Prom
           close: () =>
             new Promise(done => {
               server.close()
+              own?.close()
               http.close(() => done())
               if ('closeAllConnections' in http) http.closeAllConnections()
             }),
