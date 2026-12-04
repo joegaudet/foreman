@@ -8,9 +8,32 @@ from . import telemetry
 from .api import Api
 from .app import Foreman
 from .events import parse_event
+from .hooks import Hooks
 from .memory_store import MemoryStore
+from .providers import AnthropicProvider, OpenAIProvider, ProviderError
 from .rate_limit import RateLimiter
 from .resources import Resources
+from .runtime import Runtime
 from .schema import ResourceError
+from .vault import Vault, VaultError
+from .webhooks import WebhookError, Webhooks
 
-__all__ = ["telemetry", "Api", "Foreman", "MemoryStore", "RateLimiter", "ResourceError", "Resources", "parse_event"]
+__all__ = [
+    "telemetry",
+    "AnthropicProvider",
+    "Api",
+    "Foreman",
+    "Hooks",
+    "MemoryStore",
+    "OpenAIProvider",
+    "ProviderError",
+    "RateLimiter",
+    "ResourceError",
+    "Resources",
+    "Runtime",
+    "Vault",
+    "VaultError",
+    "WebhookError",
+    "Webhooks",
+    "parse_event",
+]

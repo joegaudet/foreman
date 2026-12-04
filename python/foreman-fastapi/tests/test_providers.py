@@ -1,0 +1,130 @@
+import json
+import threading
+import unittest
+
+from foreman_fastapi.providers import AnthropicProvider, OpenAIProvider, ProviderError
+from support import REPO
+
+RECORDINGS = REPO / "packages"
+
+
+def recorded(path, status=200):
+    """A transport that gives a recorded answer, in small chunks, and keeps the request."""
+    sent = {}
+
+    def transport(url, headers, body):
+        sent.update(url=url, headers=headers, body=json.loads(body))
+        data = (RECORDINGS / path).read_bytes()
+        return status, (data[i : i + 17] for i in range(0, len(data), 17))
+
+    return transport, sent
+
+
+REQUEST = {
+    "model": "m",
+    "system": "Be brief.",
+    "messages": [
+        {"role": "user", "parts": [{"type": "text", "text": "Weather?"}]},
+        {"role": "assistant", "parts": [{"type": "tool-use", "id": "t1", "name": "weather", "arguments": {"city": "X"}}]},
+        {"role": "user", "parts": [{"type": "tool-result", "toolCall": "t1", "result": {"c": 3}, "error": None}]},
+    ],
+    "tools": [{"name": "weather", "description": "The weather.", "inputSchema": {"type": "object"}}],
+}
+
+
+class AnthropicTest(unittest.TestCase):
+    def test_a_recorded_tool_use_answer(self):
+        transport, sent = recorded("provider-anthropic/recordings/tool-use.sse")
+        deltas = []
+        answer = AnthropicProvider(api_key="k", transport=transport).chat(REQUEST, threading.Event(), deltas.append)
+        self.assertEqual(["I will check."], deltas)
+        self.assertEqual(
+            [
+                {"type": "thinking", "text": "The user wants the weather.", "signature": "EqQBCgIYAhIM"},
+                {"type": "text", "text": "I will check."},
+                {"type": "tool-use", "id": "toolu_01A", "name": "weather", "arguments": {"city": "Halifax", "units": ["c"]}},
+                {"type": "tool-use", "id": "toolu_01B", "name": "time", "arguments": {}},
+            ],
+            answer["parts"],
+        )
+        self.assertEqual("tool_use", answer["stopReason"])
+        self.assertEqual({"inputTokens": 400, "outputTokens": 89, "cacheReadTokens": 0, "cacheWriteTokens": 0}, answer["usage"])
+        self.assertEqual("https://api.anthropic.com/v1/messages", sent["url"])
+        self.assertEqual("k", sent["headers"]["x-api-key"])
+        body = sent["body"]
+        self.assertEqual(("m", "Be brief.", True), (body["model"], body["system"], body["stream"]))
+        self.assertEqual({"type": "tool_use", "id": "t1", "name": "weather", "input": {"city": "X"}}, body["messages"][1]["content"][0])
+        self.assertEqual("t1", body["messages"][2]["content"][0]["tool_use_id"])
+        self.assertEqual({"type": "object"}, body["tools"][0]["input_schema"])
+
+    def test_an_error_event_and_an_error_status(self):
+        transport, _ = recorded("provider-anthropic/recordings/overloaded.sse")
+        with self.assertRaises(ProviderError):
+            AnthropicProvider(api_key="k", transport=transport).chat(REQUEST, threading.Event(), lambda _: None)
+        transport, _ = recorded("provider-anthropic/recordings/rate-limit.json", status=429)
+        with self.assertRaises(ProviderError) as caught:
+            AnthropicProvider(api_key="k", transport=transport).chat(REQUEST, threading.Event(), lambda _: None)
+        self.assertEqual(429, caught.exception.status)
+
+    def test_a_cancel_stops_the_stream(self):
+        transport, _ = recorded("provider-anthropic/recordings/tool-use.sse")
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(ProviderError) as caught:
+            AnthropicProvider(api_key="k", transport=transport).chat(REQUEST, cancel, lambda _: None)
+        self.assertEqual("cancelled", caught.exception.code)
+
+
+class OpenAITest(unittest.TestCase):
+    def test_a_recorded_text_answer_with_cache_tokens(self):
+        transport, sent = recorded("provider-openai/recordings/text.sse")
+        deltas = []
+        answer = OpenAIProvider(api_key="k", transport=transport).chat(REQUEST, threading.Event(), deltas.append)
+        self.assertEqual(["Hello", " from Montréal."], deltas)
+        self.assertEqual([{"type": "text", "text": "Hello from Montréal."}], answer["parts"])
+        self.assertEqual({"inputTokens": 1200, "outputTokens": 6, "cacheReadTokens": 1024, "cacheWriteTokens": 0}, answer["usage"])
+        self.assertEqual("https://api.openai.com/v1/chat/completions", sent["url"])
+        self.assertEqual("Bearer k", sent["headers"]["authorization"])
+        messages = sent["body"]["messages"]
+        self.assertEqual({"role": "system", "content": "Be brief."}, messages[0])
+        self.assertEqual("t1", messages[2]["tool_calls"][0]["id"])
+        self.assertEqual({"role": "tool", "tool_call_id": "t1", "content": '{"c": 3}'}, messages[3])
+        self.assertEqual("weather", sent["body"]["tools"][0]["function"]["name"])
+
+    def test_a_recorded_tool_calls_answer(self):
+        transport, _ = recorded("provider-openai/recordings/tool-calls.sse")
+        answer = OpenAIProvider(base_url="http://localhost:11434/v1", transport=transport).chat(
+            REQUEST, threading.Event(), lambda _: None
+        )
+        self.assertEqual(
+            [
+                {"type": "tool-use", "id": "call_abc", "name": "weather", "arguments": {"city": "Halifax"}},
+                {"type": "tool-use", "id": "call_def", "name": "time", "arguments": {}},
+            ],
+            answer["parts"],
+        )
+        self.assertEqual("tool_calls", answer["stopReason"])
+
+    def test_an_error_in_the_stream(self):
+        transport, _ = recorded("provider-openai/recordings/error-midstream.sse")
+        with self.assertRaises(ProviderError):
+            OpenAIProvider(api_key="k", transport=transport).chat(REQUEST, threading.Event(), lambda _: None)
+
+
+class ProviderForTest(unittest.TestCase):
+    def test_the_provider_of_an_agent_takes_its_key_from_the_vault(self):
+        from foreman_fastapi.providers import provider_for
+        from foreman_fastapi.vault import Vault
+
+        vault = Vault(key=bytes(32))
+        vault.put("anthropic", "sk-a")
+        choose = provider_for(vault)
+        record = {"attributes": {"kind": "anthropic", "baseUrl": None, "credentialRef": "vault:anthropic"}}
+        provider = choose({}, record)
+        self.assertEqual((AnthropicProvider, "sk-a"), (type(provider), provider.api_key))
+        local = choose({}, {"attributes": {"kind": "ollama", "baseUrl": "http://localhost:11434/v1", "credentialRef": None}})
+        self.assertEqual((OpenAIProvider, None, "http://localhost:11434/v1"), (type(local), local.api_key, local.base_url))
+        with self.assertRaises(ProviderError):
+            choose({}, None)
+        with self.assertRaises(ProviderError):
+            choose({}, {"attributes": {"kind": "webllm", "baseUrl": None, "credentialRef": None}})

@@ -1,0 +1,45 @@
+"""The hooks of the registry (ADR 0008, ADR 0029).
+
+A hook names a session event: its type (`machine`), its type and kind
+(`notification.run-done`), or `*`. The server sends `{hook, event}` to the URL of each enabled
+hook that names the event, as a signed POST of the webhook client.
+"""
+
+import threading
+
+
+def hook_matches(pattern, event):
+    if pattern in ("*", event["type"]):
+        return True
+    return event["type"] == "notification" and pattern == f"notification.{event.get('kind')}"
+
+
+def _thread(work):
+    threading.Thread(target=work, daemon=True).start()
+
+
+class Hooks:
+    """`webhooks` is the webhook client. `spawn(work)` runs each send in the background
+    (default: a new thread), so a slow hook does not stop the turn. Errors go to `on_error`."""
+
+    def __init__(self, resources, webhooks, on_error=None, spawn=None):
+        self.resources = resources
+        self._webhooks = webhooks
+        self._on_error = on_error
+        self._spawn = spawn or _thread
+
+    def attach(self, bridge):
+        bridge.on_event(self.dispatch)
+
+    def dispatch(self, event):
+        for hook in self.resources.list("hook"):
+            attributes = hook["attributes"]
+            if attributes["enabled"] and hook_matches(attributes["event"], event):
+                self._spawn(lambda attributes=attributes: self._send(attributes, event))
+
+    def _send(self, attributes, event):
+        try:
+            self._webhooks.call(attributes["url"], {"hook": attributes["name"], "event": event})
+        except Exception as error:  # A hook that fails must not stop the session.
+            if self._on_error:
+                self._on_error(error)

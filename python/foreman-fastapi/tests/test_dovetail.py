@@ -207,10 +207,12 @@ class ServerTest(unittest.TestCase):
         connection, wire, _ = self.connect()
         self.assertEqual("not-joined", self.write(connection, wire, {"type": "note", "id": "1"})["code"])
 
-    def test_a_write_to_a_user_room_is_refused(self):
+    def test_a_user_room_takes_only_changes_of_its_notifications(self):
         connection, wire, _ = self.joined("user:u1")
-        reject = self.write(connection, wire, {"type": "notification", "id": "n1"}, room="user:u1")
+        reject = self.write(connection, wire, {"type": "note", "id": "n1"}, room="user:u1")
         self.assertEqual(("reject", 422), (reject["type"], reject["status"]))
+        reject = self.write(connection, wire, {"type": "notification", "id": "n1"}, room="user:u1")
+        self.assertEqual(("reject", 404), (reject["type"], reject["status"]))
 
     def test_leave_stops_the_feed(self):
         connection, wire, _ = self.joined()
