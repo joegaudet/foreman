@@ -101,9 +101,19 @@ export class VoiceSession {
   #source(): AmplitudeSource {
     switch (this.machine.value) {
       case 'listening':
-        return this.#listening?.amplitude ?? this.#capture?.amplitude ?? silentAmplitude
+        return (
+          this.#listening?.amplitude ??
+          this.#capture?.amplitude ??
+          this.#realtime?.media?.input ??
+          silentAmplitude
+        )
       case 'speaking':
-        return this.#playback?.amplitude ?? this.#options.pcmPlayer?.amplitude ?? silentAmplitude
+        return (
+          this.#playback?.amplitude ??
+          this.#realtime?.media?.output ??
+          this.#options.pcmPlayer?.amplitude ??
+          silentAmplitude
+        )
       default:
         return silentAmplitude
     }
@@ -207,25 +217,31 @@ export class VoiceSession {
     }
   }
 
-  /** Opens a realtime session (duplex mode). */
+  /**
+   * Opens a realtime session (duplex mode). A session that carries its audio itself (WebRTC,
+   * with `media`) needs no PCM microphone and no PCM player.
+   */
   async connect(): Promise<void> {
     if (!this.machine.can['connect']) return
     const { realtime, pcmMicrophone, pcmPlayer } = this.#options
     this.machine.connect()
     const generation = this.#generation
     try {
-      if (!realtime || !pcmMicrophone || !pcmPlayer)
-        throw new Error(
-          'The voice session needs a realtime adapter, a PCM microphone and a PCM player',
-        )
-      const session = await realtime.connect({ playedMs: () => pcmPlayer.playedMs() })
+      if (!realtime) throw new Error('The voice session has no realtime adapter')
+      const session = await realtime.connect(
+        pcmPlayer ? { playedMs: () => pcmPlayer.playedMs() } : {},
+      )
       if (generation !== this.#generation) return session.close()
       this.#realtime = session
       session.on(event => this.#onRealtime(event, generation))
-      this.#stopIdle = pcmPlayer.onIdle(() => this.#onOutputIdle())
-      const capture = await pcmMicrophone.start(session.inputRate, pcm => session.sendAudio(pcm))
-      if (generation !== this.#generation) return capture.stop()
-      this.#capture = capture
+      if (!session.media) {
+        if (!pcmMicrophone || !pcmPlayer)
+          throw new Error('The voice session needs a PCM microphone and a PCM player')
+        this.#stopIdle = pcmPlayer.onIdle(() => this.#onOutputIdle())
+        const capture = await pcmMicrophone.start(session.inputRate, pcm => session.sendAudio(pcm))
+        if (generation !== this.#generation) return capture.stop()
+        this.#capture = capture
+      }
       if (this.machine.can['connected']) this.machine.connected()
     } catch (error) {
       if (generation === this.#generation) this.#fail(error)
@@ -252,8 +268,15 @@ export class VoiceSession {
         return
       case 'response-done':
         this.#responseDone = true
-        if (m.value === 'speaking' && !player?.playing) m.finishSpeaking()
+        // With media (WebRTC), the speech ends on output-stopped, after response-done.
+        if (m.value === 'speaking' && !this.#realtime?.media && !player?.playing) m.finishSpeaking()
         else if (m.value === 'thinking') m.finish()
+        return
+      case 'output-started':
+        if (m.value !== 'speaking' && m.can['speak']) m.speak()
+        return
+      case 'output-stopped':
+        if (m.value === 'speaking') m.finishSpeaking()
         return
       case 'transcript':
         if (event.role === 'user' && event.final) void this.#options.onTranscript?.(event.text)

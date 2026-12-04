@@ -2,12 +2,14 @@
 // ADR 0036). The microphone sends PCM16 all the time, and the model answers with PCM16. When
 // the user speaks over the answer (barge-in), the adapter gives `interrupted`, and the host
 // stops the output.
+import type { AmplitudeSource } from './amplitude'
 import { Listeners } from './listeners'
 
 /** The members of a WebSocket that the adapters use. */
 export interface WebSocketLike {
   readonly readyState: number
-  send(data: string): void
+  /** Text for the JSON messages, binary for audio (Deepgram live). */
+  send(data: string | ArrayBuffer | ArrayBufferView<ArrayBuffer>): void
   close(code?: number, reason?: string): void
   addEventListener(
     type: 'open' | 'close' | 'error' | 'message',
@@ -18,7 +20,7 @@ export interface WebSocketLike {
 /** Makes a WebSocket. The default is `new WebSocket(url, protocols)`. Tests give a fake. */
 export type WebSocketFactory = (url: string, protocols?: string[]) => WebSocketLike
 
-const browserSocket: WebSocketFactory = (url, protocols) => new WebSocket(url, protocols)
+export const browserSocket: WebSocketFactory = (url, protocols) => new WebSocket(url, protocols)
 
 /** An event of a realtime session. */
 export type RealtimeEvent =
@@ -31,6 +33,10 @@ export type RealtimeEvent =
   | { type: 'audio'; pcm: Int16Array; sampleRate: number }
   /** Barge-in: stop the output now, and drop the audio that waits. */
   | { type: 'interrupted' }
+  /** WebRTC: the remote audio track starts to play the answer. */
+  | { type: 'output-started' }
+  /** WebRTC: the remote audio track played all of the answer. */
+  | { type: 'output-stopped' }
   /** The model ends its answer. Audio can still play. */
   | { type: 'response-done' }
   | { type: 'error'; message: string }
@@ -47,6 +53,12 @@ export interface RealtimeSession {
   /** Barge-in from the client (for example a button): stops the answer. */
   interrupt(): void
   close(): void
+  /**
+   * The audio of a session that carries the audio itself (WebRTC): the level of the
+   * microphone and of the remote audio. A session with no media (WebSocket) sends and gets
+   * PCM16, and the host gives the PCM microphone and the PCM player.
+   */
+  readonly media?: { input: AmplitudeSource; output: AmplitudeSource }
 }
 
 export interface RealtimeConnectOptions {
@@ -85,15 +97,15 @@ export function decodePcm16(base64: string): Int16Array {
 
 // ---- The shared socket part ----
 
-type Json = Record<string, unknown>
+export type Json = Record<string, unknown>
 
-const isRecord = (value: unknown): value is Json =>
+export const isRecord = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 /** The text of a message: at once for text and bytes, later for a Blob. */
-function messageText(data: unknown, use: (text: string) => void): void {
+export function messageText(data: unknown, use: (text: string) => void): void {
   if (typeof data === 'string') use(data)
   else if (data instanceof ArrayBuffer || ArrayBuffer.isView(data))
     use(new TextDecoder().decode(data))
@@ -164,7 +176,79 @@ function openSocket(
 
 // ---- OpenAI Realtime ----
 
-export interface OpenAIRealtimeOptions {
+/** The options of OpenAI Realtime that WebSocket and WebRTC share. */
+export interface OpenAISessionOptions {
+  /** The default is `alloy`. */
+  voice?: string
+  instructions?: string
+  /** The model that writes the transcript of the user. The default is `gpt-4o-mini-transcribe`. */
+  transcriptionModel?: string
+}
+
+/** The `session.update` message. WebRTC sends no audio format: the media tracks carry it. */
+export function openAISessionUpdate(
+  options: OpenAISessionOptions,
+  format?: { type: string; rate: number },
+): Json {
+  return {
+    type: 'session.update',
+    session: {
+      type: 'realtime',
+      ...(options.instructions && { instructions: options.instructions }),
+      audio: {
+        input: {
+          ...(format && { format }),
+          turn_detection: { type: 'server_vad' },
+          transcription: { model: options.transcriptionModel ?? 'gpt-4o-mini-transcribe' },
+        },
+        output: { ...(format && { format }), voice: options.voice ?? 'alloy' },
+      },
+    },
+  }
+}
+
+/** The events of OpenAI Realtime that WebSocket and WebRTC map the same way. */
+export function openAIEvent(message: Json): RealtimeEvent | null {
+  switch (message['type']) {
+    case 'input_audio_buffer.speech_stopped':
+      return { type: 'speech-stopped' }
+    case 'conversation.item.input_audio_transcription.delta':
+      return { type: 'transcript', role: 'user', text: str(message['delta']), final: false }
+    case 'conversation.item.input_audio_transcription.completed':
+      return { type: 'transcript', role: 'user', text: str(message['transcript']), final: true }
+    case 'response.output_audio_transcript.delta':
+    case 'response.audio_transcript.delta':
+      return { type: 'transcript', role: 'assistant', text: str(message['delta']), final: false }
+    case 'response.output_audio_transcript.done':
+    case 'response.audio_transcript.done':
+      return {
+        type: 'transcript',
+        role: 'assistant',
+        text: str(message['transcript']),
+        final: true,
+      }
+    case 'error': {
+      const error = message['error']
+      return {
+        type: 'error',
+        message: isRecord(error) ? str(error['message']) : 'The server sent an error',
+      }
+    }
+    default:
+      return null
+  }
+}
+
+/** A user message and a request for a response. */
+export const openAIText = (text: string): Json[] => [
+  {
+    type: 'conversation.item.create',
+    item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
+  },
+  { type: 'response.create' },
+]
+
+export interface OpenAIRealtimeOptions extends OpenAISessionOptions {
   /**
    * The key. In a browser, use an ephemeral client secret (`ek_…`) that your server makes; do
    * not put a real key in a page.
@@ -172,11 +256,6 @@ export interface OpenAIRealtimeOptions {
   apiKey: string
   /** The default is `gpt-realtime`. */
   model?: string
-  /** The default is `alloy`. */
-  voice?: string
-  instructions?: string
-  /** The model that writes the transcript of the user. The default is `gpt-4o-mini-transcribe`. */
-  transcriptionModel?: string
   /** The full URL, for a proxy. */
   url?: string
   socket?: WebSocketFactory
@@ -218,24 +297,7 @@ export function openAIRealtime(options: OpenAIRealtimeOptions): RealtimeVoice {
         signal,
         (wire, ready) => {
           ready()
-          wire.send({
-            type: 'session.update',
-            session: {
-              type: 'realtime',
-              ...(options.instructions && { instructions: options.instructions }),
-              audio: {
-                input: {
-                  format: { type: 'audio/pcm', rate: OPENAI_RATE },
-                  turn_detection: { type: 'server_vad' },
-                  transcription: { model: options.transcriptionModel ?? 'gpt-4o-mini-transcribe' },
-                },
-                output: {
-                  format: { type: 'audio/pcm', rate: OPENAI_RATE },
-                  voice: options.voice ?? 'alloy',
-                },
-              },
-            },
-          })
+          wire.send(openAISessionUpdate(options, { type: 'audio/pcm', rate: OPENAI_RATE }))
         },
         (message, wire) => {
           const emit = (event: RealtimeEvent) => wire.events.emit(event)
@@ -243,22 +305,6 @@ export function openAIRealtime(options: OpenAIRealtimeOptions): RealtimeVoice {
             case 'input_audio_buffer.speech_started':
               emit({ type: 'speech-started' })
               return interrupt(wire)
-            case 'input_audio_buffer.speech_stopped':
-              return emit({ type: 'speech-stopped' })
-            case 'conversation.item.input_audio_transcription.delta':
-              return emit({
-                type: 'transcript',
-                role: 'user',
-                text: str(message['delta']),
-                final: false,
-              })
-            case 'conversation.item.input_audio_transcription.completed':
-              return emit({
-                type: 'transcript',
-                role: 'user',
-                text: str(message['transcript']),
-                final: true,
-              })
             case 'response.created':
               responseActive = true
               return
@@ -273,31 +319,12 @@ export function openAIRealtime(options: OpenAIRealtimeOptions): RealtimeVoice {
               receivedMs += (pcm.length / OPENAI_RATE) * 1000
               return emit({ type: 'audio', pcm, sampleRate: OPENAI_RATE })
             }
-            case 'response.output_audio_transcript.delta':
-            case 'response.audio_transcript.delta':
-              return emit({
-                type: 'transcript',
-                role: 'assistant',
-                text: str(message['delta']),
-                final: false,
-              })
-            case 'response.output_audio_transcript.done':
-            case 'response.audio_transcript.done':
-              return emit({
-                type: 'transcript',
-                role: 'assistant',
-                text: str(message['transcript']),
-                final: true,
-              })
             case 'response.done':
               responseActive = false
               return emit({ type: 'response-done' })
-            case 'error': {
-              const error = message['error']
-              return emit({
-                type: 'error',
-                message: isRecord(error) ? str(error['message']) : 'The server sent an error',
-              })
+            default: {
+              const event = openAIEvent(message)
+              if (event) emit(event)
             }
           }
         },
@@ -306,13 +333,7 @@ export function openAIRealtime(options: OpenAIRealtimeOptions): RealtimeVoice {
         inputRate: OPENAI_RATE,
         on: listener => wire.events.add(listener),
         sendAudio: pcm => wire.send({ type: 'input_audio_buffer.append', audio: encodePcm16(pcm) }),
-        sendText: text => {
-          wire.send({
-            type: 'conversation.item.create',
-            item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
-          })
-          wire.send({ type: 'response.create' })
-        },
+        sendText: text => openAIText(text).forEach(message => wire.send(message)),
         interrupt: () => interrupt(wire),
         close: () => wire.socket.close(),
       }

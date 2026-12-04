@@ -179,8 +179,10 @@ type SocketListener = (event: { data?: unknown }) => void
 
 /** A WebSocket that the test opens, and that receives what the test gives. */
 export class FakeWebSocket {
-  /** What the code sent, in order. */
+  /** The text messages that the code sent, in order. */
   readonly sent: string[] = []
+  /** The binary messages (for example PCM16 audio) that the code sent, in order. */
+  readonly binary: (ArrayBuffer | ArrayBufferView<ArrayBuffer>)[] = []
   readyState = 0
   #listeners = new Map<string, Set<SocketListener>>()
 
@@ -211,9 +213,10 @@ export class FakeWebSocket {
     this.#listeners.set(type, set)
   }
 
-  send(data: string): void {
+  send(data: string | ArrayBuffer | ArrayBufferView<ArrayBuffer>): void {
     if (this.readyState !== 1) throw new Error('FakeWebSocket: the socket is not open')
-    this.sent.push(data)
+    if (typeof data === 'string') this.sent.push(data)
+    else this.binary.push(data)
   }
 
   close(): void {
@@ -327,5 +330,213 @@ export class FakePcmPlayer {
 
   close(): void {
     this.clear()
+  }
+}
+
+type MediaQueryListener = (event: { matches: boolean }) => void
+
+/**
+ * A media query (for example `prefers-reduced-motion: reduce`) that the test changes with
+ * `set`. Give `matchMedia` to a component in place of `window.matchMedia`. Each query gives
+ * this one list.
+ */
+export class FakeMediaQuery {
+  /** The queries that the code asked for. */
+  readonly queries: string[] = []
+  #listeners = new Set<MediaQueryListener>()
+
+  constructor(public matches = false) {}
+
+  readonly matchMedia = (query: string): FakeMediaQuery => {
+    this.queries.push(query)
+    return this
+  }
+
+  addEventListener(_type: 'change', listener: MediaQueryListener): void {
+    this.#listeners.add(listener)
+  }
+
+  removeEventListener(_type: 'change', listener: MediaQueryListener): void {
+    this.#listeners.delete(listener)
+  }
+
+  /** The number of listeners that wait for a change. */
+  get listeners(): number {
+    return this.#listeners.size
+  }
+
+  /** The user changes the setting: each listener gets a `change` event. */
+  set(matches: boolean): void {
+    this.matches = matches
+    for (const listener of [...this.#listeners]) listener({ matches })
+  }
+}
+
+class FakeMediaTrack {
+  readonly kind = 'audio'
+  stopped = false
+  stop(): void {
+    this.stopped = true
+  }
+}
+
+/** A media stream (the microphone, or the remote audio of a call) with one audio track. */
+export class FakeMediaStream {
+  readonly #tracks = [new FakeMediaTrack()]
+
+  getTracks() {
+    return this.#tracks
+  }
+
+  /** True when each track stopped. */
+  get stopped(): boolean {
+    return this.#tracks.every(track => track.stopped)
+  }
+}
+
+type ChannelListener = (event: { data?: unknown }) => void
+
+/** A WebRTC data channel that the test opens, and that receives what the test gives. */
+export class FakeDataChannel {
+  readyState: 'connecting' | 'open' | 'closed' = 'connecting'
+  /** The messages that the code sent, in order. */
+  readonly sent: string[] = []
+  #listeners = new Map<string, Set<ChannelListener>>()
+
+  constructor(readonly label: string) {}
+
+  addEventListener(type: 'open' | 'close' | 'message', listener: ChannelListener): void {
+    const set = this.#listeners.get(type) ?? new Set()
+    set.add(listener)
+    this.#listeners.set(type, set)
+  }
+
+  send(data: string): void {
+    if (this.readyState !== 'open') throw new Error('FakeDataChannel: the channel is not open')
+    this.sent.push(data)
+  }
+
+  close(): void {
+    if (this.readyState === 'closed') return
+    this.readyState = 'closed'
+    this.#emit('close', {})
+  }
+
+  /** The sent messages, parsed as JSON. */
+  sentJson(): unknown[] {
+    return this.sent.map(data => JSON.parse(data))
+  }
+
+  /** The channel opens. */
+  open(): void {
+    this.readyState = 'open'
+    this.#emit('open', {})
+  }
+
+  /** The server sends a message: a string as it is, other values as JSON. */
+  receive(message: unknown): void {
+    this.#emit('message', { data: typeof message === 'string' ? message : JSON.stringify(message) })
+  }
+
+  #emit(type: string, event: { data?: unknown }) {
+    for (const listener of [...(this.#listeners.get(type) ?? [])]) listener(event)
+  }
+}
+
+/** A media stream, as a peer connection gives it in a `track` event. */
+interface StreamLike {
+  getTracks(): { stop(): void }[]
+}
+
+/** The SDP offer of each FakePeerConnection. */
+export const FAKE_OFFER_SDP = 'v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=fake offer\r\n'
+
+/**
+ * A WebRTC peer connection that records each call, in order. The test sends the remote audio
+ * track with `remoteTrack`. It does no network.
+ */
+export class FakePeerConnection {
+  /** The calls, in order: `addTrack`, `createDataChannel <label>`, `createOffer`, … */
+  readonly calls: string[] = []
+  /** The tracks that the code added. */
+  readonly tracks: unknown[] = []
+  readonly offerSdp = FAKE_OFFER_SDP
+  channel: FakeDataChannel | null = null
+  remoteDescription: { type: string; sdp?: string } | null = null
+  closed = false
+  #trackListeners = new Set<(event: { streams: readonly StreamLike[] }) => void>()
+  #answered: (() => void) | null = null
+  #answer = new Promise<void>(resolve => (this.#answered = resolve))
+
+  /** A factory for the adapters, the connections that it made, and a wait for the next one. */
+  static connections() {
+    const all: FakePeerConnection[] = []
+    const waiting: ((connection: FakePeerConnection) => void)[] = []
+    return {
+      all,
+      get last(): FakePeerConnection | undefined {
+        return all.at(-1)
+      },
+      /** Resolves with the next connection that the code makes, or the last one if it waits. */
+      next(): Promise<FakePeerConnection> {
+        const last = all.at(-1)
+        if (last && last.calls.length === 0) return Promise.resolve(last)
+        return new Promise(resolve => waiting.push(resolve))
+      },
+      factory: (): FakePeerConnection => {
+        const connection = new FakePeerConnection()
+        all.push(connection)
+        for (const resolve of waiting.splice(0)) resolve(connection)
+        return connection
+      },
+    }
+  }
+
+  addTrack(track: unknown): void {
+    this.calls.push('addTrack')
+    this.tracks.push(track)
+  }
+
+  createDataChannel(label: string): FakeDataChannel {
+    this.calls.push(`createDataChannel ${label}`)
+    this.channel = new FakeDataChannel(label)
+    return this.channel
+  }
+
+  async createOffer(): Promise<{ type: 'offer'; sdp: string }> {
+    this.calls.push('createOffer')
+    return { type: 'offer', sdp: this.offerSdp }
+  }
+
+  async setLocalDescription(description: { type: string }): Promise<void> {
+    this.calls.push(`setLocalDescription ${description.type}`)
+  }
+
+  async setRemoteDescription(description: { type: string; sdp?: string }): Promise<void> {
+    this.calls.push(`setRemoteDescription ${description.type}`)
+    this.remoteDescription = description
+    this.#answered?.()
+  }
+
+  /** Resolves when the code sets the answer of the server. */
+  answered(): Promise<void> {
+    return this.#answer
+  }
+
+  addEventListener(
+    _type: 'track',
+    listener: (event: { streams: readonly StreamLike[] }) => void,
+  ): void {
+    this.#trackListeners.add(listener)
+  }
+
+  /** The server sends its audio track, in this stream. */
+  remoteTrack(stream: StreamLike): void {
+    for (const listener of [...this.#trackListeners]) listener({ streams: [stream] })
+  }
+
+  close(): void {
+    this.closed = true
+    this.channel?.close()
   }
 }

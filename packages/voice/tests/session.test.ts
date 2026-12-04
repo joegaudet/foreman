@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   FakeAmplitudeSource,
+  FakeMediaStream,
+  FakePeerConnection,
   FakeSpeechToText,
   FakeTextToSpeech,
   FakeWebSocket,
   RECORDED_PHRASE,
+  RecordedFetch,
 } from '@foreman-ts/test-support'
-import { VoiceSession, encodePcm16, openAIRealtime } from '../src/index.ts'
+import { VoiceSession, encodePcm16, openAIRealtime, openAIRealtimeWebRTC } from '../src/index.ts'
 import type { PcmMicrophone, PcmPlayer } from '../src/index.ts'
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -266,5 +269,81 @@ describe('VoiceSession, duplex', () => {
     const voice = new VoiceSession({})
     await voice.connect()
     expect(voice.state).toBe('error')
+  })
+})
+
+describe('VoiceSession, duplex over WebRTC', () => {
+  async function connect() {
+    const connections = FakePeerConnection.connections()
+    const microphone = new FakeMediaStream()
+    const remote = new FakeMediaStream()
+    const levels = new Map<unknown, FakeAmplitudeSource>([
+      [microphone, new FakeAmplitudeSource(0.3)],
+      [remote, new FakeAmplitudeSource(0.9)],
+    ])
+    const voice = new VoiceSession({
+      realtime: openAIRealtimeWebRTC({
+        apiKey: 'ek',
+        fetch: new RecordedFetch([{ body: 'v=0', status: 201 }]).fetch,
+        peerConnection: connections.factory,
+        getUserMedia: async () => microphone,
+        analyse: stream => {
+          const source = levels.get(stream) ?? new FakeAmplitudeSource()
+          return {
+            level: () => source.level(),
+            bands: (count: number) => source.bands(count),
+            waveform: (count: number) => source.waveform(count),
+            close: () => {},
+          }
+        },
+        play: () => () => {},
+      }),
+    })
+    const connecting = voice.connect()
+    const pc = await connections.next()
+    await pc.answered()
+    pc.channel?.open()
+    await connecting
+    pc.remoteTrack(remote)
+    const channel = pc.channel
+    if (!channel) throw new Error('no channel')
+    return { voice, pc, channel, microphone }
+  }
+
+  it('connects with no PCM microphone and no PCM player, and listens', async () => {
+    const { voice } = await connect()
+    expect(voice.state).toBe('listening')
+    expect(voice.amplitude.level()).toBe(0.3)
+  })
+
+  it('speaks while the remote track plays, and listens when it stops', async () => {
+    const { voice, channel } = await connect()
+    channel.receive({ type: 'input_audio_buffer.speech_stopped' })
+    expect(voice.state).toBe('thinking')
+    channel.receive({ type: 'response.created' })
+    channel.receive({ type: 'output_audio_buffer.started' })
+    expect(voice.state).toBe('speaking')
+    expect(voice.amplitude.level()).toBe(0.9)
+    channel.receive({ type: 'response.done' })
+    expect(voice.state).toBe('speaking')
+    channel.receive({ type: 'output_audio_buffer.stopped' })
+    expect(voice.state).toBe('listening')
+  })
+
+  it('barge-in: the server clears the output, and it listens', async () => {
+    const { voice, channel } = await connect()
+    channel.receive({ type: 'output_audio_buffer.started' })
+    channel.receive({ type: 'input_audio_buffer.speech_started' })
+    channel.receive({ type: 'output_audio_buffer.cleared' })
+    expect(voice.state).toBe('listening')
+    expect(voice.bargeIns).toBe(1)
+  })
+
+  it('disconnects, and stops the microphone track and the call', async () => {
+    const { voice, pc, microphone } = await connect()
+    voice.disconnect()
+    expect(voice.state).toBe('idle')
+    expect(pc.closed).toBe(true)
+    expect(microphone.stopped).toBe(true)
   })
 })
