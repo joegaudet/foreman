@@ -8,5 +8,7 @@ export default class Router extends EmberRouter {
 }
 
 Router.map(function () {
+  // The live demo of the site (ADR 0075). The site shows it in a frame.
+  this.route('demo')
   addRoutes(this)
 })
