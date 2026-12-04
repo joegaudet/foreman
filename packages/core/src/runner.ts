@@ -17,7 +17,7 @@ import { TURN_STATES } from '@foreman-ts/protocol'
 import { ToolCallMachine, TurnMachine } from '@foreman-ts/machines'
 import type { Budget, ModelPrice, TokenUsage } from './budget'
 import { costOf } from './budget'
-import { priceOf } from './prices'
+import { HOSTED_MODEL_PRICES, MODEL_PRICES, priceOf } from './prices'
 import type { ContextRule, SkillEntry } from './context'
 import { buildRequest } from './context'
 import type { Provider } from './provider'
@@ -526,7 +526,11 @@ export class TurnRunner {
   }
 
   #addUsage(usage: TokenUsage): AgentEvent & { type: 'usage' } {
-    const price = this.config.price === undefined ? priceOf(this.config.model) : this.config.price
+    const { model, provider } = this.config
+    const price =
+      this.config.price === undefined
+        ? priceOf(model, HOSTED_MODEL_PRICES[provider.name] ?? MODEL_PRICES)
+        : this.config.price
     const costUsd = price ? costOf(price, usage) : 0
     for (const budget of this.config.budgets ?? []) budget.addUsage(usage, costUsd)
     const total = this.#result.usage

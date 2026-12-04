@@ -10,3 +10,5 @@
   `storedMessage`, the tool calls and results of the stored history for the model.
 - [ADR 0114](../adr/0114-scripted-agent-and-conformance-modes.md): `ScriptedAgent` stays in
   core; `conformanceAgent` serves the `wait`, `reply` and `ask` modes.
+- [ADR 0115](../adr/0115-openai-and-hosted-model-prices.md): OpenAI prices in `MODEL_PRICES`,
+  and `HOSTED_MODEL_PRICES` with one table for each host.
