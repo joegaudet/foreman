@@ -11,7 +11,9 @@ wave 7, the tool got the bad arguments, and a person could approve a call that c
 
 - `ToolRouter.check(call)` checks the arguments with `ajv` (draft 2020-12, all errors, not
   strict, because tool schemas come from MCP servers and SDKs with extra keywords). It
-  compiles each schema one time. A `$schema` field is removed before the compile. A schema
+  compiles each distinct schema one time for the process (a map by the JSON text), because the
+  turn runner makes a new router for each turn. `addUsedSchema` is off, so a schema with an
+  `$id` does not collide with itself. A `$schema` field is removed before the compile. A schema
   that does not compile gives no check: the call runs as before.
 - The error for the model names each problem with its JSON pointer and ends with "Correct the
   arguments and call the tool again."
