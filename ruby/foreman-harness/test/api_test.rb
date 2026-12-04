@@ -241,6 +241,28 @@ class ApiTest < Minitest::Test
     assert_equal [422, "/data/attributes/answer"], [status, json["errors"][0]["source"]["pointer"]]
   end
 
+  # ADR 0109: the resume after a restart is for the built-in loop only. A run_turn hook gets
+  # the answer through on_answer, and the server does not change its turn.
+  def test_an_answer_does_not_end_the_turn_of_a_run_turn_hook
+    answers = []
+    api = H::Api.new(resources: @resources, authenticate: ->(_) { { "id" => "u1" } }, run_turn: ->(*) {},
+                     on_answer: ->(approval, approved) { answers << [approval["id"], approved] })
+    @app = Rack::URLMap.new("/foreman" => api)
+    session = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    turn = @resources.insert("turn", { "attributes" => { "author" => "agent", "authorId" => "a1", "state" => "awaitingHuman" },
+                                       "relationships" => { "session" => ref("session", session) } })
+    call = @resources.insert("tool-call", { "attributes" => { "name" => "x", "state" => "awaitingApproval" },
+                                            "relationships" => { "turn" => ref("turn", turn["id"]) } })
+    approval = @resources.insert("approval", { "attributes" => { "kind" => "approval", "prompt" => "Run it?" },
+                                               "relationships" => { "turn" => ref("turn", turn["id"]),
+                                                                    "toolCall" => ref("tool-call", call["id"]) } })
+    request("PATCH", "/foreman/approvals/#{approval['id']}",
+            body: { "data" => { "type" => "approval", "attributes" => { "answer" => "approve" } } })
+    assert_equal [[approval["id"], true]], answers
+    assert_equal "awaitingApproval", @resources.find("tool-call", call["id"])["attributes"]["state"]
+    assert_equal "awaitingHuman", @resources.find("turn", turn["id"])["attributes"]["state"]
+  end
+
   def test_deleting_a_session_deletes_its_turns_and_their_resources
     approval = server_approval
     turn = approval["relationships"]["turn"]["data"]["id"]

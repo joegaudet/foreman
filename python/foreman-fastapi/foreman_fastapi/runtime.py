@@ -18,6 +18,7 @@ from .resources import NO_USAGE
 
 BUSY = ("agentTurn", "handoff")
 DENIED = "The user denied the tool call."
+RESTARTED = "The server restarted during the turn. Start a new turn to go on."
 _MACHINES = {"session": SessionMachine, "turn": TurnMachine, "tool-call": ToolCallMachine}
 _LIMITS = (("maxSteps", "steps"), ("maxInputTokens", "inputTokens"), ("maxOutputTokens", "outputTokens"), ("maxCostUsd", "costUsd"))
 
@@ -193,6 +194,44 @@ class Runtime:
             answers = self._approvals.get(approval_id)
         if answers is not None:
             answers.put((approved, reason))
+        else:
+            self._resume_orphan(approval_id, approved, reason)
+
+    def _resume_orphan(self, approval_id, approved, reason):
+        """Resumes a tool call that no run of this process waits for, as after a restart (ADR
+        0109, as ADR 0124 on the Node server). The call runs (or is denied), its result goes to
+        the history, and the turn fails, because no run of the model goes on. The session goes
+        idle."""
+        approval = self.resources.get("approval", approval_id)
+        call_id, turn_id = (_related(approval, "toolCall"), _related(approval, "turn")) if approval else (None, None)
+        call = self.resources.get("tool-call", call_id) if call_id else None
+        turn = self.resources.get("turn", turn_id) if turn_id else None
+        if call is None or turn is None or TurnMachine(turn["attributes"]["state"]).final:
+            return
+        if call["attributes"]["state"] != "awaitingApproval":
+            return
+        session_id, pending = _related(turn, "session"), [call_id]
+        turn = fire(self.resources, self.bridge, turn, "answerHuman", session_id=session_id, pending_tools=pending)
+        tool_id = _related(call, "tool")
+        tool = self.resources.get("tool", tool_id) if tool_id else None
+        result, error = None, reason or "The tool of the call does not exist."
+        if approved and tool is not None:
+            call = fire(self.resources, self.bridge, call, "approve", session_id=session_id)
+            use = {"name": call["attributes"]["name"], "arguments": call["attributes"]["arguments"]}
+            try:
+                result, error = self._invoke(turn_id, session_id, call, tool, use), None
+            except Exception as failure:  # The error of a tool goes to the history.
+                error = str(failure) or type(failure).__name__
+            event, args = ("succeed", ()) if error is None else ("fail", (error,))
+            fire(self.resources, self.bridge, call, event, *args, attributes={"result": result}, session_id=session_id)
+        else:
+            fire(self.resources, self.bridge, call, "deny", error, session_id=session_id)
+        self._message(turn_id, "tool", [{"type": "tool-result", "toolCall": call_id, "result": result, "error": error}])
+        turn = fire(self.resources, self.bridge, turn, "receiveToolResult", call_id, session_id=session_id, pending_tools=pending)
+        fire(self.resources, self.bridge, turn, "fail", RESTARTED, attributes={"endedAt": self.resources.now()}, session_id=session_id)
+        session = self.resources.get("session", session_id)
+        if session is not None and session["attributes"]["state"] in BUSY:
+            fire(self.resources, self.bridge, session, "stop", session_id=session_id, mode=session["attributes"]["mode"])
 
     def wait(self, timeout=None):
         """Waits for the runs of this process to end. For tests and shutdown."""

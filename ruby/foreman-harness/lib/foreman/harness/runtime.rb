@@ -24,6 +24,7 @@ module Foreman
     class Runtime
       FINAL_TURN = Machines::Turn::FINAL
       BUSY = %w[agentTurn handoff].freeze
+      RESTARTED = "The server restarted during the turn. Start a new turn to go on."
       # A spent budget: the turn fails with this message.
       class BudgetSpent < StandardError; end
 
@@ -104,10 +105,14 @@ module Foreman
         end
       end
 
-      # Wakes the tool call that waits for this approval (ADR 0130).
+      # Wakes the tool call that waits for this approval (ADR 0130). When no run of this process
+      # waits for it (after a restart), the call runs or is denied, its result goes to the
+      # history, the turn fails and the session goes idle (ADR 0109, as ADR 0124 in Node).
       def resume(approval, approved, reason = nil)
         answer = @lock.synchronize { @answers[approval["id"]] }
-        answer && answer[:queue] << { approved: approved, reason: reason }
+        return answer[:queue] << { approved: approved, reason: reason } if answer
+
+        resume_orphan(approval, approved, reason) if runs_agents?
       end
 
       # Waits until each run in the background ends. For tests and a clean shutdown.
@@ -117,13 +122,52 @@ module Foreman
         @lock.synchronize { @threads -= threads }
       end
 
-      # Stops each run and waits for its end.
+      # Stops each run, wakes each wait for an approval, and waits for the end of each run.
       def shutdown
-        @lock.synchronize { @signals.each_value(&:cancel!) }
+        @lock.synchronize do
+          @signals.each_value(&:cancel!)
+          @answers.each_value { |answer| answer[:queue] << :cancelled }
+        end
         wait
       end
 
       private
+
+      def resume_orphan(approval, approved, reason)
+        call = (id = approval.dig("relationships", "toolCall", "data", "id")) && @resources.get("tool-call", id)
+        turn = (id = approval.dig("relationships", "turn", "data", "id")) && @resources.get("turn", id)
+        return if call.nil? || turn.nil? || FINAL_TURN.include?(turn["attributes"]["state"])
+        return unless call["attributes"]["state"] == "awaitingApproval"
+
+        session_id = turn.dig("relationships", "session", "data", "id")
+        turn_machine = Machines::Turn.new(pending_tools: [call["id"]])
+        fire(session_id, "turn", turn["id"], turn_machine, "answerHuman", extra: { "humanKind" => nil })
+        result, error = orphan_result(session_id, turn, call, approved, reason)
+        @resources.insert("message", { "attributes" => { "role" => "tool", "parts" => [
+                                         { "type" => "tool-result", "toolCall" => call["id"], "result" => result, "error" => error }
+                                       ] },
+                                       "relationships" => { "turn" => { "data" => { "type" => "turn", "id" => turn["id"] } } } })
+        fire(session_id, "turn", turn["id"], turn_machine, "receiveToolResult", call["id"])
+        fire(session_id, "turn", turn["id"], turn_machine, "fail", RESTARTED, extra: { "endedAt" => @resources.now })
+        session = @resources.get("session", session_id)
+        fire_session(session_id, session_machine(session), "stop") if session && busy?(session)
+      end
+
+      # Runs or denies the tool call of an orphan approval. Gives [result, error message or nil].
+      def orphan_result(session_id, turn, call, approved, reason)
+        machine = Machines::ToolCall.new(call["attributes"]["state"])
+        tool = (id = call.dig("relationships", "tool", "data", "id")) && @resources.get("tool", id)
+        unless approved && tool
+          error = reason || "The tool of the call does not exist."
+          fire(session_id, "tool-call", call["id"], machine, "deny", error)
+          return [nil, error]
+        end
+        fire(session_id, "tool-call", call["id"], machine, "approve")
+        result, error = execute(session_id, turn, tool, call)
+        fire(session_id, "tool-call", call["id"], machine, error ? "fail" : "succeed", *[error].compact,
+             extra: { "result" => result, "error" => error })
+        [result, error]
+      end
 
       def session_machine(session)
         Machines::Session.new(session["attributes"]["state"], mode: session["attributes"]["mode"])

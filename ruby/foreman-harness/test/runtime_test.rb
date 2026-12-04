@@ -119,6 +119,29 @@ class RuntimeTest < Minitest::Test
     assert_equal "done", @resources.find("turn", turn["id"])["attributes"]["state"]
   end
 
+  # ADR 0109, as ADR 0124 on the Node server: no run of this process waits for the answer.
+  def test_an_approval_after_a_restart_runs_the_tool_and_ends_the_turn
+    provider = ListProvider.new([use("ask")])
+    runtime(provider)
+    first = @runtime
+    first.instance_variable_set(:@spawn, ->(&work) { Thread.new(&work) })
+    turn, session = start(tools: [tool("ask", "ask")])
+    wait_for { @resources.find("turn", turn["id"])["attributes"]["state"] == "awaitingHuman" }
+    approval = @resources.list("approval", { "turn" => turn["id"] }).first
+    restarted = runtime(provider, tools: { "ask" => ->(_) { "ok" } })
+    restarted.resume(approval, true)
+    call = @resources.list("tool-call", { "turn" => turn["id"] }).first
+    assert_equal %w[succeeded ok], [call["attributes"]["state"], call["attributes"]["result"]]
+    ended = @resources.find("turn", turn["id"])["attributes"]
+    assert_equal "error", ended["state"]
+    refute_nil ended["endedAt"]
+    assert_equal "idle", @resources.find("session", session["id"])["attributes"]["state"]
+    results = @resources.list("message", { "turn" => turn["id"] }).select { |m| m["attributes"]["role"] == "tool" }
+    assert_equal [call["id"]], results.flat_map { |m| m["attributes"]["parts"].map { |part| part["toolCall"] } }
+  ensure
+    first&.shutdown
+  end
+
   def test_a_stop_ends_a_turn_that_waits_for_an_approval
     runtime(ListProvider.new([use("ask")]))
     @runtime.instance_variable_set(:@spawn, ->(&work) { Thread.new(&work) })
