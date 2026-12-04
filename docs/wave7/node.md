@@ -16,3 +16,5 @@
 - ADR 0126: the bridge watches the frames of each Dovetail connection; a join ack, a leave, a
   close and a heartbeat timeout (default 60 s) change the members, and the server sends
   `presence`.
+- ADR 0127: the `invoke_agent` span links to the `POST /foreman/turns` span; `listen()` makes
+  its own `ws` server.
