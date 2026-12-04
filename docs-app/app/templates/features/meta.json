@@ -1,0 +1,20 @@
+{
+  "order": [
+    "agents-and-providers",
+    "open-weight-models",
+    "agent-protocols",
+    "cli-agents",
+    "chat-and-turns",
+    "generative-ui",
+    "voice",
+    "livery-and-launcher",
+    "skills-and-stores",
+    "registry",
+    "tool-execution",
+    "safety",
+    "token-economy",
+    "dovetail",
+    "observability",
+    "memory"
+  ]
+}

@@ -1,0 +1,48 @@
+# Foreman
+
+> The agent harness of the Ember Workbench. Foreman connects model providers, open-weight
+> models, agent protocols (AG-UI, A2A, MCP), agent SDKs and CLI agents to an Ember app. It gives
+> a turn-based chat on Joinery that renders generative UI with Ember Marquetry, voice in and
+> out, a branded livery, skills in many formats and stores, and a registry for tools, rules,
+> skills, agents, providers, MCP servers, hooks and liveries. Switchyard machines hold the state.
+> Dovetail carries the realtime traffic.
+
+Status: on the bench. The packages are at version 0.0.0 and are not on npm yet.
+
+The client packages are `@foreman-ts/ember` (the components), `@foreman-ts/livery`,
+`@foreman-ts/voice` and `@foreman-ts/inspector`. The loop is `@foreman-ts/core`, with the
+providers `@foreman-ts/provider-anthropic`, `@foreman-ts/provider-openai`,
+`@foreman-ts/provider-ollama` and `@foreman-ts/provider-webllm`, and the agent adapters
+`@foreman-ts/agent-ag-ui`, `@foreman-ts/agent-a2a`, `@foreman-ts/agent-mcp`,
+`@foreman-ts/agent-sdk` and `@foreman-ts/agent-acp`. Skills are `@foreman-ts/skills` with the
+stores `@foreman-ts/store-fs`, `store-sql`, `store-http` and `store-browser`. The servers are
+`@foreman-ts/server` (Node), the gems `foreman-harness` and `foreman-rails`, and the PyPI
+package `foreman-fastapi`. The CLI is `@foreman-ts/cli` (the `foreman` binary). Tests use
+`@foreman-ts/test-support`, `@foreman-ts/evals` and `@foreman-ts/conformance`.
+
+Guide: https://joegaudet.com/foreman/guide/
+Stories: https://joegaudet.com/foreman/stories/
+Live demo: https://joegaudet.com/foreman/guide/demo
+Source: https://github.com/joegaudet/foreman
+
+## Rules for writing code with Foreman
+
+1. Use the components of `@foreman-ts/ember` with a `ChatSession`. Give the session a
+   `ChatConnection`: `ForemanFeed` over Dovetail for a server, or your own connection.
+2. Do not keep status flags in a component. Read the state of the session, turn, tool-call,
+   voice and launcher machines (Switchyard).
+3. Call `parseEvent` of `@foreman-ts/protocol` on each session event that arrives. It is the
+   trust boundary. `ChatSession` does this for you.
+4. Never put a provider key in the page of a real app. Keep it in the vault of the server, and
+   give a provider a `credentialRef` (`vault:<name>` or `env:<name>`). The registry refuses a
+   raw key.
+5. Give each tool an approval policy: `auto`, `ask` or `deny`, with argument rules. An `ask`
+   tool waits for a person.
+6. On the server, implement `authenticate(token)` and `authorize(principal, action, resource)`.
+   Set budgets and rate limits.
+7. Keep the prompt cache warm: `buildRequest` of `@foreman-ts/core` puts the stable parts
+   first. Do not put changing data in the system prompt.
+8. The HTTP API has no stop route yet, and livery files are JSON only.
+9. Test components with the harnesses of `@foreman-ts/test-support` and the
+   `@harnessed-ts/should` matchers. Use `FakeProvider`, `ScriptedAgent` (from
+   `@foreman-ts/core/contract`) and `ReplayProvider` (from `@foreman-ts/evals`) for agents.

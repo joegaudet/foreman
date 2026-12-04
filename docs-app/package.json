@@ -9,7 +9,7 @@
     "./*": "./app/*"
   },
   "scripts": {
-    "build": "FOREMAN_GUIDE=1 vite build --outDir ../docs/site/guide --emptyOutDir && cp ../docs/site/guide/index.html ../docs/site/404.html",
+    "build": "FOREMAN_GUIDE=1 vite build --outDir ../docs/site/guide --emptyOutDir && cp ../docs/site/guide/index.html ../docs/site/404.html && mkdir -p ../docs/site/joinery && cp node_modules/@ember-joinery/ember/dist/tokens.css node_modules/@ember-joinery/ember/dist/joinery.css ../docs/site/joinery/",
     "start": "vite",
     "typecheck": "ember-tsc --noEmit",
     "test": "vite build --mode development && testem ci --port 0"
@@ -31,8 +31,15 @@
     "@embroider/macros": "^1.21.4",
     "@embroider/router": "^3.0.6",
     "@embroider/vite": "^1.8.1",
+    "@foreman-ts/core": "workspace:*",
+    "@foreman-ts/ember": "workspace:*",
+    "@foreman-ts/evals": "workspace:*",
+    "@foreman-ts/livery": "workspace:*",
     "@foreman-ts/protocol": "workspace:*",
+    "@foreman-ts/provider-anthropic": "workspace:*",
+    "@foreman-ts/provider-openai": "workspace:*",
     "@foreman-ts/test-support": "workspace:*",
+    "@foreman-ts/voice": "workspace:*",
     "@glimmer/component": "^2.2.1",
     "@glimmer/tracking": "^1.1.2",
     "@glint/ember-tsc": "^1.14.4",
