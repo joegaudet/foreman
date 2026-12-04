@@ -324,3 +324,37 @@ describe('AnthropicProvider in the loop', () => {
     })
   })
 })
+
+describe('extended thinking', () => {
+  it('sends a thinking budget, leaves the temperature out, and streams the thinking', async () => {
+    const recorded = new RecordedFetch([{ body: recording('thinking.sse'), chunkSize: 17 }])
+    const thinker = new AnthropicProvider({
+      apiKey: 'sk-test',
+      fetch: recorded.fetch,
+      maxTokens: 8000,
+      thinking: { budgetTokens: 2048 },
+    })
+    const chunks = await collect(thinker.stream({ ...request, temperature: 0.5 }))
+    const body = recorded.requests[0]?.body as Record<string, unknown>
+    expect(body.thinking).toEqual({ type: 'enabled', budget_tokens: 2048 })
+    expect(body.max_tokens).toBe(8000)
+    expect(body).not.toHaveProperty('temperature')
+    expect(chunks.slice(0, 3)).toEqual([
+      { type: 'thinking-delta', text: 'Two and two is four.' },
+      { type: 'thinking-signature', signature: 'EqQBCgIYAhIMthink' },
+      { type: 'text-delta', text: '4' },
+    ])
+  })
+
+  it('sends adaptive thinking', () => {
+    expect(toAnthropicBody(request, { thinking: 'adaptive' }).thinking).toEqual({
+      type: 'adaptive',
+    })
+  })
+
+  it('refuses a budget that is not below the max tokens', () => {
+    expect(() =>
+      toAnthropicBody(request, { maxTokens: 2048, thinking: { budgetTokens: 2048 } }),
+    ).toThrow(/budget/)
+  })
+})
