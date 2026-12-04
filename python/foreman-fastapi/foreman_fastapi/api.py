@@ -291,13 +291,19 @@ class Api:
         """The related resources of a relationship (ADR 0106): the target of `links.related`."""
         if not self._allowed(principal, "read", type_, id):
             return self._forbidden()
-        data = (self.resources.find(type_, id)["relationships"].get(name) or {}).get("data")
-        identifiers = [data] if isinstance(data, dict) else list(data or [])
+        definition = schema.relationships(type_)[name]
+        stored = self.resources.find(type_, id)["relationships"].get(name)
+        if stored is None and definition["many"] and definition["read_only"]:
+            # A read-only to-many (`turn.messages`) is not in the record: its resources name the owner.
+            owned = self.resources.list(definition["type"], {type_: id})
+            identifiers = [{"type": r["type"], "id": r["id"]} for r in owned]
+        else:
+            data = (stored or {}).get("data")
+            identifiers = [data] if isinstance(data, dict) else list(data or [])
         if not all(self._allowed(principal, "read", item["type"], item["id"]) for item in identifiers):
             return self._forbidden()
         records = [_present(r) for r in (self.resources.get(i["type"], i["id"]) for i in identifiers) if r]
-        many = schema.relationships(type_)[name]["many"]
-        return Response(200, {"data": records if many else (records[0] if records else None)})
+        return Response(200, {"data": records if definition["many"] else (records[0] if records else None)})
 
     def _update(self, type_, id, body, principal):
         if not self._allowed(principal, "update", type_, id):

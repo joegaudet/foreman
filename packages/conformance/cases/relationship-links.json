@@ -170,6 +170,93 @@
           ]
         }
       }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/messages",
+        "body": {
+          "data": {
+            "type": "message",
+            "attributes": {
+              "role": "user",
+              "parts": [
+                {
+                  "type": "text",
+                  "text": "Hi"
+                }
+              ]
+            },
+            "relationships": {
+              "turn": {
+                "data": {
+                  "type": "turn",
+                  "id": "${turn}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:message"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns/${turn}/messages"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "type": "message",
+              "id": "${message}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:empty"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${empty}/agents"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": []
+        }
+      }
     }
   ]
 }

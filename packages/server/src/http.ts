@@ -16,7 +16,13 @@ import {
   parseVersionHeader,
   resourcePath,
 } from '@foreman-ts/protocol'
-import type { ErrorCode, ErrorObject, JsonValue, ResourceType } from '@foreman-ts/protocol'
+import type {
+  ErrorCode,
+  ErrorObject,
+  JsonValue,
+  RelationshipDefinition,
+  ResourceType,
+} from '@foreman-ts/protocol'
 import { ResourceError, checkWrite, isRegistryKind } from '@foreman-ts/registry'
 import type { RelationshipFilter, Resources } from '@foreman-ts/registry'
 import { bearerToken } from './auth'
@@ -464,12 +470,20 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
     // The related resources of a relationship (ADR 0106): the target of `links.related`.
     app.get(`${collection}/:id/:relationship`, async (c, next) => {
       const name = c.req.param('relationship')
-      const definitions: Record<string, unknown> = RESOURCES[type].relationships
-      if (!Object.hasOwn(definitions, name)) return next()
+      const definitions: Record<string, RelationshipDefinition> = RESOURCES[type].relationships
+      const definition = definitions[name]
+      if (definition === undefined || !Object.hasOwn(definitions, name)) return next()
       const id = c.req.param('id')
       if (!(await allowed(c, 'read', id))) return forbidden(c)
-      const linkage = linkageOf(await resources.find(type, id), name)
-      const identifiers = linkage === null ? [] : [linkage].flat()
+      const record: StoredRecord = await resources.find(type, id)
+      // A read-only to-many (`turn.messages`) is not in the record: its resources name the owner.
+      const identifiers: Identifier[] =
+        definition.many && definition.readOnly && record.relationships?.[name] === undefined
+          ? (await resources.list(definition.type, { [type]: id })).map(item => ({
+              type: definition.type,
+              id: item.id,
+            }))
+          : [linkageOf(record, name) ?? []].flat()
       for (const item of identifiers)
         if (!(await authorize(c.get('principal'), 'read', item))) return forbidden(c)
       const related: StoredRecord[] = []
@@ -477,7 +491,7 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
         const record: StoredRecord | null = await resources.get(item.type, item.id)
         if (record !== null) related.push(record)
       }
-      if (Array.isArray(linkage)) return jsonApi(c, { data: related.map(present) })
+      if (definition.many) return jsonApi(c, { data: related.map(present) })
       const [one] = related
       return jsonApi(c, { data: one === undefined ? null : present(one) })
     })

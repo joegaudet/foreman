@@ -434,13 +434,19 @@ module Foreman
       def related(type, id, name, principal)
         return forbidden unless allowed?(principal, "read", type, id)
 
-        data = @resources.find(type, id).dig("relationships", name, "data")
-        identifiers = Array(data.is_a?(Hash) ? [data] : data)
+        definition = Schema.relationships(type)[name]
+        stored = @resources.find(type, id).dig("relationships", name)
+        # A read-only to-many (`turn.messages`) is not in the record: its resources name the owner.
+        identifiers = if stored.nil? && definition["many"] && definition["read_only"]
+                        @resources.list(definition["type"], { type => id }).map { |r| { "type" => r["type"], "id" => r["id"] } }
+                      else
+                        data = stored && stored["data"]
+                        Array(data.is_a?(Hash) ? [data] : data)
+                      end
         return forbidden unless identifiers.all? { |item| allowed?(principal, "read", item["type"], item["id"]) }
 
         records = identifiers.filter_map { |item| @resources.get(item["type"], item["id"]) }.map { |record| present(record) }
-        many = Schema.relationships(type).dig(name, "many")
-        answer(200, { "data" => many ? records : records.first })
+        answer(200, { "data" => definition["many"] ? records : records.first })
       end
 
       def read_body(env)
