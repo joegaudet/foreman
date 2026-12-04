@@ -529,3 +529,6 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   dry run, and a test checks them. No `setup-dovetail.sh` or `ship-scribe.sh` was available, so
   `release-workbench.sh` of the site repo is the model. The trusted publishing workflow name
   `release.yml` is a guess.
+- 2026-12-04, wave 7 (ADRs 0100–0196): the remaining features of waves 1 to 6 are built on the
+  maintainer's machine. Each scope has a notes file in `docs/wave7/` with its decisions and the
+  items that are not done. `docs/progress.md` lists the open items.
