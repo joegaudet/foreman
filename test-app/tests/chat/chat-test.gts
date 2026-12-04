@@ -108,4 +108,14 @@ module('Chat | Chat', function (hooks) {
     await chat.turnBar.should.be.absent()
     await chat.agentPicker.should.be.absent()
   })
+
+  test('shows a command that the server refused', async function () {
+    const session = s.session
+    await render(<template><Chat @session={{session}} /></template>)
+    await s.fake.session$('submit', ['planner'])
+    s.fake.refuseNext('The server cannot stop the turn.')
+    const chat = new ChatHarness(ember())
+    await chat.turnBar.stop()
+    await chat.commandError.should.equal('The server cannot stop the turn.')
+  })
 })

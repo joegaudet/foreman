@@ -102,6 +102,11 @@ export default class Chat extends Component<ChatSignature> {
               {{@session.streamError.message}}
             </p>
           {{/if}}
+          {{#if @session.commandError}}
+            <p class='foreman-error' role='alert' data-test-foreman-command-error>
+              {{@session.commandError}}
+            </p>
+          {{/if}}
           <TurnBar @session={{@session}} />
           <Composer @session={{@session}}>
             <:actions>{{yield to='actions'}}</:actions>

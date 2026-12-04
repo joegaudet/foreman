@@ -482,6 +482,11 @@ export class ChatHarness extends ChatPartHarness {
   streamError(): Promise<string> {
     return this.textOf('foreman-stream-error')
   }
+
+  /** The text of the last command that the server refused. */
+  commandError(): Promise<string> {
+    return this.textOf('foreman-command-error')
+  }
 }
 
 /**

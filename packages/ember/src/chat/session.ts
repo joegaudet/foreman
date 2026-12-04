@@ -278,6 +278,8 @@ export class ChatSession {
   @tracked streamError: { code: string; message: string } | null = null
   /** The text in the composer. */
   @tracked draft = ''
+  /** The message of the last command that the server refused, or null. */
+  @tracked commandError: string | null = null
 
   readonly #connection: ChatConnection
   readonly #tools: Record<string, ClientTool>
@@ -539,6 +541,17 @@ export class ChatSession {
     }
   }
 
+  /**
+   * Puts the resources of a JSON:API document in the session: the history that a request of
+   * the store (`store.request`) or of `fetch` gave. The turns come before their messages.
+   */
+  load(document: { data?: unknown; included?: unknown[] }): void {
+    const { data, included = [] } = document
+    const resources = [...(Array.isArray(data) ? data : [data]), ...included]
+    const rank = (raw: unknown) => (isObject(raw) && raw['type'] === 'turn' ? 0 : 1)
+    for (const raw of [...resources].sort((a, b) => rank(a) - rank(b))) this.upsert(raw)
+  }
+
   /** Calls `listener` for each notification. Returns a function that stops it. */
   onNotice(listener: (notice: ChatNotice) => void): () => void {
     this.#listeners.add(listener)
@@ -605,7 +618,7 @@ export class ChatSession {
       const message = error instanceof Error ? error.message : String(error)
       command = { type: 'tool-result', toolCall: call.id, ok: false, error: { message } }
     }
-    await this.#connection.send(command)
+    await this.#command(command)
   }
 
   #online(open: boolean): void {
@@ -620,6 +633,16 @@ export class ChatSession {
   }
 
   // ---- the commands of the user ----
+
+  /** Sends a command. A refusal goes in `commandError`, so the chat shows it. */
+  async #command(command: ChatCommand): Promise<void> {
+    try {
+      await this.#connection.send(command)
+      this.commandError = null
+    } catch (error) {
+      this.commandError = error instanceof Error ? error.message : String(error)
+    }
+  }
 
   /** True when the user can send a message now. */
   get canSend(): boolean {
@@ -636,7 +659,7 @@ export class ChatSession {
       const turn = this.turns.find(candidate => candidate.id === editOf)
       this.composer.done()
       if (turn === undefined) return
-      await this.#connection.send({
+      await this.#command({
         type: 'edit',
         turn: turn.id,
         text,
@@ -654,7 +677,7 @@ export class ChatSession {
   }
 
   #sendMessage(text: string, attachments: ChatAttachment[]): Promise<void> {
-    return this.#connection.send({
+    return this.#command({
       type: 'message',
       text,
       parent: this.lastTurn?.id ?? null,
@@ -665,12 +688,12 @@ export class ChatSession {
 
   /** Stops the agents that hold the turn. */
   stopAgents(): Promise<void> {
-    return this.#connection.send({ type: 'stop' })
+    return this.#command({ type: 'stop' })
   }
 
   /** Asks the agent of an agent turn for a new answer: a new branch. */
   regenerate(turn: ChatTurn): Promise<void> {
-    return this.#connection.send({
+    return this.#command({
       type: 'regenerate',
       turn: turn.id,
       parent: turn.parentId,
@@ -708,7 +731,7 @@ export class ChatSession {
 
   /** Asks the server for a new turn mode. The mode changes when the machine event comes. */
   setMode(mode: TurnMode): Promise<void> {
-    return this.#connection.send({ type: 'mode', mode })
+    return this.#command({ type: 'mode', mode })
   }
 
   /** Selects the agents that answer the next message, in order. */
@@ -716,13 +739,16 @@ export class ChatSession {
     this.selected = [...ids]
   }
 
-  /** Turns a skill on or off. The change shows at once. */
+  /** Turns a skill on or off. The change shows at once, and rolls back when the server refuses it. */
   async toggleSkill(id: string, enabled: boolean): Promise<void> {
     const skill = this.skills.find(candidate => candidate.id === id)
     if (skill === undefined || skill.pinned) return
+    const before = this.skills
     this.skills = this.skills.map(candidate =>
       candidate.id === id ? { ...candidate, enabled } : candidate,
     )
-    await this.#connection.send({ type: 'skill', skill: id, enabled })
+    await this.#command({ type: 'skill', skill: id, enabled })
+    // A refused change rolls back.
+    if (this.commandError !== null) this.skills = before
   }
 }

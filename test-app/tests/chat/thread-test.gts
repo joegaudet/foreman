@@ -1,6 +1,6 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { Thread } from '@foreman-ts/ember'
 import { ThreadHarness } from '@foreman-ts/test-support'
@@ -127,5 +127,48 @@ module('Chat | Thread', function (hooks) {
       '{"v":1,"session":"other","seq":1,"at":"x","type":"error","code":"c","message":"m"}',
     )
     await new ThreadHarness(ember()).turnCount.should.equal(0)
+  })
+
+  test('loads the history from a JSON:API document', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    session.load({
+      data: [
+        {
+          type: 'turn',
+          id: 'u1',
+          attributes: { state: 'done', author: 'user', authorId: 'ana' },
+          relationships: {
+            session: { data: { type: 'session', id: 's1' } },
+            parent: { data: null },
+          },
+        },
+        {
+          type: 'turn',
+          id: 'a1',
+          attributes: { state: 'cancelled', author: 'agent', authorId: 'coder' },
+          relationships: { parent: { data: { type: 'turn', id: 'u1' } } },
+        },
+      ],
+      included: [
+        {
+          type: 'message',
+          id: 'm1',
+          attributes: { role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
+          relationships: { turn: { data: { type: 'turn', id: 'u1' } } },
+        },
+        {
+          type: 'message',
+          id: 'm2',
+          attributes: { role: 'assistant', parts: [{ type: 'text', text: 'Hel' }] },
+          relationships: { turn: { data: { type: 'turn', id: 'a1' } } },
+        },
+      ],
+    })
+    await settled()
+    const thread = new ThreadHarness(ember())
+    await thread.bodies.should.eql(['Hi', 'Hel'])
+    await thread.turns.nth(1).state.should.equal('cancelled')
+    await thread.turns.nth(1).status.should.equal('Stopped')
   })
 })

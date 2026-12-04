@@ -49,3 +49,16 @@ export { branchOf, visiblePath } from './tree.ts'
 export type { Branch, TreeNode } from './tree.ts'
 export { formatCost, formatJson, formatTokens } from './format.ts'
 export { formSpec, formAnswers, toSpec } from './spec.ts'
+export { ForemanFeed } from './dovetail.ts'
+export type {
+  FeedDocument,
+  FeedOp,
+  FeedSink,
+  ForemanConnectionOptions,
+  SyncClientLike,
+  SyncStateLike,
+} from './dovetail.ts'
+export { CHAT_RESOURCE_TYPES, foremanSchemas } from './resources.ts'
+export type { ChatResourceType, PartialSchema } from './resources.ts'
+export { schemaFields } from './schema-fields.ts'
+export type { ResourceDefinition, SchemaField } from './schema-fields.ts'

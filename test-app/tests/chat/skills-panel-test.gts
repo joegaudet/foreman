@@ -47,4 +47,13 @@ module('Chat | SkillsPanel', function (hooks) {
     await panel.canToggle('House style').should.equal(false)
     await panel.canToggle('SQL helper').should.equal(true)
   })
+
+  test('rolls back a change that the server refused', async function () {
+    const session = s.session
+    await render(<template><SkillsPanel @session={{session}} /></template>)
+    const panel = new SkillsPanelHarness(ember())
+    s.fake.refuseNext('You cannot change this skill.')
+    await panel.toggle('SQL helper')
+    await panel.isEnabled('SQL helper').should.equal(false)
+  })
 })
