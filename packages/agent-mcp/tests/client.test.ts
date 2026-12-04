@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { McpClient, McpError, connectMcp, createTransport, mcpToolName } from '../src/index.ts'
+import { McpClient, McpError, mcpToolName } from '../src/index.ts'
+import { connectMcp, createTransport } from '../src/node.ts'
 import { makeServer } from './fixtures/server.ts'
 
 /** A client and the test server, linked in memory. */

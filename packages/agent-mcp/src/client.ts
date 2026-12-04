@@ -1,8 +1,8 @@
-// The MCP client (ADR 0028): tools, prompts and resources of an MCP server, over stdio or
-// Streamable HTTP. It wraps the Client of @modelcontextprotocol/sdk and gives plain values,
-// so the server and the core can use MCP tools as Foreman tools.
+// The MCP client (ADR 0028): tools, prompts and resources of an MCP server, over Streamable
+// HTTP, and over stdio from `@foreman-ts/agent-mcp/node` (ADR 0192). It wraps the Client of
+// @modelcontextprotocol/sdk and gives plain values, so the server and the core can use MCP
+// tools as Foreman tools. This file must not load the stdio transport, so it runs in a browser.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
@@ -330,21 +330,28 @@ export interface McpConnectOptions {
   elicit?: McpElicitHandler
 }
 
-/** The transport of an MCP server config. */
+/** The stdio transport of a config. Only `@foreman-ts/agent-mcp/node` gives one. */
+export type StdioTransportFactory = (
+  config: McpServerConfig & { command: string },
+  options: McpConnectOptions,
+) => Transport
+
+const noStdio: StdioTransportFactory = config => {
+  throw new McpError(
+    `The MCP server ${config.name} uses stdio, which needs Node. Import connectMcp from @foreman-ts/agent-mcp/node.`,
+  )
+}
+
+/** The transport of an MCP server config. Stdio uses `stdio`; the main entry has none. */
 export function createTransport(
   config: McpServerConfig,
   options: McpConnectOptions = {},
+  stdio: StdioTransportFactory = noStdio,
 ): Transport {
   if (config.transport === 'stdio') {
     if (config.command === null || config.command === '')
       throw new McpError(`The MCP server ${config.name} has no command.`)
-    return new StdioClientTransport({
-      command: config.command,
-      args: config.args,
-      ...optional('env', options.env),
-      ...optional('cwd', options.cwd),
-      ...optional('stderr', options.stderr),
-    })
+    return stdio({ ...config, command: config.command }, options)
   }
   if (config.url === null || config.url === '')
     throw new McpError(`The MCP server ${config.name} has no url.`)
@@ -358,9 +365,10 @@ export function createTransport(
 export function connectMcp(
   config: McpServerConfig,
   options: McpConnectOptions = {},
+  stdio: StdioTransportFactory = noStdio,
 ): Promise<McpClient> {
   return McpClient.connect(
-    createTransport(config, options),
+    createTransport(config, options, stdio),
     options.info,
     optional('elicit', options.elicit),
   )
