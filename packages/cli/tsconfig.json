@@ -1,0 +1,31 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": ["node"],
+    "emitDeclarationOnly": true
+  },
+  "include": ["src"],
+  "references": [
+    {
+      "path": "../protocol"
+    },
+    {
+      "path": "../core"
+    },
+    {
+      "path": "../registry"
+    },
+    {
+      "path": "../skills"
+    },
+    {
+      "path": "../livery"
+    },
+    {
+      "path": "../server"
+    }
+  ]
+}

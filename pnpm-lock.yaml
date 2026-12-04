@@ -368,6 +368,66 @@ importers:
         specifier: ^8.3.8
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1)
 
+  packages/agent-a2a:
+    dependencies:
+      '@a2a-js/sdk':
+        specifier: ^1.3.0
+        version: 1.3.0(@bufbuild/protobuf@2.17.0)(better-sqlite3@13.2.0)(express@5.3.0)(pg@8.23.1)
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/agent-acp:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: ^2.12.1
+        version: 2.12.1(zod@4.6.7)
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.11
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/agent-ag-ui:
+    dependencies:
+      '@ag-ui/client':
+        specifier: ^1.0.5
+        version: 1.0.5(zod@4.6.7)
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
   packages/agent-mcp:
     dependencies:
       '@foreman-ts/protocol':
@@ -377,6 +437,74 @@ importers:
         specifier: ^1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.6.7)
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.11
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/agent-sdk:
+    dependencies:
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: ^0.3.336
+        version: 0.3.336(@anthropic-ai/sdk@1.17.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(zod@4.6.7))(zod@4.6.7)
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@langchain/langgraph-sdk':
+        specifier: ^1.17.0
+        version: 1.17.0(@langchain/core@1.5.2(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.69.0(undici@8.14.0)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(react@19.3.1)
+      '@openai/agents':
+        specifier: ^0.23.1
+        version: 0.23.1(undici@8.14.0)(ws@8.23.1)(zod@4.6.7)
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.11
+      ai:
+        specifier: ^7.1.0
+        version: 7.1.0(zod@4.6.7)
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/cli:
+    dependencies:
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/livery':
+        specifier: workspace:*
+        version: link:../livery
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@foreman-ts/registry':
+        specifier: workspace:*
+        version: link:../registry
+      '@foreman-ts/server':
+        specifier: workspace:*
+        version: link:../server
+      '@foreman-ts/skills':
+        specifier: workspace:*
+        version: link:../skills
+      commander:
+        specifier: ^15.1.0
+        version: 15.1.0
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
       '@types/node':
         specifier: ^26.6.3
         version: 26.6.11
@@ -598,6 +726,25 @@ importers:
       '@foreman-ts/test-support':
         specifier: workspace:*
         version: link:../test-support
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/provider-webllm:
+    dependencies:
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@mlc-ai/web-llm':
+        specifier: ^0.2.89
+        version: 0.2.89
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)

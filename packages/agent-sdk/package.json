@@ -1,0 +1,81 @@
+{
+  "name": "@foreman-ts/agent-sdk",
+  "version": "0.0.0",
+  "description": "Foreman agents on the Claude Agent SDK, the Vercel AI SDK, LangGraph and the OpenAI Agents SDK.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/foreman.git",
+    "directory": "packages/agent-sdk"
+  },
+  "homepage": "https://joegaudet.com/foreman/",
+  "bugs": "https://github.com/joegaudet/foreman/issues",
+  "keywords": [
+    "ember",
+    "agents",
+    "llm",
+    "chat",
+    "claude-agent-sdk",
+    "ai-sdk",
+    "langgraph",
+    "openai-agents"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build --force && tsup"
+  },
+  "dependencies": {
+    "@foreman-ts/core": "workspace:*",
+    "@foreman-ts/protocol": "workspace:*"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.336",
+    "ai": "^7.1.0",
+    "@langchain/langgraph-sdk": "^1.17.0",
+    "@openai/agents": "^0.23.1"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    },
+    "ai": {
+      "optional": true
+    },
+    "@langchain/langgraph-sdk": {
+      "optional": true
+    },
+    "@openai/agents": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.336",
+    "@foreman-ts/test-support": "workspace:*",
+    "@langchain/langgraph-sdk": "^1.17.0",
+    "@openai/agents": "^0.23.1",
+    "@types/node": "^26.6.3",
+    "ai": "^7.1.0",
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

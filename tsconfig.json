@@ -2,7 +2,22 @@
   "files": [],
   "references": [
     {
+      "path": "./packages/agent-a2a"
+    },
+    {
+      "path": "./packages/agent-acp"
+    },
+    {
+      "path": "./packages/agent-ag-ui"
+    },
+    {
       "path": "./packages/agent-mcp"
+    },
+    {
+      "path": "./packages/agent-sdk"
+    },
+    {
+      "path": "./packages/cli"
     },
     {
       "path": "./packages/conformance"
@@ -27,6 +42,9 @@
     },
     {
       "path": "./packages/provider-openai"
+    },
+    {
+      "path": "./packages/provider-webllm"
     },
     {
       "path": "./packages/registry"
