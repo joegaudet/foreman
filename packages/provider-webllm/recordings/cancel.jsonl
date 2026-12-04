@@ -1,0 +1,2 @@
+{"id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1764800000, "model": "Llama-3.1-8B-Instruct-q4f16_1-MLC", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null, "logprobs": null}]}
+{"id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1764800000, "model": "Llama-3.1-8B-Instruct-q4f16_1-MLC", "choices": [{"index": 0, "delta": {"content": "Wait"}, "finish_reason": null, "logprobs": null}]}

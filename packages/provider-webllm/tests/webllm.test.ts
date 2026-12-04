@@ -1,0 +1,241 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import type { ChatCompletionChunk, ChatCompletionRequestStreaming } from '@mlc-ai/web-llm'
+import type { ProviderChunk, ProviderRequest } from '@foreman-ts/protocol'
+import { LoopAgent } from '@foreman-ts/core'
+import type { ContractContext } from '@foreman-ts/core/contract'
+import { agentContract } from '@foreman-ts/core/contract'
+import { WebLLMProvider, toWebLLMRequest } from '../src/index.ts'
+import type { WebLLMEngine } from '../src/index.ts'
+
+/** The chunks of a recording: one JSON chunk on each line. */
+function recording(name: string): ChatCompletionChunk[] {
+  return readFileSync(new URL(`../recordings/${name}.jsonl`, import.meta.url), 'utf8')
+    .split('\n')
+    .filter(line => line.trim() !== '')
+    .map(line => JSON.parse(line) as ChatCompletionChunk)
+}
+
+type Answer = string | 'error' | 'hold'
+
+/** A fake engine that plays one recording for each request, and keeps each request. */
+class FakeEngine implements WebLLMEngine {
+  readonly requests: ChatCompletionRequestStreaming[] = []
+  interrupted = 0
+  #answers: Answer[]
+  #release: (() => void) | null = null
+
+  constructor(answers: Answer[]) {
+    this.#answers = answers
+  }
+
+  interruptGenerate(): void {
+    this.interrupted += 1
+    this.#release?.()
+  }
+
+  readonly chat = {
+    completions: {
+      create: async (request: ChatCompletionRequestStreaming) => {
+        this.requests.push(request)
+        const answer = this.#answers.shift()
+        if (answer === undefined) throw new Error('FakeEngine: no answer')
+        if (answer === 'error') throw new Error('The remote agent failed.')
+        const chunks = recording(answer === 'hold' ? 'cancel' : answer)
+        const hold = answer === 'hold'
+        const wait = () =>
+          this.interrupted > 0
+            ? Promise.resolve()
+            : new Promise<void>(resolve => (this.#release = resolve))
+        return (async function* () {
+          for (const chunk of chunks) {
+            await Promise.resolve()
+            yield chunk
+          }
+          // WebLLM ends the stream after interruptGenerate().
+          if (hold) await wait()
+        })()
+      },
+    },
+  }
+}
+
+const SCENARIOS: Record<string, Answer[]> = {
+  text: ['text'],
+  history: ['history'],
+  tool: ['tool-call', 'after-tool'],
+  approval: ['tool-call', 'after-denial'],
+  error: ['error'],
+  cancel: ['hold'],
+}
+
+function loopAgent(context: ContractContext) {
+  const engine = new FakeEngine(SCENARIOS[context.scenario])
+  return {
+    agent: new LoopAgent({
+      name: 'webllm',
+      model: 'Llama-3.1-8B-Instruct-q4f16_1-MLC',
+      provider: new WebLLMProvider({ engine }),
+      tools: context.tools,
+    }),
+    received: () =>
+      engine.requests.flatMap(request =>
+        request.messages.flatMap(message =>
+          message.role === 'user' && typeof message.content === 'string' ? [message.content] : [],
+        ),
+      ),
+  }
+}
+
+async function collect(stream: AsyncIterable<ProviderChunk>): Promise<ProviderChunk[]> {
+  const chunks: ProviderChunk[] = []
+  for await (const chunk of stream) chunks.push(chunk)
+  return chunks
+}
+
+const request: ProviderRequest = {
+  model: 'Llama-3.1-8B-Instruct-q4f16_1-MLC',
+  messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }],
+}
+
+describe('WebLLMProvider', () => {
+  describe('the agent contract suite, through a LoopAgent', () => {
+    for (const c of agentContract({
+      create: loopAgent,
+      scenarios: ['text', 'history', 'tool', 'error', 'cancel', 'approval'],
+    }))
+      it(c.name, c.run)
+  })
+
+  it('streams text, the usage and the finish reason', async () => {
+    const provider = new WebLLMProvider({ engine: new FakeEngine(['text']) })
+    expect(await collect(provider.stream(request))).toEqual([
+      { type: 'text-delta', text: 'Hello ' },
+      { type: 'text-delta', text: 'from ' },
+      { type: 'text-delta', text: 'the agent.' },
+      { type: 'usage', inputTokens: 20, outputTokens: 6 },
+      { type: 'finish', reason: 'stop' },
+    ])
+  })
+
+  it('joins the pieces of a tool call', async () => {
+    const provider = new WebLLMProvider({ engine: new FakeEngine(['tool-call']) })
+    const chunks = await collect(provider.stream(request))
+    expect(chunks).toContainEqual({
+      type: 'tool-call',
+      id: 'call-1',
+      name: 'lookup',
+      arguments: { query: 'foreman' },
+    })
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: 'tool-use' })
+  })
+
+  it('maps the length finish to max-tokens', async () => {
+    const provider = new WebLLMProvider({ engine: new FakeEngine(['length']) })
+    expect((await collect(provider.stream(request))).at(-1)).toEqual({
+      type: 'finish',
+      reason: 'max-tokens',
+    })
+  })
+
+  it('gives an error of the engine as an error chunk', async () => {
+    const provider = new WebLLMProvider({ engine: new FakeEngine(['error']) })
+    expect(await collect(provider.stream(request))).toEqual([
+      { type: 'error', message: 'The remote agent failed.' },
+      { type: 'finish', reason: 'error' },
+    ])
+  })
+
+  it('stops the generation and throws an AbortError when the signal aborts', async () => {
+    const engine = new FakeEngine(['hold'])
+    const provider = new WebLLMProvider({ engine })
+    const controller = new AbortController()
+    const stream = provider.stream(request, { signal: controller.signal })
+    const seen: ProviderChunk[] = []
+    await expect(
+      (async () => {
+        for await (const chunk of stream) {
+          seen.push(chunk)
+          if (chunk.type === 'text-delta') controller.abort()
+        }
+      })(),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(engine.interrupted).toBe(1)
+  })
+
+  it('loads the engine one time, from a loader', async () => {
+    let loads = 0
+    const provider = new WebLLMProvider({
+      engine: async () => {
+        loads += 1
+        return new FakeEngine(['text', 'text'])
+      },
+    })
+    await collect(provider.stream(request))
+    await collect(provider.stream(request))
+    expect(loads).toBe(1)
+  })
+})
+
+describe('toWebLLMRequest', () => {
+  it('maps the system blocks, the messages, the tools and the settings', () => {
+    expect(
+      toWebLLMRequest({
+        model: 'm',
+        system: [{ text: 'Be brief.' }, { text: 'Use tools.', cache: true }],
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+          {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'Look.' },
+              { type: 'tool-call', id: 'c1', name: 'lookup', arguments: { q: 1 } },
+            ],
+          },
+          { role: 'user', content: [{ type: 'tool-result', id: 'c1', result: 'ok' }] },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'See.' },
+              { type: 'image', mediaType: 'image/png', data: 'AAAA' },
+            ],
+          },
+        ],
+        tools: [{ name: 'lookup', description: 'Finds.', inputSchema: { type: 'object' } }],
+        maxTokens: 100,
+        temperature: 0.2,
+      }),
+    ).toEqual({
+      model: 'm',
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: [
+        { role: 'system', content: 'Be brief.\n\nUse tools.' },
+        { role: 'user', content: 'Hi' },
+        {
+          role: 'assistant',
+          content: 'Look.',
+          tool_calls: [
+            { id: 'c1', type: 'function', function: { name: 'lookup', arguments: '{"q":1}' } },
+          ],
+        },
+        { role: 'tool', tool_call_id: 'c1', content: 'ok' },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'See.' },
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+          ],
+        },
+      ],
+      tools: [
+        {
+          type: 'function',
+          function: { name: 'lookup', description: 'Finds.', parameters: { type: 'object' } },
+        },
+      ],
+      max_tokens: 100,
+      temperature: 0.2,
+    })
+  })
+})
