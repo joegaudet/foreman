@@ -2,3 +2,5 @@
 
 - [ADR 0150](../adr/0150-webllm-tool-call-repair.md): tool-call repair in the WebLLM provider,
   with the repair code of `provider-openai`.
+- [ADR 0151](../adr/0151-mcp-agent-and-elicitation.md): `McpAgent`, and MCP elicitation for the
+  approvals of a served agent.

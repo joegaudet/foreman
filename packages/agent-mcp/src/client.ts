@@ -6,6 +6,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import type { ElicitRequest, ElicitResult } from '@modelcontextprotocol/sdk/types.js'
 import type { JsonObject, JsonValue, McpServerAttributes, ProviderTool } from '@foreman-ts/protocol'
 
 export class McpError extends Error {
@@ -104,6 +106,23 @@ export interface McpClientInfo {
 
 const DEFAULT_INFO: McpClientInfo = { name: 'foreman', version: '0.0.0' }
 
+/** The params of an elicitation request of a server: a form, or a URL to open. */
+export type McpElicitation = ElicitRequest['params']
+
+/** Answers an elicitation of the server. */
+export type McpElicitHandler = (
+  request: McpElicitation,
+  signal: AbortSignal,
+) => Promise<ElicitResult>
+
+export interface McpClientOptions {
+  /**
+   * Answers the elicitations of the server. With it, the client tells the server that it can
+   * elicit (form and URL modes).
+   */
+  elicit?: McpElicitHandler
+}
+
 export class McpClient {
   readonly #client: Client
 
@@ -112,8 +131,20 @@ export class McpClient {
   }
 
   /** Connects to an MCP server over `transport`. */
-  static async connect(transport: Transport, info: McpClientInfo = DEFAULT_INFO) {
-    const client = new Client(info)
+  static async connect(
+    transport: Transport,
+    info: McpClientInfo = DEFAULT_INFO,
+    options: McpClientOptions = {},
+  ) {
+    const elicit = options.elicit
+    const client = new Client(
+      info,
+      elicit ? { capabilities: { elicitation: { form: {}, url: {} } } } : {},
+    )
+    if (elicit)
+      client.setRequestHandler(ElicitRequestSchema, (request, extra) =>
+        elicit(request.params, extra.signal),
+      )
     await client.connect(transport)
     return new McpClient(client)
   }
@@ -144,15 +175,22 @@ export class McpClient {
   async callTool(
     name: string,
     args: JsonObject,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; onProgress?: (message: string) => void } = {},
   ): Promise<McpToolResult> {
     let result: Record<string, unknown>
+    const onProgress = options.onProgress
     try {
-      result = await this.#client.callTool(
-        { name, arguments: args },
-        undefined,
-        options.signal === undefined ? {} : { signal: options.signal },
-      )
+      result = await this.#client.callTool({ name, arguments: args }, undefined, {
+        ...optional('signal', options.signal),
+        ...(onProgress
+          ? {
+              onprogress: progress => {
+                if (progress.message) onProgress(progress.message)
+              },
+              resetTimeoutOnProgress: true,
+            }
+          : {}),
+      })
     } catch (error) {
       throw new McpError(`The MCP tool ${name} failed: ${messageOf(error)}`)
     }
@@ -288,6 +326,8 @@ export interface McpConnectOptions {
   /** More headers for a Streamable HTTP server, as `authorization`. */
   headers?: Record<string, string>
   info?: McpClientInfo
+  /** Answers the elicitations of the server (see `McpClientOptions`). */
+  elicit?: McpElicitHandler
 }
 
 /** The transport of an MCP server config. */
@@ -319,5 +359,9 @@ export function connectMcp(
   config: McpServerConfig,
   options: McpConnectOptions = {},
 ): Promise<McpClient> {
-  return McpClient.connect(createTransport(config, options), options.info)
+  return McpClient.connect(
+    createTransport(config, options),
+    options.info,
+    optional('elicit', options.elicit),
+  )
 }
