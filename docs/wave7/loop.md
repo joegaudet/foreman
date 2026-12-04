@@ -6,3 +6,5 @@
   `run`, and the `remember` tool of the memory.
 - [ADR 0112](../adr/0112-embeddings-on-providers.md): `EmbeddingProvider` in core, `embed` on
   the OpenAI and Ollama providers (Anthropic has none), and `providerEmbedder` in memory.
+- [ADR 0113](../adr/0113-tool-results-in-the-model-history.md): `modelHistory` and
+  `storedMessage`, the tool calls and results of the stored history for the model.
