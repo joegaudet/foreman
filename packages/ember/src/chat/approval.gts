@@ -1,15 +1,21 @@
 // <Foreman::Approval>: one human-in-the-loop step (decision 7). An `approval` step has Approve
-// and Deny, a `choice` step has one button for each choice, and a `form` step renders a form
-// with the Marquetry renderer and the Joinery catalog. The ApprovalMachine holds the state of
-// the answer: open, sending, answered or failed.
+// and Deny, a `choice` step has one button for each choice, and a `form` step renders a
+// Formwright form with the Marquetry renderer (`@ember-marquetry/formwright`, ADR 0147). The
+// ApprovalMachine holds the state of the answer: open, sending, answered or failed.
 import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { fn } from '@ember/helper'
 import { Button } from '@ember-joinery/ember'
-import { Render } from '@ember-marquetry/ember'
-import type { RenderSignature } from '@ember-marquetry/ember'
-import { catalog, registry } from '@ember-marquetry/joinery'
+import { defineCatalog, mergeCatalogs } from '@ember-marquetry/core'
+import { Render, mergeRegistries } from '@ember-marquetry/ember'
+import type { ActionHandler, RenderSignature } from '@ember-marquetry/ember'
+import {
+  formwrightCatalog,
+  formwrightRegistry,
+  setupMarquetryForms,
+} from '@ember-marquetry/formwright'
+import { catalog as joineryCatalog, registry as joineryRegistry } from '@ember-marquetry/joinery'
 import type { JsonValue } from '@foreman-ts/protocol'
 import { formAnswers, formSpec } from './spec.ts'
 import type { ChatApproval } from './session.ts'
@@ -17,6 +23,18 @@ import type { ChatApproval } from './session.ts'
 type State = Parameters<NonNullable<RenderSignature['Args']['onStateChange']>>[0]
 
 const is = (a: string, b: string): boolean => a === b
+
+// Registers the Joinery controls and field layouts with Formwright. It only fills maps, so a
+// second call (an app that also calls it) changes nothing.
+setupMarquetryForms()
+
+/** The action that a valid submit of a form step starts. */
+const answerCatalog = defineCatalog({
+  components: {},
+  actions: { answer: { description: 'Sends the answers of the form step.' } },
+})
+const catalog = mergeCatalogs(joineryCatalog, formwrightCatalog, answerCatalog)
+const registry = mergeRegistries(joineryRegistry, formwrightRegistry)
 
 export interface ApprovalSignature {
   Args: {
@@ -56,9 +74,14 @@ export default class Approval extends Component<ApprovalSignature> {
     this.args.onAnswer(this.args.approval, answer)
   }
 
-  submitForm = (event: Event): void => {
-    event.preventDefault()
-    this.answer(formAnswers(this.args.approval.options, this.state))
+  /** The handlers of the actions of the form. A valid submit starts `answer`. */
+  get actions(): Record<string, ActionHandler> {
+    return {
+      answer: params => {
+        if (this.isBusy) return
+        this.answer(formAnswers(this.args.approval.options, { answers: params['answers'] }))
+      },
+    }
   }
 
   <template>
@@ -95,16 +118,16 @@ export default class Approval extends Component<ApprovalSignature> {
               >{{option}}</Button>
             {{/each}}
           {{else}}
-            <form class='foreman-approval-form' {{on 'submit' this.submitForm}}>
+            <div class='foreman-approval-form'>
               <Render
                 @spec={{this.spec}}
                 @catalog={{catalog}}
                 @registry={{registry}}
                 @state={{this.state}}
                 @onStateChange={{this.keepState}}
+                @actions={{this.actions}}
               />
-              <Button type='submit' disabled={{this.isBusy}}>Submit</Button>
-            </form>
+            </div>
           {{/if}}
         </div>
         {{#if @approval.error}}

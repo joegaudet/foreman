@@ -100,14 +100,20 @@ export class ApprovalHarness extends ChatPartHarness {
     return this.textsOf('foreman-approval-choice')
   }
 
-  /** Fills a field of a `form` step. */
+  /** Fills a field of a `form` step. The name of the text box is the label of the field. */
   async fill(field: string, value: string): Promise<void> {
-    await this.elementBy(label(field)).fill(value)
+    await this.elementBy(role('textbox', { name: field })).fill(value)
   }
 
   /** Sends the form of a `form` step. */
   submit(): Promise<void> {
     return this.press('Submit')
+  }
+
+  /** The messages of the fields of a `form` step that are not valid. */
+  async formErrors(): Promise<string[]> {
+    const texts = await this.elementBy(role('alert')).texts()
+    return texts.map(text => text.trim()).filter(text => text !== '')
   }
 
   /** True when the buttons of the step accept a click. */

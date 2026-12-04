@@ -22,23 +22,25 @@ describe('toSpec', () => {
 })
 
 describe('formSpec', () => {
-  it('makes an input for each field, bound to the state of the answers', () => {
-    const spec = formSpec(['Version', 'a/b'])
+  it('makes a Formwright form with a required field for each name, bound to the answers', () => {
+    const spec = formSpec(['Version', 'a.b'])
     expect(spec.root).toBe('form')
     expect(spec.elements['form']).toEqual({
-      type: 'Stack',
-      props: { gap: 3 },
+      type: 'Form',
+      props: { submitLabel: 'Submit', model: { $bind: '/answers' } },
       children: ['field-0', 'field-1'],
+      on: { submit: { action: 'answer', params: { answers: { $state: '/answers' } } } },
     })
+    // A name can have a dot, so the path of each field is its place, not its name.
     expect(spec.elements['field-1']).toEqual({
-      type: 'Input',
-      props: { label: 'a/b', value: { $bind: '/answers/a~1b' } },
+      type: 'Field',
+      props: { for: 'f1', label: 'a.b', required: true },
     })
-    expect(spec.state).toEqual({ answers: { Version: '', 'a/b': '' } })
+    expect(spec.state).toEqual({ answers: { f0: '', f1: '' } })
   })
 
-  it('reads the answers from the state, as text', () => {
-    expect(formAnswers(['Version', 'Notes'], { answers: { Version: '1.2', Notes: 4 } })).toEqual({
+  it('reads the answers from the state, by name, as text', () => {
+    expect(formAnswers(['Version', 'Notes'], { answers: { f0: '1.2', f1: 4 } })).toEqual({
       Version: '1.2',
       Notes: '',
     })

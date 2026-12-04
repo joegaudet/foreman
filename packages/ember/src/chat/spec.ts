@@ -22,36 +22,45 @@ export function toSpec(value: Record<string, unknown>): Spec | null {
   return { root, elements: checked, state: isObject(state) ? state : {} }
 }
 
-/** A JSON pointer token (RFC 6901): `~` is `~0` and `/` is `~1`. */
-const token = (name: string) => name.replaceAll('~', '~0').replaceAll('/', '~1')
+/** The path of a field in the model of a form: its place, because a name can have a dot. */
+const pathOf = (index: number) => `f${index}`
 
-/** The form of a `form` step: one Joinery input for each field, in the Marquetry catalog. */
+/**
+ * The form of a `form` step: a Formwright `Form` with a required `Field` for each name
+ * (`@ember-marquetry/formwright`, ADR 0147). A valid submit writes the model to `/answers`, then
+ * starts the action `answer` with the answers.
+ */
 export function formSpec(fields: readonly string[]): Spec {
   const elements: Record<string, SpecElement> = {
-    form: { type: 'Stack', props: { gap: 3 }, children: fields.map((_, i) => `field-${i}`) },
+    form: {
+      type: 'Form',
+      props: { submitLabel: 'Submit', model: { $bind: '/answers' } },
+      children: fields.map((_, i) => `field-${i}`),
+      on: { submit: { action: 'answer', params: { answers: { $state: '/answers' } } } },
+    },
   }
   fields.forEach((field, i) => {
     elements[`field-${i}`] = {
-      type: 'Input',
-      props: { label: field, value: { $bind: `/answers/${token(field)}` } },
+      type: 'Field',
+      props: { for: pathOf(i), label: field, required: true },
     }
   })
   return {
     root: 'form',
     elements,
-    state: { answers: Object.fromEntries(fields.map(field => [field, ''])) },
+    state: { answers: Object.fromEntries(fields.map((_, i) => [pathOf(i), ''])) },
   }
 }
 
-/** The answers of a form, from the state of the renderer. A value that is not text is empty. */
+/** The answers of a form by name, from the state of the renderer. A value that is not text is empty. */
 export function formAnswers(
   fields: readonly string[],
   state: Record<string, unknown>,
 ): Record<string, string> {
   const answers = isObject(state['answers']) ? state['answers'] : {}
   return Object.fromEntries(
-    fields.map(field => {
-      const value = answers[field]
+    fields.map((field, i) => {
+      const value = answers[pathOf(i)]
       return [field, typeof value === 'string' ? value : '']
     }),
   )
