@@ -28,8 +28,11 @@
     "test:live:memory": "pnpm --filter @foreman-ts/memory test:live:postgres",
     "clean": "rm -rf packages/*/dist packages/*/declarations packages/*/*.tsbuildinfo test-app/dist test-app/dist-jig docs-app/dist",
     "changeset": "changeset",
+    "release": "pnpm build && node scripts/publish.mjs",
+    "prepack:native": "node scripts/release-check.mjs",
     "guide:build": "pnpm --filter docs-app build",
-    "stories:build": "pnpm --filter test-app build:jig"
+    "stories:build": "pnpm --filter test-app build:jig",
+    "site:build": "pnpm guide:build && FOREMAN_STORIES_BASE=/foreman/stories/ pnpm stories:build && rm -rf docs/site/stories && cp -R test-app/dist-jig docs/site/stories"
   },
   "devDependencies": {
     "@a2a-js/sdk": "^1.3.0",

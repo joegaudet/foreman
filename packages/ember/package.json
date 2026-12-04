@@ -39,7 +39,8 @@
     "declarations",
     "dist",
     "CHANGELOG.md",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "rollup --config",
