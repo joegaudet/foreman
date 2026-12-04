@@ -1,7 +1,6 @@
 // `foreman dev`: a local Foreman dev server from @foreman-ts/server. It keeps the resources in
 // memory, accepts one token, and runs until SIGINT or SIGTERM. With no module, an echo agent
 // runs each agent turn, so a person can try the CLI and the chat with no model and no key.
-import { pathToFileURL } from 'node:url'
 import type { Command } from 'commander'
 import { Vault, createForemanServer, listen } from '@foreman-ts/server'
 import type {
@@ -14,7 +13,6 @@ import type {
 import { ForemanApi, isObject } from './api'
 import { applyConfig, loadConfig } from './apply'
 import { dirname } from 'node:path'
-import { messageOf } from './entries'
 import { CliError } from './io'
 import type { Context, ServerSettings } from './io'
 
@@ -131,14 +129,7 @@ export function devCommand(context: Context, program: Command): void {
       let extra: DevModuleOptions = {}
       if (options.module !== undefined) {
         const path = context.path(options.module)
-        let loaded: unknown
-        try {
-          loaded = await context.importModule(pathToFileURL(path).href)
-        } catch (error) {
-          throw new CliError(`The CLI cannot load ${path}: ${messageOf(error)}`)
-        }
-        let value = isObject(loaded) && 'default' in loaded ? loaded['default'] : loaded
-        if (typeof value === 'function') value = await value()
+        const value = await context.loadModule(path)
         extra = devModuleOptions(value, path)
       }
       const server = createForemanServer({

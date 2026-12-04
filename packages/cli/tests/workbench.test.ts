@@ -25,6 +25,7 @@ describe('the workbench plugin', () => {
       'chat',
       'dev',
       'bridge',
+      'eval',
       'whoami',
     ])
     for (const command of plugin.commands()) expect(command.summary).not.toBe('')
