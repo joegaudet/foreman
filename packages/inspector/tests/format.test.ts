@@ -84,6 +84,16 @@ describe('eventSummary', () => {
 
   it('gives a short text for each kind of event', () => {
     expect(
+      eventSummary({
+        ...base,
+        type: 'tool.resume',
+        toolCall: 'c1',
+        turn: 'a1',
+        approval: 'ap1',
+        approved: false,
+      }),
+    ).toBe('c1: denied')
+    expect(
       eventSummary({ ...base, type: 'token.delta', turn: 'a1', message: 'm', text: 'Hey' }),
     ).toBe('a1: 3 characters')
     expect(

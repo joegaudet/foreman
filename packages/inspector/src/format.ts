@@ -111,5 +111,7 @@ export function eventSummary(event: SessionEvent): string {
       return `${event.kind}: ${event.title}`
     case 'error':
       return `${event.code}: ${event.message}`
+    case 'tool.resume':
+      return `${event.toolCall}: ${event.approved ? 'approved' : 'denied'}`
   }
 }
