@@ -2,8 +2,12 @@
   "files": [],
   "references": [
     { "path": "./packages/conformance" },
+    { "path": "./packages/core" },
     { "path": "./packages/machines" },
     { "path": "./packages/protocol" },
+    { "path": "./packages/provider-anthropic" },
+    { "path": "./packages/provider-ollama" },
+    { "path": "./packages/provider-openai" },
     { "path": "./packages/test-support" }
   ]
 }

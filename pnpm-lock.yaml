@@ -381,6 +381,22 @@ importers:
         specifier: ^8.5.1
         version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
 
+  packages/core:
+    dependencies:
+      '@foreman-ts/machines':
+        specifier: workspace:*
+        version: link:../machines
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
   packages/machines:
     dependencies:
       '@foreman-ts/protocol':
@@ -399,6 +415,54 @@ importers:
 
   packages/protocol:
     devDependencies:
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/provider-anthropic:
+    dependencies:
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/provider-ollama:
+    dependencies:
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/provider-openai:
+    dependencies:
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
