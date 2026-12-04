@@ -1,3 +1,338 @@
-// @foreman-ts/agent-ag-ui: Remote agents over AG-UI for Foreman.
-// Wave 4 adds the code. This file is the scaffold of the coordinator.
-export const PACKAGE_NAME = '@foreman-ts/agent-ag-ui'
+// Remote agents over AG-UI (ADR 0004, ADR 0042). `AgUiAgent` is a Foreman `Agent` on an AG-UI
+// agent: by default an `HttpAgent` of @ag-ui/client that posts the run input and reads the SSE
+// events. The tools of the remote agent run there; the Foreman tools (AG-UI frontend tools)
+// run here with the approval policy, and a new run sends their results.
+import { EventType, HttpAgent } from '@ag-ui/client'
+import type {
+  AbstractAgent,
+  BaseEvent,
+  Event as AgUiEvent,
+  HttpAgentFetchFn,
+  Message,
+  RunAgentInput,
+  TokenUsage as AgUiUsage,
+  Tool as AgUiTool,
+  ToolCall as AgUiToolCall,
+} from '@ag-ui/client'
+import type { JsonObject, JsonValue, ProviderMessage } from '@foreman-ts/protocol'
+import { runAgentTurn } from '@foreman-ts/core'
+import type {
+  Agent,
+  AgentEvent,
+  AgentTurn,
+  ModelPrice,
+  RunOptions,
+  Tool,
+  TurnInput,
+  TurnResult,
+} from '@foreman-ts/core'
+
+export interface AgUiAgentConfig {
+  name: string
+  /** The AG-UI agent. Without it, the adapter makes an `HttpAgent` on `url`. */
+  agent?: AbstractAgent
+  /** The URL of the AG-UI endpoint. */
+  url?: string
+  headers?: Record<string, string>
+  /** The fetch of the `HttpAgent`. The default is the global fetch. */
+  fetch?: HttpAgentFetchFn
+  /** The AG-UI thread id. The default is the id of the turn. */
+  threadId?: string
+  /** The Foreman tools. The remote agent can call them, and they run here. */
+  tools?: readonly Tool[]
+  /** The most runs in one turn: one run, and one more after each set of Foreman tool results. */
+  maxRuns?: number
+  /** The price of the model, for the cost of the usage that the agent reports. */
+  price?: ModelPrice
+  /** The `forwardedProps` of each run. */
+  forwardedProps?: JsonObject
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const textOf = (message: ProviderMessage) =>
+  message.content.flatMap(part => (part.type === 'text' ? [part.text] : [])).join('')
+
+/** The Foreman history as AG-UI messages. Image parts are not sent. */
+export function toAgUiMessages(history: readonly ProviderMessage[], turnId: string): Message[] {
+  const messages: Message[] = []
+  for (const [index, message] of history.entries()) {
+    const id = `${turnId}-h${index + 1}`
+    const text = textOf(message)
+    const calls: AgUiToolCall[] = message.content.flatMap(part =>
+      part.type === 'tool-call'
+        ? [
+            {
+              id: part.id,
+              type: 'function' as const,
+              function: { name: part.name, arguments: JSON.stringify(part.arguments) },
+            },
+          ]
+        : [],
+    )
+    if (message.role === 'assistant') {
+      messages.push({
+        id,
+        role: 'assistant',
+        content: text,
+        ...(calls.length ? { toolCalls: calls } : {}),
+      })
+      continue
+    }
+    if (text !== '') messages.push({ id, role: 'user', content: text })
+    for (const part of message.content)
+      if (part.type === 'tool-result')
+        messages.push({
+          id: `${id}-${part.id}`,
+          role: 'tool',
+          toolCallId: part.id,
+          content: part.result,
+          ...(part.isError ? { error: part.result } : {}),
+        })
+  }
+  return messages
+}
+
+/** Reads the events of an observable as an async iterable. */
+async function* eventsOf(
+  source: ReturnType<AbstractAgent['run']>,
+  signal: AbortSignal,
+): AsyncGenerator<BaseEvent> {
+  const queue: BaseEvent[] = []
+  // The callbacks change this state, so it is an object (the narrowing of `let` does not see them).
+  const state: { ended: boolean; failure: { error: unknown } | null } = {
+    ended: false,
+    failure: null,
+  }
+  let wake: (() => void) | null = null
+  const notify = () => {
+    wake?.()
+    wake = null
+  }
+  const subscription = source.subscribe({
+    next: event => {
+      queue.push(event)
+      notify()
+    },
+    error: (error: unknown) => {
+      state.failure = { error }
+      notify()
+    },
+    complete: () => {
+      state.ended = true
+      notify()
+    },
+  })
+  const onAbort = () => notify()
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    for (;;) {
+      const next = queue.shift()
+      if (next) {
+        yield next
+        continue
+      }
+      if (state.failure) throw state.failure.error
+      if (state.ended || signal.aborted) return
+      await new Promise<void>(resolve => (wake = resolve))
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    subscription.unsubscribe()
+  }
+}
+
+/** The arguments of a call, from the JSON text that the agent streamed. */
+function parseArguments(text: string, name: string): JsonObject {
+  if (text.trim() === '') return {}
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    throw new Error(`The AG-UI agent gave arguments for ${name} that are not JSON.`)
+  }
+  if (!isRecord(value))
+    throw new Error(`The AG-UI agent gave arguments for ${name} that are not an object.`)
+  return value as JsonObject
+}
+
+function usageOf(usage: readonly AgUiUsage[] | undefined) {
+  if (!usage || usage.length === 0) return null
+  let inputTokens = 0
+  let outputTokens = 0
+  let cacheReadTokens = 0
+  let cacheWriteTokens = 0
+  for (const entry of usage) {
+    inputTokens += entry.inputTokens ?? 0
+    outputTokens += entry.outputTokens ?? 0
+    cacheReadTokens += entry.cachedInputTokens ?? 0
+    cacheWriteTokens += entry.cacheWriteInputTokens ?? 0
+  }
+  return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }
+}
+
+const contentText = (content: unknown): JsonValue =>
+  typeof content === 'string'
+    ? content
+    : Array.isArray(content)
+      ? content
+          .flatMap(part => (isRecord(part) && typeof part.text === 'string' ? [part.text] : []))
+          .join('')
+      : ''
+
+interface OpenCall {
+  id: string
+  name: string
+  args: string
+}
+
+/** A Foreman agent on a remote AG-UI agent. */
+export class AgUiAgent implements Agent {
+  readonly name: string
+  readonly config: AgUiAgentConfig
+  #agent: AbstractAgent
+
+  constructor(config: AgUiAgentConfig) {
+    this.name = config.name
+    this.config = config
+    if (config.agent) this.#agent = config.agent
+    else {
+      if (!config.url) throw new Error('AgUiAgent: give an agent or a url')
+      this.#agent = new HttpAgent({
+        url: config.url,
+        ...(config.headers ? { headers: config.headers } : {}),
+        ...(config.fetch ? { fetch: config.fetch } : {}),
+      })
+    }
+  }
+
+  run(input: TurnInput, options: RunOptions = {}): AsyncGenerator<AgentEvent, TurnResult> {
+    const config = this.config
+    const remote = this.#agent
+    return runAgentTurn(
+      input,
+      options,
+      { tools: config.tools ?? [], ...(config.price ? { price: config.price } : {}) },
+      async function* (turn: AgentTurn) {
+        const messages = toAgUiMessages(input.history, input.turnId)
+        const tools: AgUiTool[] = turn.definitions.map(tool => ({
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.inputSchema,
+        }))
+        const maxRuns = config.maxRuns ?? 8
+        for (let run = 1; ; run++) {
+          if (run > maxRuns) throw new Error(`The AG-UI agent made more than ${maxRuns} runs.`)
+          const runInput: RunAgentInput = {
+            threadId: config.threadId ?? input.turnId,
+            runId: `${input.turnId}-r${run}`,
+            messages: [...messages],
+            tools,
+            context: [],
+            state: {},
+            forwardedProps: config.forwardedProps ?? {},
+          }
+          if (remote instanceof HttpAgent) {
+            const controller = new AbortController()
+            remote.abortController = controller
+            turn.signal.addEventListener('abort', () => controller.abort(), { once: true })
+          }
+          const assistant = { text: '', calls: [] as AgUiToolCall[] }
+          const open = new Map<string, OpenCall>()
+          let chunkCall: string | null = null
+          const endCall = (id: string): AgentEvent[] => {
+            const call = open.get(id)
+            if (!call) return []
+            open.delete(id)
+            const args = parseArguments(call.args, call.name)
+            const local = turn.isLocalTool(call.name)
+            if (local)
+              assistant.calls.push({
+                id: call.id,
+                type: 'function',
+                function: { name: call.name, arguments: call.args || '{}' },
+              })
+            return turn.toolCall(call.id, call.name, args, { local })
+          }
+          const openCall = (id: string, name: string) => {
+            if (!open.has(id)) open.set(id, { id, name, args: '' })
+          }
+          const closeChunk = (): AgentEvent[] => {
+            if (chunkCall === null) return []
+            const id = chunkCall
+            chunkCall = null
+            return endCall(id)
+          }
+
+          for await (const event of eventsOf(remote.run(runInput), turn.signal)) {
+            if (event.type !== EventType.TOOL_CALL_CHUNK) yield* closeChunk()
+            const data = event as AgUiEvent
+            switch (data.type) {
+              case EventType.TEXT_MESSAGE_CONTENT:
+              case EventType.TEXT_MESSAGE_CHUNK:
+                if (data.delta) {
+                  assistant.text += data.delta
+                  yield* turn.text(data.delta)
+                }
+                break
+              case EventType.TOOL_CALL_START:
+                openCall(data.toolCallId, data.toolCallName)
+                break
+              case EventType.TOOL_CALL_ARGS: {
+                const call = open.get(data.toolCallId)
+                if (call) call.args += data.delta
+                break
+              }
+              case EventType.TOOL_CALL_END:
+                yield* endCall(data.toolCallId)
+                break
+              case EventType.TOOL_CALL_CHUNK: {
+                const id: string | null = data.toolCallId ?? chunkCall
+                if (id === null) break
+                if (id !== chunkCall) yield* closeChunk()
+                if (data.toolCallName) openCall(id, data.toolCallName)
+                chunkCall = id
+                const call = open.get(id)
+                if (call && data.delta) call.args += data.delta
+                break
+              }
+              case EventType.TOOL_CALL_RESULT:
+                yield* turn.toolResult(data.toolCallId, {
+                  ok: true,
+                  value: contentText(data.content),
+                })
+                break
+              case EventType.RUN_ERROR:
+                throw new Error(data.message || 'The AG-UI run failed.')
+              case EventType.RUN_FINISHED: {
+                const usage = usageOf(data.usage)
+                if (usage) yield* turn.usage(usage)
+                break
+              }
+            }
+          }
+          yield* closeChunk()
+          if (turn.signal.aborted) return
+          if (assistant.calls.length === 0) return
+          const results = yield* turn.runTools()
+          messages.push({
+            id: `${input.turnId}-a${run}`,
+            role: 'assistant',
+            content: assistant.text,
+            toolCalls: assistant.calls,
+          })
+          for (const part of results)
+            if (part.type === 'tool-result')
+              messages.push({
+                id: `${input.turnId}-a${run}-${part.id}`,
+                role: 'tool',
+                toolCallId: part.id,
+                content: part.result,
+                ...(part.isError ? { error: part.result } : {}),
+              })
+        }
+      },
+    )
+  }
+}
