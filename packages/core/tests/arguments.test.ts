@@ -151,3 +151,17 @@ describe('the JSON Schema check of tool arguments', () => {
     })
   })
 })
+
+describe('the compiled schemas', () => {
+  it('check the arguments in each new router, also for a schema with an $id', async () => {
+    const tool: Tool = {
+      ...weather,
+      approval: 'auto',
+      inputSchema: { ...weather.inputSchema, $id: 'https://example.com/weather.json' },
+    }
+    for (let turn = 0; turn < 3; turn++) {
+      const router = new ToolRouter([tool])
+      expect(router.check({ id: 'c1', name: 'weather', arguments: {} })).toMatch(/must have/)
+    }
+  })
+})

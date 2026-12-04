@@ -3,6 +3,7 @@
 // the config.
 import type { Approver, Provider } from '@foreman-ts/core'
 import type { JsonObject, ProviderMessage, TurnState } from '@foreman-ts/protocol'
+import { TURN_STATES } from '@foreman-ts/protocol'
 import type { Check } from './checks'
 import {
   maxCostUsd,
@@ -56,8 +57,22 @@ const MAX_CHECKS = {
   maxDurationMs,
 } as const
 
+/** A string field of a spec from a file, or an error with the path. */
+function field(value: unknown, name: string, where: string): string {
+  if (typeof value !== 'string') throw new Error(`runEval: ${where} needs a string "${name}".`)
+  return value
+}
+
 function needle(spec: { text?: string; pattern?: string; flags?: string }, where: string) {
-  if (typeof spec.pattern === 'string') return new RegExp(spec.pattern, spec.flags)
+  if (typeof spec.pattern === 'string')
+    try {
+      return new RegExp(spec.pattern, spec.flags)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error(`runEval: ${where} has a pattern that is not valid: ${reason}`, {
+        cause: error,
+      })
+    }
   if (typeof spec.text === 'string') return spec.text
   throw new Error(`runEval: ${where} needs "text" or "pattern".`)
 }
@@ -69,11 +84,15 @@ function checkOf(spec: CheckSpec, config: EvalConfig, where: string): Check {
     case 'textExcludes':
       return textExcludes(needle(spec, where))
     case 'toolCalled':
-      return toolCalled(spec.name, spec.arguments)
+      return toolCalled(field(spec.name, 'name', where), spec.arguments)
     case 'toolNotCalled':
-      return toolNotCalled(spec.name)
-    case 'turnState':
-      return turnState(spec.state)
+      return toolNotCalled(field(spec.name, 'name', where))
+    case 'turnState': {
+      const state = TURN_STATES.find(item => item === spec.state)
+      if (state === undefined)
+        throw new Error(`runEval: ${where} needs a "state" of ${TURN_STATES.join(', ')}.`)
+      return turnState(state)
+    }
     case 'maxSteps':
     case 'maxInputTokens':
     case 'maxOutputTokens':
@@ -86,7 +105,7 @@ function checkOf(spec: CheckSpec, config: EvalConfig, where: string): Check {
         throw new Error(`runEval: ${where} is a judge check, and the config has no judge.`)
       return llmJudge({
         ...config.judge,
-        rubric: spec.rubric,
+        rubric: field(spec.rubric, 'rubric', where),
         ...(spec.name === undefined ? {} : { name: spec.name }),
       })
     default: {

@@ -90,7 +90,7 @@ model in `MODEL_PRICES`, or of the longest id of the table that is a part of the
 
 `MODEL_PRICES` has the list prices of the Anthropic first-party API and of OpenAI in US
 dollars for one million tokens, as known on 2026-12-04. `HOSTED_MODEL_PRICES` has one table
-for each host of open models (`groq`, `together`, `fireworks`): the runner uses the table whose
+for each host of open models (`groq`, `fireworks`): the runner uses the table whose
 key is the name of the provider (ADR 0115). Give your own prices with `price`, or with your own
 table:
 

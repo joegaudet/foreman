@@ -52,7 +52,11 @@ export interface ToolRouterOptions {
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 // Not strict: tool schemas come from MCP servers, registries and SDKs with extra keywords.
-const ajv = new Ajv2020({ allErrors: true, strict: false })
+// `addUsedSchema: false`: a schema with an `$id` can compile again in the next turn.
+const ajv = new Ajv2020({ allErrors: true, strict: false, addUsedSchema: false })
+
+/** The compiled schemas, by their JSON text: one compile for each distinct schema. */
+const compiled = new Map<string, ValidateFunction | null>()
 
 /** One problem of the arguments, as a short sentence. */
 function problemOf(error: ErrorObject): string {
@@ -67,12 +71,17 @@ function problemOf(error: ErrorObject): string {
 
 /** Compiles the schema of a tool, or gives null when it does not compile (no check then). */
 function compile(schema: JsonObject): ValidateFunction | null {
+  const key = JSON.stringify(schema)
+  if (compiled.has(key)) return compiled.get(key) ?? null
   const { $schema: _dialect, ...rest } = schema
+  let validate: ValidateFunction | null
   try {
-    return ajv.compile(rest)
+    validate = ajv.compile(rest)
   } catch {
-    return null
+    validate = null
   }
+  compiled.set(key, validate)
+  return validate
 }
 
 function fetchOutputTool(trim: TrimOptions): Tool {

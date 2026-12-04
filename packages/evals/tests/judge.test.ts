@@ -170,3 +170,22 @@ describe('runEval', () => {
     ).rejects.toThrow('runEval: cases[0].checks[0] is a judge check, and the config has no judge.')
   })
 })
+
+describe('runEval checks each field of a spec', () => {
+  const base = { provider: new FakeProvider([]), model: 'fake' }
+  it.each([
+    [{ type: 'toolCalled' }, 'needs a string "name"'],
+    [{ type: 'toolNotCalled' }, 'needs a string "name"'],
+    [{ type: 'turnState', state: 'nope' }, 'needs a "state" of pending, streaming'],
+    [{ type: 'judge' }, 'needs a string "rubric"'],
+    [{ type: 'textContains', pattern: '(' }, 'has a pattern that is not valid'],
+  ])('%j', async (spec, message) => {
+    await expect(
+      runEval({
+        ...base,
+        judge: { provider: new FakeProvider([]), model: 'j' },
+        cases: [{ name: 'a', input: 'Q', checks: [spec as never] }],
+      }),
+    ).rejects.toThrow(`runEval: cases[0].checks[0] ${message}`)
+  })
+})

@@ -29,7 +29,14 @@ export const MODEL_PRICES: PriceTable = {
   'claude-haiku-4-5': { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
   // OpenAI, Standard tier, from https://developers.openai.com/api/docs/pricing on 2026-12-04.
   // OpenAI has no cache write price: a write costs the input price. GPT-5.5 and GPT-5.4 have
-  // the price of a context of less than 272K tokens.
+  // the price of a context of 272K tokens or less (also GPT-6).
+  'gpt-6.2-astra': { input: 8, output: 40, cacheRead: 0.4 },
+  'gpt-6.2-sol': { input: 2, output: 10, cacheRead: 0.1 },
+  'gpt-6.1-sol': { input: 2, output: 10, cacheRead: 0.1 },
+  'gpt-6.1-terra': { input: 1, output: 5, cacheRead: 0.05 },
+  'gpt-6-astra': { input: 10, output: 50, cacheRead: 1 },
+  'gpt-6-sol': { input: 2, output: 10, cacheRead: 0.2 },
+  'gpt-6-luna': { input: 0.1, output: 0.5, cacheRead: 0.01 },
   'gpt-5.6-sol': { input: 5, output: 30, cacheRead: 0.5 },
   'gpt-5.6-terra': { input: 2, output: 12, cacheRead: 0.2 },
   'gpt-5.6-luna': { input: 0.2, output: 1.2, cacheRead: 0.02 },
@@ -59,20 +66,19 @@ export const MODEL_PRICES: PriceTable = {
 
 /**
  * The prices of open models on hosts, one table for each host: the same model id (for example
- * `openai/gpt-oss-120b`) has another price on each host. The turn runner uses the table whose
- * key is the name of the provider (`new OpenAIProvider({ name: 'groq', ... })`). Each table
- * has only the models whose API id the price page of the host shows, on 2026-12-04:
+ * `openai/gpt-oss-120b`) can have another price on each host. The turn runner uses the table
+ * whose key is the name of the provider (`new OpenAIProvider({ name: 'groq', ... })`). A table
+ * has only the models whose API id an official page of the host shows, on 2026-12-04:
  * - Groq: https://console.groq.com/docs/models (Llama models: "contact sales", no entry).
- * - Together AI: https://www.together.ai/pricing (the page gives names, not ids).
- * - Fireworks AI: https://fireworks.ai/pricing (the page gives names, not ids).
+ * - Fireworks AI: the id from https://fireworks.ai/models/fireworks/gpt-oss-120b, the prices
+ *   from https://fireworks.ai/pricing.
+ * Together AI has no table: its price page gives model names, and its model list does not show
+ * the ids of these models.
  */
 export const HOSTED_MODEL_PRICES: Readonly<Record<string, PriceTable>> = {
   groq: {
     'openai/gpt-oss-120b': { input: 0.33, output: 0.71 },
     'openai/gpt-oss-20b': { input: 0.17, output: 0.36 },
-  },
-  together: {
-    'openai/gpt-oss-120b': { input: 0.15, output: 0.6 },
   },
   fireworks: {
     'accounts/fireworks/models/gpt-oss-120b': { input: 0.15, output: 0.6, cacheRead: 0.015 },

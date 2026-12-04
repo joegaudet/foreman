@@ -83,6 +83,8 @@ describe('the OpenAI prices', () => {
     expect(priceOf('gpt-5.4')).toEqual({ input: 2.5, output: 15, cacheRead: 0.25 })
     expect(priceOf('gpt-4.1-mini')).toEqual({ input: 0.4, output: 1.6, cacheRead: 0.1 })
     expect(priceOf('gpt-5-mini-2025-08-07')).toEqual(MODEL_PRICES['gpt-5-mini'])
+    expect(priceOf('gpt-6.2-astra')).toEqual({ input: 8, output: 40, cacheRead: 0.4 })
+    expect(priceOf('gpt-6-luna')).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01 })
   })
 
   it('counts the cached tokens one time: they are in the input tokens of OpenAI', () => {
@@ -106,10 +108,6 @@ describe('the prices of hosted open models', () => {
       input: 0.33,
       output: 0.71,
     })
-    expect(priceOf('openai/gpt-oss-120b', HOSTED_MODEL_PRICES.together)).toEqual({
-      input: 0.15,
-      output: 0.6,
-    })
     expect(
       priceOf('accounts/fireworks/models/gpt-oss-120b', HOSTED_MODEL_PRICES.fireworks),
     ).toEqual({ input: 0.15, output: 0.6, cacheRead: 0.015 })
@@ -130,7 +128,8 @@ describe('the prices of hosted open models', () => {
       return -1
     }
     expect(await cost('groq')).toBe(0.33)
-    expect(await cost('together')).toBe(0.15)
+    expect(await cost('fireworks')).toBe(0)
     expect(await cost('openrouter')).toBe(0)
+    expect(await cost('constructor')).toBe(0)
   })
 })

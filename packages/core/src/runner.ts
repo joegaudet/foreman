@@ -529,7 +529,12 @@ export class TurnRunner {
     const { model, provider } = this.config
     const price =
       this.config.price === undefined
-        ? priceOf(model, HOSTED_MODEL_PRICES[provider.name] ?? MODEL_PRICES)
+        ? priceOf(
+            model,
+            Object.hasOwn(HOSTED_MODEL_PRICES, provider.name)
+              ? HOSTED_MODEL_PRICES[provider.name]
+              : MODEL_PRICES,
+          )
         : this.config.price
     const costUsd = price ? costOf(price, usage) : 0
     for (const budget of this.config.budgets ?? []) budget.addUsage(usage, costUsd)
