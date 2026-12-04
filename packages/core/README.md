@@ -20,6 +20,8 @@ a browser.
 - `trimOutput`, `MemoryOutputStore` and the `fetch_output` tool: trimmed tool output with a
   handle.
 - `readSse`, `readNdjson`, `HttpError`: helpers for the provider packages.
+- `runAgentTurn` and `AgentTurn`: the turn state of an agent adapter (ADR 0041). See "Agent
+  adapters".
 
 ## Run a turn
 
@@ -76,3 +78,52 @@ tools (in the order of their names), the skill index, the summary, then the hist
 a cache breakpoint at the end of the stable prefix, after the summary, and on the last
 message. That is three breakpoints at most. The system prompt marks tool results as data,
 not instructions.
+
+## Agent adapters
+
+An adapter of a remote agent, an agent SDK or a CLI agent implements `Agent` with
+`runAgentTurn`. The body of the adapter reads its source and gives the events that the
+methods of `AgentTurn` return. `AgentTurn` drives the turn machine of the caller and one
+tool-call machine for each call, keeps the messages with their ids, and adds the usage.
+`runAgentTurn` ends the turn: `finish` when the body returns, `fail` when it throws, and
+`cancel` at once when the signal aborts.
+
+```ts
+import { runAgentTurn } from '@foreman-ts/core'
+import type { Agent, RunOptions, TurnInput } from '@foreman-ts/core'
+
+class EchoAgent implements Agent {
+  readonly name = 'echo'
+  run(input: TurnInput, options: RunOptions = {}) {
+    return runAgentTurn(input, options, {}, async function* (turn) {
+      yield* turn.text('You said: ')
+      yield* turn.toolCall('c1', 'search', { q: 'x' }) // the remote side runs it
+      yield* turn.toolResult('c1', { ok: true, value: 'found' })
+      yield* turn.usage({ inputTokens: 10, outputTokens: 4 })
+    })
+  }
+}
+```
+
+- `toolCall(id, name, args, { local: true })` and `runTools()`: a call of a Foreman tool that
+  the adapter runs here, with the approval policy (ADR 0016).
+- `toolCall(id, name, args, { defer: true })`, `approveCall(id)` and `startCall(id)`: a remote
+  call that waits for a person (an ACP permission request).
+
+## The agent contract suite
+
+`@foreman-ts/core/contract` has the agent contract suite (ADR 0041). Each agent adapter runs
+it. It does not depend on a test runner:
+
+```ts
+import { agentContract } from '@foreman-ts/core/contract'
+
+for (const c of agentContract({ create: context => makeAgent(context.scenario) })) it(c.name, c.run)
+```
+
+`create` gets a scenario (`text`, `history`, `tool`, `error`, `cancel`, and `approval` for an
+agent that runs Foreman tools) and gives an agent on a fake remote side that acts as the
+scenario says (`CONTRACT` has the values). Each case checks the order of the machine events
+against the protocol and the machines, the message ids, the text, the tool calls, the
+result, and that the agent drives the turn machine of the caller. `ScriptedAgent` is the
+reference agent of the suite, and a fake agent for other tests.

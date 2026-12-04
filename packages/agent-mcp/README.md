@@ -1,8 +1,8 @@
 # @foreman-ts/agent-mcp
 
-MCP for Foreman. This version has the MCP client: the tools, prompts and resources of an MCP
-server, over stdio or Streamable HTTP. It uses `@modelcontextprotocol/sdk`. The MCP server part
-(an agent as an MCP server) comes in milestone M7.
+MCP for Foreman, with `@modelcontextprotocol/sdk`: the MCP client (the tools, prompts and
+resources of an MCP server, over stdio or Streamable HTTP), and the MCP server of a Foreman
+agent (see "Serve an agent").
 
 ```ts
 import { connectMcp } from '@foreman-ts/agent-mcp'
@@ -43,3 +43,26 @@ const server = createForemanServer({ authenticate, tools: await client.toolHandl
 
 The tests use an in-process MCP server: `InMemoryTransport`, the web-standard Streamable HTTP
 server transport with the `fetch` of the test, and a stdio child process. They need no network.
+
+## Serve an agent
+
+`agentMcpServer(agent, options)` gives an MCP server with one tool that runs a turn of a
+Foreman agent (ADR 0047). Connect it to a transport of the SDK:
+
+```ts
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { agentMcpServer } from '@foreman-ts/agent-mcp'
+
+await agentMcpServer(agent, { toolName: 'ask_helper', description: 'Answers questions.' }).connect(
+  new StdioServerTransport(),
+)
+```
+
+- The tool takes `prompt` and an optional `history` (`{ role, text }` items). It gives the
+  answer as text and as structured content (`{ state, text }`). A failed turn gives an error
+  result.
+- When the client asks for progress, each text piece goes out as a progress notification.
+- A cancel of the client aborts the signal of the turn.
+- The turn has no `approve` function, so an `ask` tool of the agent is denied.
+- The agent has a structural type (`ServableAgent`): each core `Agent` fits it, and this
+  package does not depend on `@foreman-ts/core`.

@@ -34,5 +34,9 @@ class TurnHarness extends ForemanHarness {}
 await new TurnHarness(ember()).state.should.equal('streaming')
 ```
 
-Later waves add `ScriptedAgent`, fake audio, the Dovetail fakes and the
-harness of each component.
+For the agent adapters (M7): `heldResponse` and `heldStream` give recorded bytes, then stay open
+until the signal aborts (the `cancel` scenario of the agent contract suite). `sseOf` writes SSE
+text from JSON events.
+
+`ScriptedAgent` and the agent contract suite are in `@foreman-ts/core/contract` (ADR 0041),
+because this package cannot depend on `@foreman-ts/core`.
