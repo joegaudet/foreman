@@ -346,7 +346,9 @@ class Runtime:
                 return self._end(run, turn_id, session_id)
             results = [self._tool(run, turn_id, session_id, use, call, tools.get(use["name"])) for use, call in calls]
             request["messages"].append({"role": "user", "parts": results})
-            self._write(run, turn_id, lambda: self._message(turn_id, "tool", results))
+            # The model knows the ids of its tool uses; the stored message names the tool-call resources.
+            stored = [{**part, "toolCall": call["id"]} for part, (_, call) in zip(results, calls)]
+            self._write(run, turn_id, lambda: self._message(turn_id, "tool", stored))
         return self._end(run, turn_id, session_id, "The turn used its last step.")
 
     def _history(self, session_id, turn_id):

@@ -125,6 +125,10 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(("succeeded", 2), (call["attributes"]["state"], call["attributes"]["result"]))
         last = self.provider.requests[1]["messages"][-1]
         self.assertEqual({"type": "tool-result", "toolCall": "u1", "result": 2, "error": None}, last["parts"][0])
+        # The stored messages name the tool-call resource, so a client can match the result.
+        stored = self.listed("messages", turn=body["data"]["id"])
+        self.assertEqual({"type": "tool-call", "toolCall": call["id"]}, stored[0]["attributes"]["parts"][0])
+        self.assertEqual(("tool", call["id"]), (stored[1]["attributes"]["role"], stored[1]["attributes"]["parts"][0]["toolCall"]))
         self.assertEqual("done", self.get("turn", body["data"]["id"])["attributes"]["state"])
 
     def test_a_tool_error_and_a_denied_tool(self):
