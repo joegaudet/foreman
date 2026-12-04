@@ -64,10 +64,11 @@ pnpm gate --from ember
 The gate does not run these scripts. Each one needs a live service, the network, Docker or a
 key.
 
-| Script                       | What it needs                          | What it does                                                                                                                      |
-| ---------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:live:conformance` | A Foreman server that is running       | Runs the conformance cases against the server: `pnpm test:live:conformance http://localhost:4000` (or `FOREMAN_CONFORMANCE_URL`). |
-| `pnpm test:live:store-sql`   | A Postgres server and `FOREMAN_PG_URL` | Runs the skill store contract suite on real Postgres, then drops its tables.                                                      |
+| Script                       | What it needs                                                      | What it does                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:live:conformance` | A Foreman server that is running                                   | Runs the conformance cases against the server: `pnpm test:live:conformance http://localhost:4000` (or `FOREMAN_CONFORMANCE_URL`). |
+| `pnpm test:live:store-sql`   | A Postgres server and `FOREMAN_PG_URL`                             | Runs the skill store contract suite on real Postgres, then drops its tables.                                                      |
+| `pnpm test:live:memory`      | A Postgres server with the pgvector extension and `FOREMAN_PG_URL` | Runs the memory store contract suite on real pgvector.                                                                            |
 
 Later waves add more `test:live:<area>` scripts (for example the live providers and real
 Postgres) to this table.

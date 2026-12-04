@@ -25,6 +25,7 @@
     "conformance": "vitest run --config packages/conformance/vitest.config.ts && (cd ruby/foreman-rails && bundle exec ruby -Ilib -I../../packages/conformance/ruby/lib -Itest conformance/conformance_test.rb) && PYTHONPATH=packages/conformance/python python3 -m unittest discover -s python/foreman-fastapi/conformance",
     "test:live:conformance": "node packages/conformance/dist/cli.js",
     "test:live:store-sql": "pnpm --filter @foreman-ts/store-sql test:live:postgres",
+    "test:live:memory": "pnpm --filter @foreman-ts/memory test:live:postgres",
     "clean": "rm -rf packages/*/dist packages/*/declarations packages/*/*.tsbuildinfo test-app/dist test-app/dist-jig docs-app/dist",
     "changeset": "changeset",
     "guide:build": "pnpm --filter docs-app build",

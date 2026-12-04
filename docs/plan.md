@@ -428,3 +428,33 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
 - 2026-12-04, M10 (ADR 0060): retrieval memory is in a new package `@foreman-ts/memory`, with the
   Scribe adapter in its subpath `scribe`. The Benchdog Authz and Scribe adapters take the client
   by injection on a structural type, with no vendor link, because neither is on npm.
+- 2026-12-04, M10 (ADR 0061): `<Inspector>` reads a `ChatSession` and an optional `InspectorTrace`,
+  which wraps the `ChatConnection` and keeps the times of the events, because the session keeps
+  no event times. The prompt is the nearest user message, because the client does not get the
+  full prompt. `InspectorMachine` (`turns`, `turn`, `machines`, `events`) is in
+  `@foreman-ts/inspector`, and the panel has no open or closed state. The parts are exported by
+  name.
+- 2026-12-04, M10 (ADR 0065): OTel GenAI spans. Core has a `TurnTracer` interface with no
+  dependency (`chat`, `execute_tool`). The Node server makes `invoke_agent` and HTTP spans with
+  `@opentelemetry/api`. Ruby and Python take a tracer from the host with the OTel API shape, with
+  no new gem or pip package.
+- 2026-12-04, M10 (ADR 0066): `MODEL_PRICES` and `priceOf` are in core (Anthropic list prices
+  only). A `LoopAgent` with no `price` uses the table, and `price: null` turns the cost off.
+  `CostTracker` in the server keeps totals per session, user, agent and turn in memory. The
+  protocol has no cost field for a session.
+- 2026-12-04, M10 (ADR 0067): the recording format version 1 holds the provider requests and
+  chunks and the session events. `ReplayProvider` has the `sequence` and `request` match modes
+  and `chunkDelayMs`.
+- 2026-12-04, M10 (ADR 0068): the eval runner is a library. A case is one turn, and a check is
+  `{ name, test }`. There is no CLI command and no LLM judge.
+- 2026-12-04, M10 (ADRs 0070, 0071): a memory has a scope of `session`, `user` and `agent`. The
+  embedder is injected, and `HashEmbedder` is the test embedder. The contract suite is
+  `@foreman-ts/memory/contract`. The pgvector store takes any `query(sql, params)` client. PGlite
+  0.6 has no `vector` extension, so the gate uses a SQL stand-in. Real pgvector runs only in
+  `pnpm test:live:memory`.
+- 2026-12-04, M10 (ADR 0072): `withMemory` puts the recalled memories in the last user message,
+  not in the system prompt, to keep the cache prefix stable. `recallTool` has a scope that the
+  host sets.
+- 2026-12-04, M10 (ADRs 0073, 0074): the Scribe adapter uses a guessed `ScribeClient` (`index`,
+  `search`, `delete`). The Benchdog adapter uses a guessed `can(actor, action, subject)`, maps
+  `list`, `read` and `join` to `read` and `send` to `update`, and fails closed.

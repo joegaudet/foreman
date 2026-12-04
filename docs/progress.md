@@ -2,16 +2,16 @@
 
 The cloud coordinator updates this file. See `docs/remote.md`.
 
-LOCK: wave 5 since 2026-12-04T09:09:05Z
+LOCK: none
 
-| Wave | Milestones | Status  | Merge SHA | Gate counts                                                                                                                                                                                                                         | Notes                                                                                                                  |
-| ---- | ---------- | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 1    | M0         | done    | e9bd24a   | format pass; build 4/4; lint 0 problems; typecheck 0 errors; unit 100/100 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 75/75                                                        | Branch `wave1/m0` at 6ce1d8c. ADRs 0012 to 0014.                                                                       |
-| 2    | M1–M3      | done    | 01ccc0d   | format pass; build 16/16; lint 0 problems; typecheck 0 errors; unit 597/597 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90 (15 on the Node server)                              | Branches `wave2/core` 0b0c08e, `wave2/skills` 36cd472, `wave2/server` 923bf09. Last commit eb66f19. ADRs 0015 to 0029. |
-| 3    | M4–M6      | done    | c086f64   | format pass; build 19/19; lint 0 problems; typecheck 0 errors; unit 767/767 + scripts 17/17; ember 96/96; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90                                                    | Scaffold abeb5b8. Branches `wave3/chat` 76db1e0, `wave3/voice` 9040f35, `wave3/livery` f81d865. ADRs 0030 to 0040.     |
-| 4    | M7–M9      | done    | 0581edb   | format pass; build 24/24; lint 0 problems; typecheck 0 errors; unit 957/957 + scripts 17/17; ember 96/96; guide 14/14; ruby 42 + 100 + 20 runs, 0 failures; python 43/43 + 132/132; conformance 90/90 + Rails 15/15 + FastAPI 15/15 | Scaffold 57f8926. Branches `wave4/adapters` 6891675, `wave4/polyglot` 2756299, `wave4/cli` 91f95c5. ADRs 0041 to 0059. |
-| 5    | M10        | pending |           |                                                                                                                                                                                                                                     |                                                                                                                        |
-| 6    | M11–M12    | pending |           |                                                                                                                                                                                                                                     |                                                                                                                        |
+| Wave | Milestones | Status  | Merge SHA | Gate counts                                                                                                                                                                                                                             | Notes                                                                                                                                             |
+| ---- | ---------- | ------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | M0         | done    | e9bd24a   | format pass; build 4/4; lint 0 problems; typecheck 0 errors; unit 100/100 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 75/75                                                            | Branch `wave1/m0` at 6ce1d8c. ADRs 0012 to 0014.                                                                                                  |
+| 2    | M1–M3      | done    | 01ccc0d   | format pass; build 16/16; lint 0 problems; typecheck 0 errors; unit 597/597 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90 (15 on the Node server)                                  | Branches `wave2/core` 0b0c08e, `wave2/skills` 36cd472, `wave2/server` 923bf09. Last commit eb66f19. ADRs 0015 to 0029.                            |
+| 3    | M4–M6      | done    | c086f64   | format pass; build 19/19; lint 0 problems; typecheck 0 errors; unit 767/767 + scripts 17/17; ember 96/96; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90                                                        | Scaffold abeb5b8. Branches `wave3/chat` 76db1e0, `wave3/voice` 9040f35, `wave3/livery` f81d865. ADRs 0030 to 0040.                                |
+| 4    | M7–M9      | done    | 0581edb   | format pass; build 24/24; lint 0 problems; typecheck 0 errors; unit 957/957 + scripts 17/17; ember 96/96; guide 14/14; ruby 42 + 100 + 20 runs, 0 failures; python 43/43 + 132/132; conformance 90/90 + Rails 15/15 + FastAPI 15/15     | Scaffold 57f8926. Branches `wave4/adapters` 6891675, `wave4/polyglot` 2756299, `wave4/cli` 91f95c5. ADRs 0041 to 0059.                            |
+| 5    | M10        | done    | c723f38   | format pass; build 29/29; lint 0 problems; typecheck 0 errors; unit 1113/1113 + scripts 17/17; ember 109/109; guide 14/14; ruby 42 + 105 + 21 runs, 0 failures; python 43/43 + 138/138; conformance 90/90 + Rails 15/15 + FastAPI 15/15 | Scaffold f708db1. Branches `wave5/memory` 87df498, `wave5/inspector` 54cb215, `wave5/evals` 3e4e5d7. ADRs 0060, 0061, 0065 to 0068, 0070 to 0074. |
+| 6    | M11–M12    | pending |           |                                                                                                                                                                                                                                         |                                                                                                                                                   |
 
 ## Open items for the maintainer
 
@@ -108,3 +108,34 @@ LOCK: wave 5 since 2026-12-04T09:09:05Z
   agent wrote `parseSseText` and `DovetailLink` with their tests in one step, and has no test of
   `bin.ts`. The Rails and FastAPI conformance runs passed at their first run (the agent changed a
   bucket capacity and saw 2 failures on each). `EngineMigrationTest` never failed.
+- Wave 5: the cloud machine had Node 22 again. The coordinator used Node 24.22.3 and pnpm
+  10.28.0 from `/opt/node24`.
+- Wave 5: `@benchdog-ts/authz` and `@scribe-ts/*` are still not on npm, and their repos were not
+  available. The Benchdog adapter (`can(actor, action, subject)`) and the Scribe adapter
+  (`index`, `search`, `delete`) use guessed structural types (ADRs 0060, 0073, 0074). Please
+  check them against the real APIs.
+- Wave 5: PGlite 0.6 has no `vector` extension, so the gate tests the pgvector memory store with
+  a SQL stand-in. The memory agent asks for `@electric-sql/pglite-pgvector` 0.1.1 as a dev
+  dependency of `@foreman-ts/memory`, so that the gate loads the real extension. The coordinator
+  did not add it, because no code uses it yet. Please agree or refuse. The store never ran
+  against real pgvector. The coordinator added `pnpm test:live:memory` (Postgres with pgvector
+  and `FOREMAN_PG_URL`).
+- Wave 5: proposed opt-in scripts, not added: `test:live:otel` (a real OTLP collector) and
+  `test:live:record` (record a real Anthropic session, then replay it).
+- Wave 5: not done in M10: a session cost field in the protocol (the totals are only in the
+  in-memory `CostTracker` of the Node server), OpenAI and other prices in `MODEL_PRICES`, a
+  `foreman eval` CLI command and an LLM judge, a link from the Node `invoke_agent` span to the
+  `POST /turns` span, a `remember` tool, an embedding API for providers, and memory in the server
+  by default (a host wraps its agents with `withMemory`). In Ruby and Python, the `invoke_agent`
+  span covers only the call of the `run_turn` hook.
+- Wave 5: the inspector does not get the full prompt (it shows the nearest user message), and
+  latency needs `InspectorTrace` around the connection. The inspector agent asks that
+  `ChatSession` keeps the time of each event, and that the turn resource has its end time.
+- Wave 5: the Ruby and Python span code with the real `opentelemetry-api` packages has no test in
+  the gate (the tests use fake tracers). The evals agent checked the Python path by hand with
+  `opentelemetry-api` 1.45.
+- Wave 5: TDD was not complete. The inspector agent wrote the harnesses before the components,
+  and 9 of 10 render tests passed at their first run (the agent then broke the code on purpose
+  and saw 4 tests fail). The three inspector stories, the evals round-trip test and the sample
+  recording test passed at their first run. The Node telemetry tests failed first partly because
+  the test was wrong. The memory type test of `pg` passed before the code (tsc checks it).
