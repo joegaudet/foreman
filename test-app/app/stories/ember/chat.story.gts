@@ -7,6 +7,7 @@ import { ChatHarness } from 'test-app/tests/chat/story-support'
 import type { PlayContext } from '@jig-ts/harnessed'
 import { converse, demo, script, transitionsDone } from './chat-fixtures.ts'
 import type { Demo } from './chat-fixtures.ts'
+import Canvas from '../support/canvas.gts'
 
 let replies = 0
 
@@ -32,14 +33,14 @@ export class ChatDemo extends Component {
   }
 
   <template>
-    <div style="padding: 1rem; background: var(--background); color: var(--foreground)">
+    <Canvas>
       <Chat @session={{this.demo.session}} />
-    </div>
+    </Canvas>
   </template>
 }
 
 export const story = {
-  name: 'Chat/Chat',
+  name: 'Ember/Chat/Conversation',
   harness: ChatHarness,
   play: async ({ env }: PlayContext<ChatHarness>) => {
     // shortcut: the step wrapper of @jig-ts/harnessed 0.2.0 returns promises with no `should`,

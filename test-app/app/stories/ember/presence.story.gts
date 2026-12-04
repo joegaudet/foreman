@@ -6,6 +6,7 @@ import { PresenceHarness } from 'test-app/tests/chat/story-support'
 import type { PlayContext } from '@jig-ts/harnessed'
 import { demo, script, transitionsDone } from './chat-fixtures.ts'
 import type { Demo } from './chat-fixtures.ts'
+import Canvas from '../support/canvas.gts'
 
 export class PresenceDemo extends Component {
   demo: Demo
@@ -30,14 +31,14 @@ export class PresenceDemo extends Component {
   }
 
   <template>
-    <div style="padding: 1rem; background: var(--background); color: var(--foreground)">
+    <Canvas>
       <Presence @session={{this.demo.session}} />
-    </div>
+    </Canvas>
   </template>
 }
 
 export const story = {
-  name: 'Chat/Presence',
+  name: 'Ember/Presence/Holder',
   harness: PresenceHarness,
   play: async ({ env }: PlayContext<PresenceHarness>) => {
     const presence = new PresenceHarness(env)

@@ -9,6 +9,7 @@ import { ComposerHarness } from 'test-app/tests/chat/story-support'
 import type { PlayContext } from '@jig-ts/harnessed'
 import { demo, transitionsDone } from './chat-fixtures.ts'
 import type { Demo } from './chat-fixtures.ts'
+import Canvas from '../support/canvas.gts'
 
 export class ComposerDemo extends Component {
   demo: Demo
@@ -22,24 +23,22 @@ export class ComposerDemo extends Component {
   goOnline = () => void this.demo.fake.online(true)
 
   <template>
-    <div
-      style="display: grid; gap: 1rem; padding: 1rem; background: var(--background); color: var(--foreground)"
-    >
+    <Canvas>
       <Composer @session={{this.demo.session}}>
         <:actions>
           <Button @variant="outline" @size="sm" type="button">Voice</Button>
         </:actions>
       </Composer>
-      <div style="display: flex; gap: 0.5rem">
+      <div class="story-row">
         <Button @variant="secondary" @size="sm" {{on "click" this.goOffline}}>Go offline</Button>
         <Button @variant="secondary" @size="sm" {{on "click" this.goOnline}}>Go online</Button>
       </div>
-    </div>
+    </Canvas>
   </template>
 }
 
 export const story = {
-  name: 'Chat/Composer',
+  name: 'Ember/Composer/Ready',
   harness: ComposerHarness,
   play: async ({ env }: PlayContext<ComposerHarness>) => {
     const composer = new ComposerHarness(env)

@@ -3,7 +3,8 @@ import { Launcher, Livery } from '@foreman-ts/ember'
 import { exampleLiveries } from '@foreman-ts/livery'
 import { LauncherHarness } from 'test-app/tests/livery/harnesses'
 import type { PlayContext } from '@jig-ts/harnessed'
-import SampleChat from '../livery/sample-chat.gts'
+import SampleChat from '../support/sample-chat.gts'
+import Canvas from '../support/canvas.gts'
 
 const livery = exampleLiveries.inline
 
@@ -21,13 +22,13 @@ export const story = {
 
 export const template = <template>
   <Livery @livery={{livery}} as |l|>
-    <article style="display: grid; gap: 1rem; padding: 1rem">
-      <p style="margin: 0">An article of the host. The chat is a part of the page.</p>
-      <div style="height: 20rem">
+    <Canvas>
+      <p class="story-plain">An article of the host. The chat is a part of the page.</p>
+      <div class="story-short">
         <Launcher @options={{l.launcher}}>
           <SampleChat @persona={{l.persona}} />
         </Launcher>
       </div>
-    </article>
+    </Canvas>
   </Livery>
 </template>

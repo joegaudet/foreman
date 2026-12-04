@@ -7,6 +7,7 @@ import { ThreadHarness } from 'test-app/tests/chat/story-support'
 import type { PlayContext } from '@jig-ts/harnessed'
 import { converse, demo, script, transitionsDone } from './chat-fixtures.ts'
 import type { Demo } from './chat-fixtures.ts'
+import Canvas from '../support/canvas.gts'
 
 export class ThreadDemo extends Component {
   demo: Demo
@@ -28,14 +29,14 @@ export class ThreadDemo extends Component {
   }
 
   <template>
-    <div style="padding: 1rem; background: var(--background); color: var(--foreground)">
+    <Canvas>
       <Thread @session={{this.demo.session}} />
-    </div>
+    </Canvas>
   </template>
 }
 
 export const story = {
-  name: 'Chat/Thread',
+  name: 'Ember/Thread/Markdown and gen UI',
   harness: ThreadHarness,
   play: async ({ env }: PlayContext<ThreadHarness>) => {
     const thread = new ThreadHarness(env)

@@ -8,6 +8,7 @@ import type { PlayContext } from '@jig-ts/harnessed'
 import { TURN_MODES } from '@foreman-ts/protocol'
 import { demo, transitionsDone } from './chat-fixtures.ts'
 import type { Demo } from './chat-fixtures.ts'
+import Canvas from '../support/canvas.gts'
 
 export class AgentPickerDemo extends Component {
   demo: Demo
@@ -22,14 +23,14 @@ export class AgentPickerDemo extends Component {
   }
 
   <template>
-    <div style="padding: 1rem; background: var(--background); color: var(--foreground)">
+    <Canvas>
       <AgentPicker @session={{this.demo.session}} />
-    </div>
+    </Canvas>
   </template>
 }
 
 export const story = {
-  name: 'Chat/AgentPicker',
+  name: 'Ember/AgentPicker/Modes and order',
   harness: AgentPickerHarness,
   play: async ({ env }: PlayContext<AgentPickerHarness>) => {
     const picker = new AgentPickerHarness(env)

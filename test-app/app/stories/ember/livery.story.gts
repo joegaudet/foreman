@@ -4,10 +4,11 @@ import { Badge, Button, Card } from '@ember-joinery/ember'
 import { Livery } from '@foreman-ts/ember'
 import { LiveryHarness } from 'test-app/tests/livery/harnesses'
 import type { PlayContext } from '@jig-ts/harnessed'
-import SampleChat from '../livery/sample-chat.gts'
+import SampleChat from '../support/sample-chat.gts'
+import Canvas from '../support/canvas.gts'
 
 export const story = {
-  name: 'Ember/Livery',
+  name: 'Ember/Livery/Default',
   harness: LiveryHarness,
   play: async ({ env }: PlayContext<LiveryHarness>) => {
     const livery = new LiveryHarness(env)
@@ -19,7 +20,7 @@ export const story = {
 
 export const template = <template>
   <Livery as |l|>
-    <div style="display: grid; gap: 1rem; padding: 1rem">
+    <Canvas>
       <Card as |c|>
         <c.Header>
           <c.Title @as="h2">The {{l.livery.name}} livery</c.Title>
@@ -29,13 +30,13 @@ export const template = <template>
           <SampleChat @persona={{l.persona}} />
         </c.Content>
       </Card>
-      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center">
+      <div class="story-row">
         <Button>Primary</Button>
         <Button @variant="secondary">Secondary</Button>
         <Button @variant="outline">Outline</Button>
         <Badge>{{l.persona.indicator}}</Badge>
         <Badge @variant="secondary">{{l.launcher.mode}}</Badge>
       </div>
-    </div>
+    </Canvas>
   </Livery>
 </template>

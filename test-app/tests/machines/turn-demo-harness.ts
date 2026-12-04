@@ -1,4 +1,4 @@
-// The harness of the turn machine story (app/stories/machines/turn.story.gts). It has no
+// The harness of the turn machine story (app/stories/machines/turn-machine.story.gts). It has no
 // @Harness decorator, so it finds the host of ForemanHarness: `data-test-foreman`.
 import { role } from '@harnessed-ts/core'
 import { ForemanHarness } from '@foreman-ts/test-support'
