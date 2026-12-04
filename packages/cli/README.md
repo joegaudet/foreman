@@ -1,8 +1,8 @@
 # @foreman-ts/cli
 
 The `foreman` CLI. It registers and manages tools, rules, skills, agents, providers, MCP servers,
-hooks and liveries on a Foreman server, chats with an agent in the terminal, runs a local dev
-server, and runs a tool bridge on a developer machine. It is also a plugin for the `workbench`
+hooks and liveries on a Foreman server, chats with an agent in the terminal, runs evals, runs a local
+dev server, and runs a tool bridge on a developer machine. It is also a plugin for the `workbench`
 CLI.
 
 ```bash
@@ -62,12 +62,47 @@ Node 24 loads a `.ts` file with its own type stripping. Use `import type` for an
 ## Chat
 
 ```bash
-FOREMAN_USER=joe foreman chat --agent Helper
-foreman chat --user joe --message "Write the release notes."
+foreman whoami                     # the id of the user of the token
+foreman chat --agent Helper
+foreman chat --agent Helper,Critic --message "Review the release notes."
 ```
 
-The chat streams the agent turn, and asks you to approve or deny each tool call that needs an
-approval. Type `/exit` to stop.
+On a terminal, the chat is an Ink UI. It streams the agent turn, and shows the thinking text,
+each tool call and its state, and the members of the session.
+
+| Key      | What it does                        |
+| -------- | ----------------------------------- |
+| Enter    | Sends the message.                  |
+| Esc      | Stops the current turn.             |
+| `y`, `n` | Approves or denies the tool call.   |
+| `/exit`  | Ends the chat. Ctrl+C also ends it. |
+
+With `--message`, or with a stdin that is not a terminal, the chat writes plain lines. Ctrl+C
+then stops the current turn. `--agent a,b` sends a multi-agent turn; a stop ends its queue.
+The user of each user turn is `--user`, then `FOREMAN_USER`, then `foreman whoami`. The chat
+connects again after a network drop.
+
+## Evals
+
+```js
+// evals.mjs
+import { AnthropicProvider } from '@foreman-ts/provider-anthropic'
+
+export default {
+  provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY }),
+  model: 'claude-sonnet-4-5',
+  cases: [
+    { name: 'greets', input: 'Say hello.', checks: [{ type: 'textContains', text: 'Hello' }] },
+  ],
+}
+```
+
+```bash
+foreman eval evals.mjs
+```
+
+The default export is the config of `runEval` of `@foreman-ts/evals`, or a function that gives
+it. The exit code is 1 when a check fails.
 
 ## The dev server
 
@@ -116,5 +151,6 @@ foreman bridge --module tools.mjs --register
 ## In code
 
 `runCli(argv, io)` runs one command line and gives the exit code. `io` can hold `fetch`,
-`stdout`, `stderr`, `stdin`, `env` and `cwd`, so a test can run the CLI in process.
+`stdout`, `stderr`, `stdin`, `env`, `cwd` and `interrupt`, so a test can run the CLI in
+process.
 `@foreman-ts/cli/workbench` is the plugin for the `workbench` CLI (ADR 0058).

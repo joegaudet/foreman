@@ -1,8 +1,9 @@
 // The input and the output of the CLI. Each command gets them injected, so the tests run the
 // program in process with a fake `fetch`, captured output and a fake stdin.
 import { isAbsolute, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { Listening, ForemanServer, ListenOptions } from '@foreman-ts/server'
-import { ForemanApi } from './api'
+import { ForemanApi, isObject } from './api'
 import type { Fetch } from './api'
 
 export interface CliIo {
@@ -24,6 +25,11 @@ export interface CliIo {
    * Resolves when a long command (`dev`, `bridge`) must stop. Default: on SIGINT or SIGTERM.
    */
   stopped?: () => Promise<void>
+  /**
+   * Calls `listener` on Ctrl+C while a chat turn runs, and gives a function that stops it.
+   * Default: SIGINT of the process.
+   */
+  interrupt?: (listener: () => void) => () => void
   /** Loads a module by its file URL. Default: `import()`. */
   importModule?: (url: string) => Promise<unknown>
 }
@@ -117,7 +123,31 @@ export class Context {
     })
   }
 
+  /** Calls `listener` on Ctrl+C, until the function that it gives runs. */
+  interrupt(listener: () => void): () => void {
+    if (this.io.interrupt !== undefined) return this.io.interrupt(listener)
+    process.on('SIGINT', listener)
+    return () => process.off('SIGINT', listener)
+  }
+
   importModule(url: string): Promise<unknown> {
     return this.io.importModule === undefined ? import(url) : this.io.importModule(url)
+  }
+
+  /**
+   * The value of a module that the user gave (`--module`, `foreman eval <file>`): its default
+   * export, or the value of that export when it is a function.
+   */
+  async loadModule(path: string): Promise<unknown> {
+    let loaded: unknown
+    try {
+      loaded = await this.importModule(pathToFileURL(path).href)
+    } catch (error) {
+      throw new CliError(
+        `The CLI cannot load ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    const value = isObject(loaded) && 'default' in loaded ? loaded['default'] : loaded
+    return typeof value === 'function' ? await value() : value
   }
 }

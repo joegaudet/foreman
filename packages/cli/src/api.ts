@@ -241,6 +241,19 @@ export class ForemanApi {
     return this.#record(await this.request('PATCH', path, { data }), `PATCH ${path}`)
   }
 
+  /** The id of the user of the token: `GET /foreman/whoami`. */
+  async whoami(): Promise<string> {
+    const body = await this.request('GET', '/foreman/whoami')
+    const id = isObject(body) && isObject(body['data']) ? body['data']['id'] : undefined
+    if (typeof id !== 'string') throw new Error('The answer to GET /foreman/whoami has no id.')
+    return id
+  }
+
+  /** Stops a turn: `POST /foreman/turns/{id}/stop`, with no body. */
+  async stopTurn(id: string): Promise<void> {
+    await this.request('POST', `/foreman/turns/${encodeURIComponent(id)}/stop`)
+  }
+
   async remove(type: ResourceType, id: string): Promise<void> {
     await this.request('DELETE', resourcePath(type, id))
   }

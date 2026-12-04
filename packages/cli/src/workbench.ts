@@ -38,7 +38,7 @@ export const workbenchPlugin: WorkbenchPlugin = {
   name: 'foreman',
   version: VERSION,
   summary:
-    'Foreman: manage the agent registry, chat with an agent, and run a dev server or a tool bridge.',
+    'Foreman: manage the agent registry, chat with an agent, run evals, and run a dev server or a tool bridge.',
   commands() {
     const program = createProgram(new Context({}))
     return program.commands.map(command => ({

@@ -261,7 +261,7 @@ export function bridgeCommand(context: Context, program: Command): void {
         )
         const closed = new Promise<void>(resolve => link.onClose(resolve))
         await Promise.race([context.stopped(), closed])
-        if (!link.isOpen) throw new CliError('The connection to the server closed.')
+        if (link.isClosed) throw new CliError('The connection to the server closed.')
       } finally {
         if (timer !== undefined) clearInterval(timer)
         await bridge.stop()

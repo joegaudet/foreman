@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import plugin, { WORKBENCH_PLUGIN_VERSION, workbenchPlugin } from '../src/workbench.ts'
@@ -9,6 +10,13 @@ describe('the workbench plugin', () => {
     expect(plugin.name).toBe('foreman')
     expect(plugin.apiVersion).toBe(WORKBENCH_PLUGIN_VERSION)
     expect(plugin.summary).toMatch(/Foreman/)
+  })
+
+  it('has the version of the package', () => {
+    const pkg: unknown = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    )
+    expect(plugin.version).toBe((pkg as { version: string }).version)
   })
 
   it('lists the commands of the foreman program', () => {
@@ -25,6 +33,8 @@ describe('the workbench plugin', () => {
       'chat',
       'dev',
       'bridge',
+      'eval',
+      'whoami',
     ])
     for (const command of plugin.commands()) expect(command.summary).not.toBe('')
   })

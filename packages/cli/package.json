@@ -49,6 +49,7 @@
     "@dovetail-ts/core": "^1.0.0",
     "@dovetail-ts/transport-sse": "^1.0.0",
     "@foreman-ts/core": "workspace:*",
+    "@foreman-ts/evals": "workspace:*",
     "@foreman-ts/livery": "workspace:*",
     "@foreman-ts/protocol": "workspace:*",
     "@foreman-ts/registry": "workspace:*",

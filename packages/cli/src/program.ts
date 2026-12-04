@@ -6,12 +6,14 @@ import { applyCommand } from './apply'
 import { bridgeCommand } from './bridge'
 import { chatCommand } from './chat'
 import { devCommand } from './dev'
+import { evalCommand } from './eval'
 import { CliError, CliExit, Context } from './io'
 import type { CliIo } from './io'
 import { KINDS } from './kinds'
 import { kindCommand } from './resources'
+import { VERSION } from './version'
 
-export const VERSION = '0.0.0'
+export { VERSION }
 
 /** Builds the program on a context. */
 export function createProgram(context: Context): Command {
@@ -35,6 +37,13 @@ export function createProgram(context: Context): Command {
   chatCommand(context, program)
   devCommand(context, program)
   bridgeCommand(context, program)
+  evalCommand(context, program)
+  program
+    .command('whoami')
+    .description('Show the id of the user of the token, as the server knows it.')
+    .action(async (_options: unknown, cmd: Command) => {
+      context.out(`${await context.api(cmd.optsWithGlobals()).whoami()}\n`)
+    })
   return program
 }
 
