@@ -14,6 +14,8 @@ export type ContentPart =
   | { type: 'tool-call'; id: string; name: string; arguments: JsonObject }
   | { type: 'tool-result'; id: string; result: string; isError?: boolean }
   | { type: 'image'; mediaType: string; data: string }
+  /** The thinking of the model. Send it back unchanged: the provider checks the signature. */
+  | { type: 'thinking'; text: string; signature: string }
 
 export interface ProviderMessage {
   role: 'user' | 'assistant'
@@ -53,6 +55,10 @@ export interface Usage {
 /** One chunk of the answer of a model. */
 export type ProviderChunk =
   | { type: 'text-delta'; text: string }
+  /** A piece of the text of a thinking block. */
+  | { type: 'thinking-delta'; text: string }
+  /** The signature of a thinking block. It comes after the text of the block, and ends it. */
+  | { type: 'thinking-signature'; signature: string }
   | { type: 'tool-call'; id: string; name: string; arguments: JsonObject }
   | ({ type: 'usage' } & Usage)
   | { type: 'finish'; reason: FinishReason }
@@ -60,6 +66,8 @@ export type ProviderChunk =
 
 export const PROVIDER_CHUNK_TYPES = [
   'text-delta',
+  'thinking-delta',
+  'thinking-signature',
   'tool-call',
   'usage',
   'finish',

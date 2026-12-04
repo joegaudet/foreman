@@ -109,6 +109,32 @@ describe('the recording format', () => {
     expect(parseRecording(JSON.parse(text))).toEqual(recording)
   })
 
+  it('reads the thinking chunks and a thinking part of a request', () => {
+    const thinking: Recording = {
+      ...recording,
+      exchanges: [
+        {
+          provider: 'p',
+          request: {
+            model: 'm',
+            messages: [
+              {
+                role: 'assistant',
+                content: [{ type: 'thinking', text: 'Hmm.', signature: 'sig' }],
+              },
+            ],
+          },
+          chunks: [
+            { type: 'thinking-delta', text: 'Hmm.' },
+            { type: 'thinking-signature', signature: 'sig' },
+            ...FakeProvider.text('ok'),
+          ],
+        },
+      ],
+    }
+    expect(parseRecording(stringifyRecording(thinking))).toEqual(thinking)
+  })
+
   it('refuses another format or version', () => {
     expect(() => parseRecording({ ...recording, format: 'other' })).toThrow(
       'format must be "foreman-recording"',

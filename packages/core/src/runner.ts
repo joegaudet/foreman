@@ -210,6 +210,8 @@ interface CallState {
 
 /** One step: what the model gave. */
 interface StepOutput {
+  /** The thinking blocks. A signature ends a block. */
+  thinking: { text: string; signature: string | null }[]
   text: string
   calls: ToolCallRequest[]
   finish: FinishReason | null
@@ -354,7 +356,7 @@ export class TurnRunner {
       for (const budget of config.budgets ?? []) budget.addStep()
       this.#result.steps += 1
 
-      const step: StepOutput = { text: '', calls: [], finish: null, error: null }
+      const step: StepOutput = { thinking: [], text: '', calls: [], finish: null, error: null }
       yield* this.#step(messages, step)
       this.#result.finishReason = step.finish
       if (this.#signal.aborted) throw abortError()
@@ -367,7 +369,10 @@ export class TurnRunner {
       }
       if (this.turn.can.stream) yield this.#turnEvent('stream')
 
-      const content: ContentPart[] = []
+      // The thinking goes first and unchanged: the API checks its signature in the next request.
+      const content: ContentPart[] = step.thinking.flatMap(({ text, signature }) =>
+        signature === null ? [] : [{ type: 'thinking' as const, text, signature }],
+      )
       if (step.text) content.push({ type: 'text', text: step.text })
       for (const call of step.calls) content.push({ type: 'tool-call', ...call })
       if (content.length > 0) {
@@ -419,6 +424,20 @@ export class TurnRunner {
               step.text += chunk.text
               yield { type: 'text-delta', message: messageId, text: chunk.text }
               break
+            case 'thinking-delta': {
+              output = true
+              const open = step.thinking.at(-1)
+              if (open && open.signature === null) open.text += chunk.text
+              else step.thinking.push({ text: chunk.text, signature: null })
+              break
+            }
+            case 'thinking-signature': {
+              output = true
+              const open = step.thinking.at(-1)
+              if (open && open.signature === null) open.signature = chunk.signature
+              else step.thinking.push({ text: '', signature: chunk.signature })
+              break
+            }
             case 'tool-call': {
               if (this.turn.can.stream) yield this.#turnEvent('stream')
               output = true

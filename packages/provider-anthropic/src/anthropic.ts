@@ -34,6 +34,7 @@ interface CacheControl {
 
 type AnthropicBlock =
   | { type: 'text'; text: string; cache_control?: CacheControl }
+  | { type: 'thinking'; thinking: string; signature: string; cache_control?: CacheControl }
   | {
       type: 'image'
       source: { type: 'base64'; media_type: string; data: string }
@@ -77,6 +78,8 @@ function block(part: ContentPart): AnthropicBlock | null {
         content: part.result,
         ...(part.isError ? { is_error: true } : {}),
       }
+    case 'thinking':
+      return { type: 'thinking', thinking: part.text, signature: part.signature }
   }
 }
 
@@ -172,6 +175,10 @@ export async function* parseAnthropicStream(
         if (!isObject(delta)) break
         if (delta.type === 'text_delta' && str(delta.text))
           yield { type: 'text-delta', text: str(delta.text) }
+        else if (delta.type === 'thinking_delta' && str(delta.thinking))
+          yield { type: 'thinking-delta', text: str(delta.thinking) }
+        else if (delta.type === 'signature_delta')
+          yield { type: 'thinking-signature', signature: str(delta.signature) }
         else if (delta.type === 'input_json_delta') {
           const tool = tools.get(Number(data.index))
           if (tool) tool.json += str(delta.partial_json)

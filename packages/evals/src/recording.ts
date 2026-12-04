@@ -119,6 +119,10 @@ function chunkAt(value: unknown, path: string): ProviderChunk {
   switch (type) {
     case 'text-delta':
       return { type, text: stringAt(fields['text'], `${path}.text`) }
+    case 'thinking-delta':
+      return { type, text: stringAt(fields['text'], `${path}.text`) }
+    case 'thinking-signature':
+      return { type, signature: stringAt(fields['signature'], `${path}.signature`) }
     case 'tool-call': {
       return {
         type,
@@ -175,8 +179,17 @@ function partAt(value: unknown, path: string): ContentPart {
         mediaType: stringAt(fields['mediaType'], `${path}.mediaType`),
         data: stringAt(fields['data'], `${path}.data`),
       }
+    case 'thinking':
+      return {
+        type: 'thinking',
+        text: stringAt(fields['text'], `${path}.text`),
+        signature: stringAt(fields['signature'], `${path}.signature`),
+      }
     default:
-      throw new RecordingError(`${path}.type`, 'must be text, tool-call, tool-result or image')
+      throw new RecordingError(
+        `${path}.type`,
+        'must be text, tool-call, tool-result, image or thinking',
+      )
   }
 }
 

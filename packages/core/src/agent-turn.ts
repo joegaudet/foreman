@@ -167,6 +167,15 @@ export class AgentTurn {
     return events
   }
 
+  /** A thinking block of the agent, with its signature. It goes first in the next message. */
+  thinking(text: string, signature: string): AgentEvent[] {
+    if (this.#ended) return []
+    const events = this.#stream()
+    this.#flushResults()
+    this.#content.push({ type: 'thinking', text, signature })
+    return events
+  }
+
   /**
    * A tool call of the agent. With `local: true`, the adapter runs it here with `runTools`.
    * Without it, the remote agent runs it and the adapter gives the result with `toolResult`.

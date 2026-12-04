@@ -76,12 +76,12 @@ The format is stable: a change that breaks a reader makes version 2.
 
 Each exchange:
 
-| Field      | Type            | What it is                                                                                                           |
-| ---------- | --------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `provider` | string          | The `name` of the provider.                                                                                          |
-| `request`  | object          | The `ProviderRequest` of `@foreman-ts/protocol`: `model`, `system`, `messages`, `tools`, `maxTokens`, `temperature`. |
-| `chunks`   | array           | The `ProviderChunk` values of the answer: `text-delta`, `tool-call`, `usage`, `finish`, `error`.                     |
-| `aborted`  | `true`, or none | The signal stopped the stream after these chunks.                                                                    |
+| Field      | Type            | What it is                                                                                                                               |
+| ---------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider` | string          | The `name` of the provider.                                                                                                              |
+| `request`  | object          | The `ProviderRequest` of `@foreman-ts/protocol`: `model`, `system`, `messages`, `tools`, `maxTokens`, `temperature`.                     |
+| `chunks`   | array           | The `ProviderChunk` values of the answer: `text-delta`, `thinking-delta`, `thinking-signature`, `tool-call`, `usage`, `finish`, `error`. |
+| `aborted`  | `true`, or none | The signal stopped the stream after these chunks.                                                                                        |
 
 `parseRecording` checks each session event with `parseEvent` of `@foreman-ts/protocol`: a
 `tool.result` event as an event of a client, each other event as an event of the server.

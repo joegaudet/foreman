@@ -4,7 +4,15 @@ import type { ProviderChunk, ProviderRequest } from '../src/index.ts'
 
 describe('the provider stream contract (ADR 0013)', () => {
   it('names the chunk types and the finish reasons', () => {
-    expect(PROVIDER_CHUNK_TYPES).toEqual(['text-delta', 'tool-call', 'usage', 'finish', 'error'])
+    expect(PROVIDER_CHUNK_TYPES).toEqual([
+      'text-delta',
+      'thinking-delta',
+      'thinking-signature',
+      'tool-call',
+      'usage',
+      'finish',
+      'error',
+    ])
     expect(FINISH_REASONS).toEqual(['stop', 'tool-use', 'max-tokens', 'cancelled', 'error'])
   })
 

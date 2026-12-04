@@ -93,6 +93,8 @@ function partLength(part: ContentPart): number {
       return part.result.length
     case 'image':
       return IMAGE_TOKENS * 4
+    case 'thinking':
+      return part.text.length + part.signature.length
   }
 }
 

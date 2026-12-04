@@ -100,6 +100,25 @@ describe('toAnthropicBody', () => {
     })
   })
 
+  it('sends a thinking part back as a thinking block with its signature', () => {
+    const body = toAnthropicBody({
+      ...request,
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: 'The user wants the weather.', signature: 'EqQB' },
+            { type: 'tool-call', id: 'toolu_1', name: 'weather', arguments: {} },
+          ],
+        },
+      ],
+    })
+    expect(body.messages[0]?.content).toEqual([
+      { type: 'thinking', thinking: 'The user wants the weather.', signature: 'EqQB' },
+      { type: 'tool_use', id: 'toolu_1', name: 'weather', input: {} },
+    ])
+  })
+
   it('uses the max tokens of the request and the time to live of the cache', () => {
     const body = toAnthropicBody(
       { ...request, maxTokens: 99, system: [{ text: 'x', cache: true }] },
@@ -150,9 +169,11 @@ describe('AnthropicProvider', () => {
     ])
   })
 
-  it('gives each tool call when its block stops, and skips thinking', async () => {
+  it('gives the thinking with its signature, and each tool call when its block stops', async () => {
     const { provider: anthropic } = provider('tool-use.sse')
     expect(await collect(anthropic.stream(request))).toEqual([
+      { type: 'thinking-delta', text: 'The user wants the weather.' },
+      { type: 'thinking-signature', signature: 'EqQBCgIYAhIM' },
       { type: 'text-delta', text: 'I will check.' },
       {
         type: 'tool-call',
@@ -244,7 +265,7 @@ describe('AnthropicProvider', () => {
 })
 
 describe('AnthropicProvider in the loop', () => {
-  it('runs a turn with a tool call and puts the cache breakpoints in the request', async () => {
+  it('runs a turn with a tool call, sends the thinking back, and puts the cache breakpoints in the request', async () => {
     const recorded = new RecordedFetch([
       { body: recording('tool-use.sse') },
       { body: recording('text.sse') },
@@ -277,6 +298,11 @@ describe('AnthropicProvider in the loop', () => {
         {
           role: 'assistant',
           content: [
+            {
+              type: 'thinking',
+              thinking: 'The user wants the weather.',
+              signature: 'EqQBCgIYAhIM',
+            },
             { type: 'text', text: 'I will check.' },
             { type: 'tool_use', id: 'toolu_01A', name: 'weather' },
             { type: 'tool_use', id: 'toolu_01B', name: 'time' },
