@@ -1,0 +1,8 @@
+data: {"id":"chatcmpl-4","object":"chat.completion.chunk","created":1764800000,"model":"llama-3.1-8b","choices":[{"index":0,"delta":{"role":"assistant","content":"```json\n{\"name\": \"weather\", "},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-4","object":"chat.completion.chunk","created":1764800000,"model":"llama-3.1-8b","choices":[{"index":0,"delta":{"content":"\"parameters\": {'city': 'Halifax', 'metric': True}}\n```"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-4","object":"chat.completion.chunk","created":1764800000,"model":"llama-3.1-8b","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+

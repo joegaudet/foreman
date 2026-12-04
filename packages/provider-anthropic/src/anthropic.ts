@@ -1,0 +1,261 @@
+// The Anthropic provider (ADR 0004, ADR 0018). It sends a request to the Messages API with
+// `stream: true`, and maps the server-sent events to the provider stream contract. The cache
+// breakpoints of the request become `cache_control` marks.
+import type {
+  ContentPart,
+  FinishReason,
+  JsonObject,
+  JsonValue,
+  ProviderChunk,
+  ProviderRequest,
+} from '@foreman-ts/protocol'
+import type { FetchLike, Provider, StreamOptions } from '@foreman-ts/core'
+import { readSse, streamHttp } from '@foreman-ts/core'
+
+export interface AnthropicProviderOptions {
+  apiKey: string
+  /** The default is `https://api.anthropic.com`. */
+  baseURL?: string
+  /** The `anthropic-version` header. The default is `2023-06-01`. */
+  version?: string
+  /** The max tokens when the request has none. Anthropic needs a value. The default is 4096. */
+  maxTokens?: number
+  /** The time to live of each cache breakpoint. The default of the API is 5 minutes. */
+  cacheTtl?: '5m' | '1h'
+  /** More headers, for example `anthropic-beta`. */
+  headers?: Record<string, string>
+  fetch?: FetchLike
+}
+
+interface CacheControl {
+  type: 'ephemeral'
+  ttl?: '5m' | '1h'
+}
+
+type AnthropicBlock =
+  | { type: 'text'; text: string; cache_control?: CacheControl }
+  | {
+      type: 'image'
+      source: { type: 'base64'; media_type: string; data: string }
+      cache_control?: CacheControl
+    }
+  | { type: 'tool_use'; id: string; name: string; input: JsonObject; cache_control?: CacheControl }
+  | {
+      type: 'tool_result'
+      tool_use_id: string
+      content: string
+      is_error?: boolean
+      cache_control?: CacheControl
+    }
+
+/** The body of a Messages API request. */
+export interface AnthropicBody {
+  model: string
+  max_tokens: number
+  stream: true
+  temperature?: number
+  system?: { type: 'text'; text: string; cache_control?: CacheControl }[]
+  tools?: { name: string; description: string; input_schema: JsonObject }[]
+  messages: { role: 'user' | 'assistant'; content: AnthropicBlock[] }[]
+}
+
+function block(part: ContentPart): AnthropicBlock | null {
+  switch (part.type) {
+    case 'text':
+      return part.text ? { type: 'text', text: part.text } : null
+    case 'image':
+      return {
+        type: 'image',
+        source: { type: 'base64', media_type: part.mediaType, data: part.data },
+      }
+    case 'tool-call':
+      return { type: 'tool_use', id: part.id, name: part.name, input: part.arguments }
+    case 'tool-result':
+      return {
+        type: 'tool_result',
+        tool_use_id: part.id,
+        content: part.result,
+        ...(part.isError ? { is_error: true } : {}),
+      }
+  }
+}
+
+/** Maps a request of the contract to the body of a Messages API request. */
+export function toAnthropicBody(
+  request: ProviderRequest,
+  options: { maxTokens?: number; cacheTtl?: '5m' | '1h' } = {},
+): AnthropicBody {
+  const cache: CacheControl = options.cacheTtl
+    ? { type: 'ephemeral', ttl: options.cacheTtl }
+    : { type: 'ephemeral' }
+  const body: AnthropicBody = {
+    model: request.model,
+    max_tokens: request.maxTokens ?? options.maxTokens ?? 4096,
+    stream: true,
+    messages: request.messages.map(message => {
+      const content = message.content.flatMap(part => block(part) ?? [])
+      const last = content.at(-1)
+      if (message.cache && last) last.cache_control = cache
+      return { role: message.role, content }
+    }),
+  }
+  if (request.temperature !== undefined) body.temperature = request.temperature
+  if (request.system?.length)
+    body.system = request.system.map(item => ({
+      type: 'text',
+      text: item.text,
+      ...(item.cache ? { cache_control: cache } : {}),
+    }))
+  if (request.tools?.length)
+    body.tools = request.tools.map(tool => ({
+      name: tool.name,
+      description: tool.description,
+      input_schema: tool.inputSchema,
+    }))
+  return body
+}
+
+const STOP_REASONS: Record<string, FinishReason> = {
+  end_turn: 'stop',
+  stop_sequence: 'stop',
+  pause_turn: 'stop',
+  refusal: 'stop',
+  tool_use: 'tool-use',
+  max_tokens: 'max-tokens',
+  model_context_window_exceeded: 'max-tokens',
+}
+
+/** The error types of the stream that the runner can try again. */
+const RETRYABLE = new Set(['overloaded_error', 'rate_limit_error', 'api_error'])
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const num = (value: unknown) => (typeof value === 'number' ? value : undefined)
+const str = (value: unknown) => (typeof value === 'string' ? value : '')
+
+interface ToolBlock {
+  id: string
+  name: string
+  json: string
+}
+
+/** Maps the server-sent events of the Messages API to chunks. */
+export async function* parseAnthropicStream(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<ProviderChunk> {
+  const tools = new Map<number, ToolBlock>()
+  const usage = { input: 0, output: 0, read: 0, write: 0 }
+  let stopReason: string | null = null
+  const readUsage = (value: unknown) => {
+    if (!isObject(value)) return
+    usage.input = num(value.input_tokens) ?? usage.input
+    usage.output = num(value.output_tokens) ?? usage.output
+    usage.read = num(value.cache_read_input_tokens) ?? usage.read
+    usage.write = num(value.cache_creation_input_tokens) ?? usage.write
+  }
+
+  for await (const event of readSse(body)) {
+    const data: unknown = JSON.parse(event.data)
+    if (!isObject(data)) continue
+    switch (data.type) {
+      case 'message_start':
+        if (isObject(data.message)) readUsage(data.message.usage)
+        break
+      case 'content_block_start': {
+        const content = data.content_block
+        if (isObject(content) && content.type === 'tool_use')
+          tools.set(Number(data.index), { id: str(content.id), name: str(content.name), json: '' })
+        break
+      }
+      case 'content_block_delta': {
+        const delta = data.delta
+        if (!isObject(delta)) break
+        if (delta.type === 'text_delta' && str(delta.text))
+          yield { type: 'text-delta', text: str(delta.text) }
+        else if (delta.type === 'input_json_delta') {
+          const tool = tools.get(Number(data.index))
+          if (tool) tool.json += str(delta.partial_json)
+        }
+        break
+      }
+      case 'content_block_stop': {
+        const tool = tools.get(Number(data.index))
+        if (!tool) break
+        const input: JsonValue = tool.json.trim() ? JSON.parse(tool.json) : {}
+        if (input === null || typeof input !== 'object' || Array.isArray(input))
+          throw new Error(`The input of the tool ${tool.name} is not an object.`)
+        yield { type: 'tool-call', id: tool.id, name: tool.name, arguments: input }
+        break
+      }
+      case 'message_delta':
+        if (isObject(data.delta) && typeof data.delta.stop_reason === 'string')
+          stopReason = data.delta.stop_reason
+        readUsage(data.usage)
+        break
+      case 'message_stop':
+        yield {
+          type: 'usage',
+          inputTokens: usage.input + usage.read + usage.write,
+          outputTokens: usage.output,
+          cacheReadTokens: usage.read,
+          cacheWriteTokens: usage.write,
+        }
+        yield { type: 'finish', reason: (stopReason && STOP_REASONS[stopReason]) || 'stop' }
+        return
+      case 'error': {
+        const error = isObject(data.error) ? data.error : {}
+        const kind = str(error.type)
+        const message = `${kind || 'error'}: ${str(error.message)}`
+        yield RETRYABLE.has(kind)
+          ? { type: 'error', message, retryAfterMs: 0 }
+          : { type: 'error', message }
+        yield { type: 'finish', reason: 'error' }
+        return
+      }
+    }
+  }
+  yield {
+    type: 'error',
+    message: 'The stream stopped before the end of the message.',
+    retryAfterMs: 0,
+  }
+  yield { type: 'finish', reason: 'error' }
+}
+
+export class AnthropicProvider implements Provider {
+  readonly name = 'anthropic'
+  readonly #options: AnthropicProviderOptions
+
+  constructor(options: AnthropicProviderOptions) {
+    this.#options = options
+  }
+
+  stream(request: ProviderRequest, options: StreamOptions = {}): AsyncGenerator<ProviderChunk> {
+    const settings = this.#options
+    const base = (settings.baseURL ?? 'https://api.anthropic.com').replace(/\/+$/, '')
+    const body = toAnthropicBody(request, {
+      ...(settings.maxTokens === undefined ? {} : { maxTokens: settings.maxTokens }),
+      ...(settings.cacheTtl ? { cacheTtl: settings.cacheTtl } : {}),
+    })
+    const init: RequestInit = {
+      method: 'POST',
+      headers: {
+        ...settings.headers,
+        'x-api-key': settings.apiKey,
+        'anthropic-version': settings.version ?? '2023-06-01',
+        'content-type': 'application/json',
+        accept: 'text/event-stream',
+      },
+      body: JSON.stringify(body),
+      ...(options.signal ? { signal: options.signal } : {}),
+    }
+    return streamHttp(settings.fetch ?? globalThis.fetch, `${base}/v1/messages`, init, response =>
+      response.body ? parseAnthropicStream(response.body) : noBody(),
+    )
+  }
+}
+
+async function* noBody(): AsyncGenerator<ProviderChunk> {
+  yield { type: 'error', message: 'The answer has no body.' }
+  yield { type: 'finish', reason: 'error' }
+}

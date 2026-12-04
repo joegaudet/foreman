@@ -1,0 +1,289 @@
+// The native Ollama provider (ADR 0004, ADR 0019). It streams `POST /api/chat` (NDJSON), and
+// manages the local models: pull, list, and keep-alive (load and unload).
+import type {
+  JsonObject,
+  JsonValue,
+  ProviderChunk,
+  ProviderMessage,
+  ProviderRequest,
+} from '@foreman-ts/protocol'
+import type { FetchLike, Provider, StreamOptions } from '@foreman-ts/core'
+import { HttpError, readNdjson, streamHttp } from '@foreman-ts/core'
+
+/** How long Ollama keeps a model in memory: a duration (`'5m'`), seconds, 0 or -1 (always). */
+export type KeepAlive = string | number
+
+export interface OllamaBodyOptions {
+  keepAlive?: KeepAlive
+  /** More model options, for example `num_ctx`. */
+  options?: JsonObject
+}
+
+export interface OllamaProviderOptions extends OllamaBodyOptions {
+  /** The default is `http://localhost:11434`. */
+  baseURL?: string
+  headers?: Record<string, string>
+  /** Makes the id of a tool call that has none. The default is a random id. */
+  newToolCallId?: () => string
+  fetch?: FetchLike
+}
+
+export type OllamaMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string; images?: string[] }
+  | {
+      role: 'assistant'
+      content: string
+      tool_calls?: { function: { name: string; arguments: JsonObject } }[]
+    }
+  | { role: 'tool'; content: string; tool_name?: string }
+
+/** The body of a chat request. */
+export interface OllamaBody {
+  model: string
+  stream: true
+  messages: OllamaMessage[]
+  [field: string]: unknown
+}
+
+function toMessages(message: ProviderMessage, toolNames: Map<string, string>): OllamaMessage[] {
+  const text = message.content.flatMap(part => (part.type === 'text' ? [part.text] : []))
+  if (message.role === 'assistant') {
+    const calls = message.content.flatMap(part => {
+      if (part.type !== 'tool-call') return []
+      toolNames.set(part.id, part.name)
+      return [{ function: { name: part.name, arguments: part.arguments } }]
+    })
+    return [
+      { role: 'assistant', content: text.join(''), ...(calls.length ? { tool_calls: calls } : {}) },
+    ]
+  }
+  const out: OllamaMessage[] = []
+  for (const part of message.content)
+    if (part.type === 'tool-result') {
+      const name = toolNames.get(part.id)
+      out.push({
+        role: 'tool',
+        content: part.isError ? `Error: ${part.result}` : part.result,
+        ...(name ? { tool_name: name } : {}),
+      })
+    }
+  const images = message.content.flatMap(part => (part.type === 'image' ? [part.data] : []))
+  if (text.length > 0 || images.length > 0)
+    out.push({ role: 'user', content: text.join('\n\n'), ...(images.length ? { images } : {}) })
+  return out
+}
+
+/** Maps a request of the contract to the body of `POST /api/chat`. */
+export function toOllamaBody(request: ProviderRequest, settings: OllamaBodyOptions): OllamaBody {
+  const messages: OllamaMessage[] = []
+  if (request.system?.length)
+    messages.push({ role: 'system', content: request.system.map(block => block.text).join('\n\n') })
+  const toolNames = new Map<string, string>()
+  for (const message of request.messages) messages.push(...toMessages(message, toolNames))
+  const body: OllamaBody = { model: request.model, stream: true, messages }
+  if (settings.keepAlive !== undefined) body.keep_alive = settings.keepAlive
+  const options: JsonObject = { ...settings.options }
+  if (request.maxTokens !== undefined) options.num_predict = request.maxTokens
+  if (request.temperature !== undefined) options.temperature = request.temperature
+  if (Object.keys(options).length > 0) body.options = options
+  if (request.tools?.length)
+    body.tools = request.tools.map(tool => ({
+      type: 'function',
+      function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+    }))
+  return body
+}
+
+const isObject = (value: JsonValue | undefined): value is JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const num = (value: JsonValue | undefined) => (typeof value === 'number' ? value : 0)
+const str = (value: JsonValue | undefined) => (typeof value === 'string' ? value : '')
+
+function argumentsOf(value: JsonValue | undefined): JsonObject | undefined {
+  if (value === undefined || value === null || value === '') return {}
+  if (isObject(value)) return value
+  if (typeof value !== 'string') return undefined
+  try {
+    const parsed: JsonValue = JSON.parse(value)
+    return isObject(parsed) ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Maps the NDJSON lines of `POST /api/chat` to chunks. */
+export async function* parseOllamaStream(
+  body: ReadableStream<Uint8Array>,
+  newToolCallId: () => string,
+): AsyncGenerator<ProviderChunk> {
+  let calls = 0
+  for await (const line of readNdjson(body)) {
+    if (!isObject(line)) continue
+    if (line.error !== undefined) {
+      yield { type: 'error', message: str(line.error) || JSON.stringify(line.error) }
+      yield { type: 'finish', reason: 'error' }
+      return
+    }
+    const message = isObject(line.message) ? line.message : {}
+    const text = str(message.content)
+    if (text) yield { type: 'text-delta', text }
+    if (Array.isArray(message.tool_calls))
+      for (const item of message.tool_calls) {
+        if (!isObject(item)) continue
+        const fn = isObject(item.function) ? item.function : {}
+        const args = argumentsOf(fn.arguments)
+        if (!args) {
+          yield {
+            type: 'error',
+            message: `The arguments of the tool call ${str(fn.name)} are not JSON.`,
+          }
+          yield { type: 'finish', reason: 'error' }
+          return
+        }
+        calls += 1
+        yield {
+          type: 'tool-call',
+          id: str(item.id) || newToolCallId(),
+          name: str(fn.name),
+          arguments: args,
+        }
+      }
+    if (line.done === true) {
+      yield {
+        type: 'usage',
+        inputTokens: num(line.prompt_eval_count),
+        outputTokens: num(line.eval_count),
+      }
+      const reason = calls > 0 ? 'tool-use' : line.done_reason === 'length' ? 'max-tokens' : 'stop'
+      yield { type: 'finish', reason }
+      return
+    }
+  }
+  yield {
+    type: 'error',
+    message: 'The stream stopped before the end of the message.',
+    retryAfterMs: 0,
+  }
+  yield { type: 'finish', reason: 'error' }
+}
+
+/** One line of the progress of a pull. */
+export interface PullProgress {
+  status: string
+  digest?: string
+  total?: number
+  completed?: number
+}
+
+/** A model on the Ollama server. */
+export interface OllamaModel {
+  name: string
+  size: number
+  digest: string
+  modifiedAt: string
+  family: string | null
+  parameterSize: string | null
+  quantization: string | null
+}
+
+const randomId = () => `call_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`
+const nullable = (value: JsonValue | undefined) => (typeof value === 'string' ? value : null)
+
+export class OllamaProvider implements Provider {
+  readonly name = 'ollama'
+  readonly #options: OllamaProviderOptions
+
+  constructor(options: OllamaProviderOptions = {}) {
+    this.#options = options
+  }
+
+  #url(path: string): string {
+    return `${(this.#options.baseURL ?? 'http://localhost:11434').replace(/\/+$/, '')}${path}`
+  }
+
+  #init(method: string, body: unknown, signal?: AbortSignal): RequestInit {
+    return {
+      method,
+      headers: { ...this.#options.headers, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(signal ? { signal } : {}),
+    }
+  }
+
+  get #fetch(): FetchLike {
+    return this.#options.fetch ?? globalThis.fetch
+  }
+
+  async #send(path: string, method: string, body: unknown, signal?: AbortSignal) {
+    const response = await this.#fetch(this.#url(path), this.#init(method, body, signal))
+    if (!response.ok) throw await HttpError.from(response)
+    return response
+  }
+
+  stream(request: ProviderRequest, options: StreamOptions = {}): AsyncGenerator<ProviderChunk> {
+    const body = toOllamaBody(request, this.#options)
+    const newId = this.#options.newToolCallId ?? randomId
+    return streamHttp(
+      this.#fetch,
+      this.#url('/api/chat'),
+      this.#init('POST', body, options.signal),
+      response => (response.body ? parseOllamaStream(response.body, newId) : noBody()),
+    )
+  }
+
+  /** Pulls a model to the server and gives the progress. Throws when the pull fails. */
+  async *pull(model: string, options: StreamOptions = {}): AsyncGenerator<PullProgress> {
+    const response = await this.#send('/api/pull', 'POST', { model, stream: true }, options.signal)
+    if (!response.body) return
+    for await (const line of readNdjson(response.body)) {
+      if (!isObject(line)) continue
+      if (line.error !== undefined) throw new Error(str(line.error) || JSON.stringify(line.error))
+      const progress: PullProgress = { status: str(line.status) }
+      if (typeof line.digest === 'string') progress.digest = line.digest
+      if (typeof line.total === 'number') progress.total = line.total
+      if (typeof line.completed === 'number') progress.completed = line.completed
+      yield progress
+    }
+  }
+
+  /** The models on the server. */
+  async list(options: StreamOptions = {}): Promise<OllamaModel[]> {
+    const response = await this.#send('/api/tags', 'GET', undefined, options.signal)
+    const data: JsonValue = await response.json()
+    const models = isObject(data) && Array.isArray(data.models) ? data.models : []
+    return models.filter(isObject).map(model => {
+      const details = isObject(model.details) ? model.details : {}
+      return {
+        name: str(model.name),
+        size: num(model.size),
+        digest: str(model.digest),
+        modifiedAt: str(model.modified_at),
+        family: nullable(details.family),
+        parameterSize: nullable(details.parameter_size),
+        quantization: nullable(details.quantization_level),
+      }
+    })
+  }
+
+  /** Loads the model and keeps it in memory for the duration (0 unloads it). */
+  async keepAlive(model: string, duration: KeepAlive, options: StreamOptions = {}): Promise<void> {
+    const response = await this.#send(
+      '/api/generate',
+      'POST',
+      { model, keep_alive: duration, stream: false },
+      options.signal,
+    )
+    await response.body?.cancel()
+  }
+
+  /** Removes the model from memory. */
+  unload(model: string, options: StreamOptions = {}): Promise<void> {
+    return this.keepAlive(model, 0, options)
+  }
+}
+
+async function* noBody(): AsyncGenerator<ProviderChunk> {
+  yield { type: 'error', message: 'The answer has no body.' }
+  yield { type: 'finish', reason: 'error' }
+}
