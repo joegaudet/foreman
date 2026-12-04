@@ -212,6 +212,54 @@ the gate, and pushes.
 Only the coordinator changes shared root files and the lockfile, and only between merges. A
 package agent that needs a new dependency asks in its report.
 
+### Wave 7: the remaining features (local, 2026-12-04)
+
+Waves 1 to 6 left features that are not done (see `docs/progress.md`). On 2026-12-04 the
+maintainer said: "Add the remaining features here." Wave 7 runs on the maintainer's machine,
+not in the cloud. The maintainer agreed to every dependency request of waves 1 to 6 with that
+instruction.
+
+**7a, the contract (one agent, first).** `protocol`, `machines`, `conformance`,
+`docs/protocol.md`:
+
+- `POST /foreman/turns/{id}/stop` (turn goes to `cancelled`; running tool calls go to
+  `cancelled`); `GET /foreman/whoami`; the `attachment` resource and an upload route; a
+  per-session skill toggle (`session.skills` with `enabled` and `disabled` lists); a multi-agent
+  agent turn (`agents: [...]` and `mode` on `POST /foreman/turns`).
+- A `tool-result` message part, and `thinking` parts with their signature.
+- Session cost and token totals on the `session` and `turn` resources; `startedAt` and
+  `endedAt` on turns; a time on each session event.
+- Error codes: `session-busy` (409) and `budget-exceeded` (429 with `Retry-After` where a reset
+  time exists).
+- An event that resumes a tool call after an approval answer.
+- A conformance case for each item. Each case must fail on the current servers first.
+
+**7b, the features (parallel agents, after 7a).**
+
+| Scope      | Files                                                                                                                      | Features                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loop`     | `core`, `provider-anthropic`, `provider-openai`, `provider-ollama`, `skills`, `memory`, `evals`, `test-support/src/agents` | Tool results in the model history; JSON Schema checks of tool arguments (`ajv`); Anthropic thinking blocks in the history; the `load_skill` tool; a `remember` tool; an embedding API for providers; `ScriptedAgent`; prices for OpenAI and hosted open models; an LLM judge and an eval API.                                                                                                                                       |
+| `node`     | `server`, `registry`, `authz-benchdog`                                                                                     | The 7a routes and errors; machine state after a restart; approval resumes the tool call; a multi-agent agent turn; uploads; per-session skills; `listen()` with `ws`; memory on by default when a store is given; the `invoke_agent` span linked to the `POST /turns` span; presence leave by heartbeat timeout.                                                                                                                    |
+| `polyglot` | `ruby/`, `python/`                                                                                                         | An agent loop in Ruby and Python (Anthropic and OpenAI-compatible over HTTP, recorded fixtures); machines and `session-busy`; stop; webhook tools; hooks; the vault; budgets; OTel with the real API packages; approval resume; Python notifications and a multi-process broker (Postgres `LISTEN`/`NOTIFY`, memory in tests); SQL filters and pages; every 7a conformance case.                                                    |
+| `ember`    | `ember`, `inspector`, `livery`, `test-support` harnesses, `test-app` stories and tests                                     | A real WarpDrive store test; stop; Formwright form steps through Marquetry; per-session skill toggles; attachment upload; multi-agent turns over HTTP; history operations over HTTP; a test that a context-only transition renders again; `LocalConnection` moved from `docs-app` into `ember`; the full prompt and the latency in the inspector; YAML liveries; a `nonce` option for strict CSP (no `<style>` element without it). |
+| `adapters` | `agent-*`, `provider-webllm`                                                                                               | Foreman tools in the agent SDKs; ACP sessions kept open between turns; AG-UI interrupts; A2A `input-required` in the next turn; MCP elicitation for approvals; `McpAgent` with the contract suite; tool-call repair for WebLLM.                                                                                                                                                                                                     |
+| `voice`    | `voice`, voice components                                                                                                  | Deepgram live streaming STT; realtime over WebRTC; a change of `prefers-reduced-motion` while the indicator shows; a shipped WASM STT loader (transformers.js Whisper) behind the loader hook.                                                                                                                                                                                                                                      |
+| `cli`      | `cli`                                                                                                                      | Dovetail SSE transport with reconnect; an Ink chat UI with stop, tool calls and approvals; `whoami`; `foreman eval`; the workbench plugin `commands()`, `summary` and `version`.                                                                                                                                                                                                                                                    |
+
+**7c, the guide and the demo (one agent, after 7b).** `docs-app`, `docs/site`: a guide page for
+each provider and adapter; the demo with multi-agent turns, history operations, gen-UI parts
+and approvals on recorded sessions; guide tests for each new page. All site and guide text
+follows the Skillsaw STE rule with its Brevity section
+(`skillsaw/rules/simplified-technical-english.md`, commit c076526): say each fact one time,
+use a table for options and fields, and cut each sentence that does not change what the
+reader does.
+
+**Coordinator.** All dependency changes; `CLAUDE.md` (the `vendor-link` step); the WarpDrive
+build config of `test-app`; a `release.yml` workflow and checked `setup-foreman.sh` and
+`ship-foreman.sh`; the opt-in `test:live:*` root scripts that agents propose; `docs/gate.md`.
+
+Every feature has a test that failed first. Each opt-in live test is a `test:live:*` script.
+
 ### Dependencies of later waves
 
 M0 installs these so that later waves do not change the lockfile: `@anthropic-ai/sdk`,
