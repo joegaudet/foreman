@@ -38,8 +38,15 @@ describe('DovetailLink', () => {
     link.onEvent(event => events.push(event))
     await link.join(`session:${id}`)
     server.bridge.emit(id, { type: 'error', code: 'test', message: 'A test event.' })
-    await until(() => events.length > 0)
-    expect(events[0]).toMatchObject({ type: 'error', session: id, message: 'A test event.' })
+    await until(() => events.some(event => event.type === 'error'))
+    expect(events.find(event => event.type === 'error')).toMatchObject({
+      session: id,
+      message: 'A test event.',
+    })
+    // The server sends `presence` when the user joins the room.
+    expect(events.find(event => event.type === 'presence')).toMatchObject({
+      members: [{ id: 'joe', kind: 'user' }],
+    })
     link.close()
     server.close()
   })
