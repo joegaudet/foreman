@@ -114,4 +114,17 @@ class ProvidersTest < Minitest::Test
     provider = H::OpenAIProvider.new(api_key: "k", transport: recorded("provider-openai/recordings/error-midstream.sse"))
     assert_raises(H::ProviderError) { provider.chat(REQUEST, H::CancelSignal.new) }
   end
+
+  def test_provider_for_builds_a_provider_from_the_resource_and_the_vault
+    vault = H::Vault.new(key: "k" * 32)
+    vault.put("anthropic", "sk-a")
+    provider_for = H::HttpProvider.provider_for(vault)
+    anthropic = { "attributes" => { "kind" => "anthropic", "baseUrl" => nil, "credentialRef" => "vault:anthropic" } }
+    assert_instance_of H::AnthropicProvider, provider_for.call({}, anthropic)
+    assert_equal "sk-a", provider_for.call({}, anthropic).instance_variable_get(:@api_key)
+    ollama = { "attributes" => { "kind" => "ollama", "baseUrl" => nil, "credentialRef" => nil } }
+    assert_equal "http://localhost:11434/v1", provider_for.call({}, ollama).instance_variable_get(:@base_url)
+    assert_raises(H::ProviderError) { provider_for.call({}, nil) }
+    assert_raises(H::ProviderError) { provider_for.call({}, { "attributes" => { "kind" => "webllm" } }) }
+  end
 end

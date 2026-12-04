@@ -20,6 +20,8 @@ module Foreman
       ITEM_ROUTES = [%w[turn stop], %w[attachment content]].freeze
       # The largest attachment, in bytes.
       MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+      # The largest page of a list (ADR 0132). A list with no `page[size]` has each resource.
+      MAX_PAGE_SIZE = 1000
 
       # Hooks:
       # - `authenticate(token)` gives the principal of a bearer token, or nil to refuse it.
@@ -199,11 +201,24 @@ module Foreman
       def list(env, type, principal)
         return forbidden unless allowed?(principal, "list", type)
 
-        filter = Rack::Utils.parse_query(env["QUERY_STRING"].to_s).each_with_object({}) do |(key, value), out|
+        query = Rack::Utils.parse_query(env["QUERY_STRING"].to_s).transform_values { |value| Array(value).last }
+        filter = query.each_with_object({}) do |(key, value), out|
           match = /\Afilter\[([\w-]+)\]\z/.match(key)
-          out[match[1]] = Array(value).last if match
+          out[match[1]] = value if match
         end
-        answer(200, { "data" => @resources.list(type, filter).map { |record| present(record) } })
+        size = query["page[size]"]
+        unless size.nil? || (/\A\d+\z/.match?(size) && (1..MAX_PAGE_SIZE).cover?(size.to_i))
+          return problem("bad-request", "page[size] must be a whole number from 1 to #{MAX_PAGE_SIZE}.",
+                         { "parameter" => "/page[size]" })
+        end
+
+        records, cursor = @resources.page(type, filter, after: query["page[after]"], limit: size&.to_i)
+        body = { "data" => records.map { |record| present(record) } }
+        if cursor
+          params = filter.transform_keys { |name| "filter[#{name}]" }.merge("page[size]" => size, "page[after]" => cursor)
+          body["links"] = { "next" => "#{Resources.path(type)}?#{Rack::Utils.build_query(params)}" }
+        end
+        answer(200, body)
       end
 
       def create(env, type, principal)

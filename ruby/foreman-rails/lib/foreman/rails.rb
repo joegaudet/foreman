@@ -25,6 +25,7 @@ module Foreman
   #   mount ActionCable.server => "/cable"   # the Dovetail::Channel of dovetail-rails
   module Rails
     autoload :Record, "foreman/rails/record"
+    autoload :Link, "foreman/rails/link"
 
     class << self
       def config = @config ||= Configuration.new
@@ -44,7 +45,10 @@ module Foreman
       # The bridge to Dovetail. It sends the changed resources of each session to its room.
       def bridge
         @bridge ||= Harness::Bridge.new(resources: resources, authorize: authorize, server: -> { Dovetail::Rails.server },
-                                        **@fallbacks.to_h).tap { |bridge| bridge.track(resources) }
+                                        **@fallbacks.to_h).tap do |bridge|
+          bridge.track(resources)
+          Harness::Hooks.new(resources: resources, webhooks: config.webhooks, on_error: config.on_error).attach(bridge) if config.webhooks
+        end
       end
 
       # The Rack app of the HTTP API. The engine sends each request to it.
@@ -63,7 +67,8 @@ module Foreman
       # The built-in agent loop (ADR 0130). Each turn runs in a thread in the Rails executor.
       def runtime
         @runtime ||= Harness::Runtime.new(
-          resources: resources, bridge: bridge, provider_for: config.provider_for, tools: config.tools || {},
+          resources: resources, bridge: bridge, tools: config.tools || {},
+          provider_for: config.provider_for || (config.vault && Harness::HttpProvider.provider_for(config.vault)),
           webhooks: config.webhooks, tracer: config.tracer, prices: config.prices || {},
           spawn: config.spawn || ->(&work) { Thread.new { ::Rails.application.executor.wrap(&work) } }
         )

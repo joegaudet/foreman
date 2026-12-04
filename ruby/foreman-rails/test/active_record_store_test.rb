@@ -43,4 +43,25 @@ class ActiveRecordStoreTest < Minitest::Test
     @store.put(record("x", "b").merge("type" => "rule"))
     assert_equal 2, Foreman::Rails::Record.count
   end
+
+  def turn(id, session)
+    { "type" => "turn", "id" => id, "attributes" => {},
+      "relationships" => { "session" => { "data" => { "type" => "session", "id" => session } } } }
+  end
+
+  def test_query_filters_by_relationship_in_sql_and_gives_pages
+    %w[a b c d].each { |id| @store.put(turn(id, "s1")) }
+    @store.put(turn("e", "s2"))
+    assert_equal 5, Foreman::Rails::Link.where(resource_type: "turn", name: "session").count
+    records, cursor = @store.query("turn", filter: { "session" => "s1" }, limit: 3)
+    assert_equal [%w[a b c], "c"], [records.map { |r| r["id"] }, cursor]
+    records, cursor = @store.query("turn", filter: { "session" => "s1" }, after: "c", limit: 3)
+    assert_equal [%w[d], nil], [records.map { |r| r["id"] }, cursor]
+    assert_equal %w[e], @store.query("turn", filter: { "session" => "s2" })[0].map { |r| r["id"] }
+    @store.put(turn("a", "s2"))
+    assert_equal %w[b c d], @store.query("turn", filter: { "session" => "s1" })[0].map { |r| r["id"] }
+    @store.delete("turn", "e")
+    assert_equal %w[a], @store.query("turn", filter: { "session" => "s2" })[0].map { |r| r["id"] }
+    assert_equal [[], nil], @store.query("turn", filter: { "session" => "s1", "parent" => "x" })
+  end
 end

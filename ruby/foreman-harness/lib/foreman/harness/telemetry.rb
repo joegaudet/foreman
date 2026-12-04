@@ -51,7 +51,7 @@ module Foreman
         return if status < 500
 
         current.set_attribute(ERROR_TYPE, status.to_s)
-        return unless defined?(::OpenTelemetry::Trace::Status)
+        return unless defined?(::OpenTelemetry::Trace::Status) && current.respond_to?(:status=)
 
         current.status = ::OpenTelemetry::Trace::Status.error("The answer has the status #{status}.")
       end

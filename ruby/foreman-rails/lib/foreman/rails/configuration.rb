@@ -12,7 +12,10 @@ module Foreman
     # - `provider_for(agent, provider)`: the provider of an agent, for the built-in loop
     #   (ADR 0130). With no `run_turn` and no `provider_for`, an agent turn fails.
     # - `tools`: { name => callable(arguments) } for the tools with `execution: server`.
-    # - `webhooks`: a Foreman::Harness::Webhooks for the webhook tools and the hooks.
+    # - `webhooks`: a Foreman::Harness::Webhooks for the webhook tools and the hooks. With it,
+    #   the hooks of the registry get the session events.
+    # - `vault`: a Foreman::Harness::Vault. With no `provider_for`, the engine builds the
+    #   provider of an agent from its `provider` resource and the key in the vault.
     # - `prices`: the prices of the models, for the cost totals.
     # - `spawn`: runs a turn in the background. Default: a thread in the Rails executor.
     # - `contents`: the store of the attachment bytes. Default: memory (ADR 0135).
@@ -25,7 +28,7 @@ module Foreman
     class Configuration
       attr_accessor :authenticate, :authorize, :policy, :rate_limiter, :run_turn, :on_answer, :on_error,
                     :store, :clock, :ids, :install_dovetail, :tracer, :provider_for, :tools, :webhooks, :prices,
-                    :spawn, :contents
+                    :spawn, :contents, :vault
 
       def initialize = @install_dovetail = true
 

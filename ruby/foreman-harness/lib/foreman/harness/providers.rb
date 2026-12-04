@@ -61,6 +61,27 @@ module Foreman
         end
       end
 
+      OLLAMA_URL = "http://localhost:11434/v1"
+
+      # A `provider_for` for the Runtime: it builds the provider of an agent from its `provider`
+      # resource, with the key from the vault (`credentialRef`).
+      def self.provider_for(vault, transport: HTTP)
+        lambda do |_agent, provider|
+          raise ProviderError, "The agent has no provider." if provider.nil?
+
+          attributes = provider["attributes"]
+          ref = attributes["credentialRef"]
+          key = ref && vault.resolve(ref)
+          case attributes["kind"]
+          when "anthropic" then AnthropicProvider.new(api_key: key, base_url: attributes["baseUrl"], transport: transport)
+          when "openai", "openai-compatible"
+            OpenAIProvider.new(api_key: key, base_url: attributes["baseUrl"], transport: transport)
+          when "ollama" then OpenAIProvider.new(api_key: key, base_url: attributes["baseUrl"] || OLLAMA_URL, transport: transport)
+          else raise ProviderError, "The server has no provider of the kind #{attributes['kind']}."
+          end
+        end
+      end
+
       def initialize(api_key:, base_url: nil, max_tokens: 4096, transport: HTTP)
         @api_key = api_key
         @base_url = (base_url || self.class::BASE_URL).delete_suffix("/")

@@ -371,7 +371,7 @@ module Foreman
         return true if policy == "auto"
 
         if policy == "deny"
-          reason = tool ? "The policy of the tool denies it." : "The agent has no tool #{call['attributes']['name']}."
+          reason = tool ? "The tool policy denies the call." : "The agent has no tool #{call['attributes']['name']}."
           fire(session_id, "tool-call", call["id"], machine, "deny", reason)
           return false
         end
@@ -422,8 +422,7 @@ module Foreman
             return [nil, "The server has no webhook client."] if @webhooks.nil?
 
             [@webhooks.call(tool["attributes"]["webhookUrl"],
-                            { "tool" => name, "toolCall" => call["id"], "turn" => turn["id"], "session" => session_id,
-                              "arguments" => arguments }), nil]
+                            { "toolCall" => call["id"], "turn" => turn["id"], "name" => name, "arguments" => arguments }), nil]
           else client_tool(session_id, turn, call)
           end
         end

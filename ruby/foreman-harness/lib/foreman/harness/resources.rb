@@ -97,15 +97,14 @@ module Foreman
 
       # The resources of `type`. With `filter` ({ relationship => id }), only the resources with
       # those relationships.
-      def list(type, filter = {})
-        records = @store.list(type)
-        return records if filter.empty?
+      def list(type, filter = {}) = page(type, filter)[0]
 
-        records.select do |record|
-          filter.all? do |name, id|
-            identifiers(record["relationships"][name]).any? { |identifier| identifier["id"] == id }
-          end
-        end
+      # A page of the resources of `type`: [records, the cursor of the next page or nil]. A store
+      # with `query` filters in its database (ADR 0132); else the filter runs here.
+      def page(type, filter = {}, after: nil, limit: nil)
+        return @store.query(type, filter: filter, after: after, limit: limit) if @store.respond_to?(:query)
+
+        MemoryStore.select(@store.list(type), filter, after, limit)
       end
 
       def get(type, id) = @store.get(type, id)

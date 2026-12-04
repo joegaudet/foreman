@@ -16,4 +16,16 @@ class MemoryStoreTest < Minitest::Test
     refute store.delete("tool", "t1")
     assert_equal [], store.list("tool")
   end
+
+  def test_query_filters_and_gives_pages
+    store = Foreman::Harness::MemoryStore.new
+    %w[a b c].each do |id|
+      store.put({ "type" => "turn", "id" => id, "attributes" => {},
+                  "relationships" => { "session" => { "data" => { "type" => "session", "id" => id == "b" ? "s2" : "s1" } } } })
+    end
+    records, cursor = store.query("turn", filter: { "session" => "s1" }, limit: 1)
+    assert_equal [%w[a], "a"], [records.map { |r| r["id"] }, cursor]
+    assert_equal [%w[c], nil], store.query("turn", filter: { "session" => "s1" }, after: "a", limit: 1).then { |r, c| [r.map { |x| x["id"] }, c] }
+    assert_equal %w[a b c], store.query("turn")[0].map { |r| r["id"] }
+  end
 end

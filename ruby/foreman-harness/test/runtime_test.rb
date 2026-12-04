@@ -132,6 +132,22 @@ class RuntimeTest < Minitest::Test
     assert_equal stopped, @runtime.stop(turn["id"])
   end
 
+  def test_a_webhook_tool_posts_the_arguments
+    posted = []
+    webhooks = H::Webhooks.new(allow: ["tools.test"], secret: "s", transport: lambda { |url, _headers, body|
+      posted << [url, JSON.parse(body)]
+      [200, '{"rows":2}']
+    })
+    runtime(ListProvider.new([use("rows")]), webhooks: webhooks)
+    hook_tool = create("tool", { "name" => "rows", "approval" => "auto", "execution" => "webhook",
+                                 "webhookUrl" => "https://tools.test/rows" })
+    turn, = start(tools: [hook_tool])
+    call = @resources.list("tool-call", { "turn" => turn["id"] }).first
+    assert_equal({ "rows" => 2 }, call["attributes"]["result"])
+    assert_equal "https://tools.test/rows", posted.first[0]
+    assert_equal({ "x" => 1 }, posted.first[1]["arguments"])
+  end
+
   def wait_for
     100.times do
       value = yield
