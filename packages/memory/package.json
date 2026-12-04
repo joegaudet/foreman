@@ -48,6 +48,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-pgvector": "^0.1.1",
     "@types/node": "^26.6.3",
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1",

@@ -41,7 +41,8 @@
   },
   "dependencies": {
     "@foreman-ts/machines": "workspace:*",
-    "@foreman-ts/protocol": "workspace:*"
+    "@foreman-ts/protocol": "workspace:*",
+    "ajv": "^8.20.0"
   },
   "devDependencies": {
     "@foreman-ts/test-support": "workspace:*",

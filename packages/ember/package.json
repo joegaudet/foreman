@@ -48,9 +48,12 @@
   "dependencies": {
     "@dovetail-ts/ember": "^1.0.0",
     "@dovetail-ts/notifications": "^1.0.0",
+    "@ember-formwright/ember": "^1.3.0",
     "@ember-joinery/ember": "^1.1.0",
+    "@ember-joinery/formwright": "^1.0.1",
     "@ember-marquetry/core": "^1.0.0",
     "@ember-marquetry/ember": "^1.0.0",
+    "@ember-marquetry/formwright": "^1.0.0",
     "@ember-marquetry/joinery": "^1.0.0",
     "@ember-marquetry/markdown": "^1.0.0",
     "@ember/test-waiters": "^4.1.2",

@@ -45,6 +45,8 @@
     "build": "tsc --build --force && tsup"
   },
   "dependencies": {
+    "@dovetail-ts/core": "^1.0.0",
+    "@dovetail-ts/transport-sse": "^1.0.0",
     "@foreman-ts/core": "workspace:*",
     "@foreman-ts/livery": "workspace:*",
     "@foreman-ts/protocol": "workspace:*",
@@ -52,11 +54,16 @@
     "@foreman-ts/server": "workspace:*",
     "@foreman-ts/skills": "workspace:*",
     "commander": "^15.1.0",
+    "ink": "^8.0.0",
+    "react": "^19.3.1",
+    "ws": "^8.23.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@foreman-ts/test-support": "workspace:*",
     "@types/node": "^26.6.3",
+    "@types/react": "^19.3.3",
+    "@types/ws": "^8.18.2",
     "tsup": "^8.5.1"
   },
   "publishConfig": {

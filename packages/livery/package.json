@@ -36,7 +36,9 @@
     "build": "tsc --build --force && tsup"
   },
   "dependencies": {
-    "@foreman-ts/protocol": "workspace:*"
+    "@foreman-ts/protocol": "workspace:*",
+    "ajv": "^8.20.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "tsup": "^8.5.1"
