@@ -126,7 +126,8 @@ The checks:
 | `maxInputTokens(n)`, `maxOutputTokens(n)` | The turn used at most `n` tokens.                           |
 | `maxCostUsd(n)`                           | The turn cost at most `n` US dollars.                       |
 | `maxDurationMs(n)`                        | The case took at most `n` milliseconds.                     |
-| `check(name, run => true or 'reason')`    | Your own test of the `CaseRun`.                             |
+| `llmJudge({ provider, model, rubric })`   | A judge model says that the answer meets the rubric.        |
+| `check(name, run => true or 'reason')`    | Your own test of the `CaseRun`. It can be async.            |
 
 A case passes when the turn has no error and each check passes. The report has, for each case,
 the result of each check, the text, the tool calls, the state, the steps, the usage, the cost
@@ -134,3 +135,51 @@ and the time, and the totals of the run. `formatReport` gives it as text.
 
 The cost comes from the `price` of the config, or from `MODEL_PRICES` of `@foreman-ts/core`
 for a known model (ADR 0066).
+
+## The LLM judge
+
+`llmJudge` sends the rubric, the conversation, the tool calls and the answer to a judge model
+(temperature 0), and reads the first JSON object of its answer: `{"pass": …, "reason": …}`. An
+answer with no verdict, or an error of the judge, fails the check. The cost of the judge comes
+from `price` or `MODEL_PRICES`. It is in `costUsd` of the check and in `judgeCostUsd` of the
+report, not in the cost of the case.
+
+## A config of plain data: `runEval`
+
+`runEval(config)` takes the cases with checks as data, so a tool (`foreman eval`) can read them
+from a file. The target is the same as for `runEvals`. `judge: { provider, model }` is the
+model of the `judge` checks. `approve: true` on a case approves each `ask` call.
+
+```ts
+import { runEval } from '@foreman-ts/evals'
+
+const report = await runEval({
+  provider,
+  model: 'claude-sonnet-5-5',
+  judge: { provider, model: 'claude-haiku-5-5' },
+  cases: [
+    {
+      name: 'weather',
+      input: 'Weather in Oslo?',
+      checks: [
+        { type: 'textContains', pattern: 'sunny|cloudy', flags: 'i' },
+        { type: 'toolCalled', name: 'weather', arguments: { city: 'Oslo' } },
+        { type: 'maxCostUsd', max: 0.01 },
+        { type: 'judge', rubric: 'The answer gives the weather of Oslo.' },
+      ],
+    },
+  ],
+})
+```
+
+| `type`                                                                         | Fields                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------ |
+| `textContains`, `textExcludes`                                                 | `text`, or `pattern` with optional `flags` |
+| `toolCalled`                                                                   | `name`, optional `arguments`               |
+| `toolNotCalled`                                                                | `name`                                     |
+| `turnState`                                                                    | `state`                                    |
+| `maxSteps`, `maxInputTokens`, `maxOutputTokens`, `maxCostUsd`, `maxDurationMs` | `max`                                      |
+| `judge`                                                                        | `rubric`, optional `name`                  |
+
+An unknown `type`, a missing field, or a `judge` check with no `judge` in the config throws
+before a case runs.

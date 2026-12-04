@@ -12,3 +12,5 @@
   core; `conformanceAgent` serves the `wait`, `reply` and `ask` modes.
 - [ADR 0115](../adr/0115-openai-and-hosted-model-prices.md): OpenAI prices in `MODEL_PRICES`,
   and `HOSTED_MODEL_PRICES` with one table for each host.
+- [ADR 0116](../adr/0116-llm-judge-and-eval-config.md): async checks, `llmJudge`, and
+  `runEval(config)` with checks as data.

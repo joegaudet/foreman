@@ -18,7 +18,11 @@ export {
   toolNotCalled,
   turnState,
 } from './checks'
-export type { Check, CheckResult } from './checks'
+export type { Check, CheckOutcome, CheckResult } from './checks'
+export { JUDGE_INSTRUCTIONS, llmJudge } from './judge'
+export type { LlmJudgeOptions } from './judge'
+export { runEval } from './config'
+export type { CheckSpec, EvalCaseSpec, EvalConfig } from './config'
 export { formatReport, runEvals } from './runner'
 export type {
   AgentTarget,
