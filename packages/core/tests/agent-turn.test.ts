@@ -75,14 +75,9 @@ describe('runAgentTurn', () => {
     )
     expect(reported.result.costUsd).toBe(0.25)
     const priced = await collect(
-      runAgentTurn(
-        input,
-        {},
-        { price: { input: 1_000_000, output: 0 } },
-        async function* (t) {
-          yield* t.usage({ inputTokens: 2, outputTokens: 1 })
-        },
-      ),
+      runAgentTurn(input, {}, { price: { input: 1_000_000, output: 0 } }, async function* (t) {
+        yield* t.usage({ inputTokens: 2, outputTokens: 1 })
+      }),
     )
     expect(priced.result.costUsd).toBe(2)
   })
@@ -214,19 +209,14 @@ describe('runAgentTurn', () => {
 
   it('asks for an approval of a remote call, then runs it', async () => {
     const { events, result } = await collect(
-      runAgentTurn(
-        input,
-        { approve: async () => ({ approved: true }) },
-        {},
-        async function* (t) {
-          yield* t.toolCall('c1', 'edit', { path: 'a' }, { defer: true })
-          const approved = yield* t.approveCall('c1')
-          expect(approved).toBe(true)
-          yield* t.startCall('c1')
-          yield* t.toolResult('c1', { ok: true, value: 'edited' })
-          yield* t.text('Done.')
-        },
-      ),
+      runAgentTurn(input, { approve: async () => ({ approved: true }) }, {}, async function* (t) {
+        yield* t.toolCall('c1', 'edit', { path: 'a' }, { defer: true })
+        const approved = yield* t.approveCall('c1')
+        expect(approved).toBe(true)
+        yield* t.startCall('c1')
+        yield* t.toolResult('c1', { ok: true, value: 'edited' })
+        yield* t.text('Done.')
+      }),
     )
     expect(transitions(events)).toEqual([
       'turn t1 stream()',
