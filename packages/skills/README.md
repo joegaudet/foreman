@@ -27,6 +27,7 @@ import {
   activateSkills,
   activeSkillsText,
   loadSkill,
+  loadSkillRunner,
   loadSkillTool,
   skillIndex,
 } from '@foreman-ts/skills'
@@ -43,6 +44,7 @@ skillIndex(activations) // names and descriptions, for the prompt
 activeSkillsText(activations) // the full text of the pinned and the triggered skills
 loadSkillTool() // the definition of the load_skill tool
 loadSkill(activations, { name: 'billing' }) // the result of a load_skill call
+loadSkillRunner(() => activations) // the load_skill tool with its run, for the tools of an agent
 ```
 
 Each skill gets a state: `pinned`, `triggered`, `available` or `off`. A pin wins over a
