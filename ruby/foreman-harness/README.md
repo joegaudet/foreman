@@ -1,0 +1,66 @@
+# foreman-harness
+
+The Ruby core of [Foreman](https://joegaudet.com/foreman/): the protocol, the JSON:API
+resources and their checks, a Rack app for the HTTP API, and the bridge to Dovetail. Not
+released yet. For Rails, use `foreman-rails`.
+
+```ruby
+require "foreman/harness"
+
+resources = Foreman::Harness::Resources.new # a MemoryStore, or `store:` with your store
+api = Foreman::Harness::Api.new(
+  resources: resources,
+  authenticate: ->(token) { User.find_by(api_token: token) }, # the principal, or nil
+  authorize: ->(principal, action, resource) { true }         # list read create update delete
+)
+
+# config.ru
+map("/foreman") { run api }
+```
+
+| Part                                   |                                                                       |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| `Foreman::Harness::Protocol`           | The version negotiation and the error documents.                      |
+| `Foreman::Harness::Events.parse_event` | The trust boundary of the session events.                             |
+| `Foreman::Harness::Schema`             | The checks of the bodies and the attributes (`data/schemas.json`).    |
+| `Foreman::Harness::Resources`          | The resource service, with the rules of the registry.                 |
+| `Foreman::Harness::Api`                | The Rack app of the HTTP API, with the same rules as the Node server. |
+| `Foreman::Harness::RateLimiter`        | Token buckets for each user, each API key and the registry writes.    |
+| `Foreman::Harness::Bridge`             | The session rooms on a `Dovetail::Server` (ADR 0026).                 |
+
+The other hooks of `Api`: `run_turn(turn, session_id)` starts an agent turn (with no hook, an
+agent turn fails), `on_answer(approval, approved)` and `on_error(error)`.
+
+## Dovetail
+
+Dovetail is not on rubygems.org yet. The Gemfile takes it from `.vendor/src/dovetail`, so run
+`node scripts/vendor-link.mjs` in the repository first (ADR 0050).
+
+```ruby
+bridge = Foreman::Harness::Bridge.new(resources: resources, authorize: authorize)
+server = Dovetail::Server.new(authenticate: authenticate, **bridge.dovetail_hooks)
+bridge.server = server
+bridge.track(resources) # the changed session resources go to the room of their session
+bridge.emit(session_id, { "type" => "token.delta", "turn" => "t1", "message" => "m1", "text" => "Hi" })
+```
+
+## Tests
+
+```bash
+cd ruby/foreman-harness
+bundle install
+bundle exec ruby -Ilib -Itest -e 'Dir.glob(%w[test/**/*_test.rb]).sort.each { |f| require_relative f }'
+```
+
+## The copy of the schemas
+
+`data/schemas.json` is a copy of the schemas of `packages/protocol/json`. A test fails when it
+is old. To copy it again, from the root of the repository:
+
+```bash
+ruby -rjson -e 'out = JSON.parse(File.read(ARGV[0])); api = JSON.parse(File.read("packages/protocol/json/openapi.json"))
+  out["schemas"] = api["components"]["schemas"]; out["livery"] = JSON.parse(File.read("packages/protocol/json/livery.schema.json"))
+  File.write(ARGV[0], "#{JSON.pretty_generate(out)}\n")' ruby/foreman-harness/data/schemas.json
+cp ruby/foreman-harness/data/schemas.json python/foreman-fastapi/foreman_fastapi/schemas.json
+pnpm prettier --write ruby/foreman-harness/data/schemas.json python/foreman-fastapi/foreman_fastapi/schemas.json
+```

@@ -1,0 +1,59 @@
+# foreman-rails
+
+The Rails engine of [Foreman](https://joegaudet.com/foreman/): the JSON:API of the protocol on
+ActiveRecord, the session events over ActionCable through Dovetail, and a Pundit-style policy
+hook. Not released yet. It uses `foreman-harness` for the rules of the API.
+
+```ruby
+# config/initializers/foreman.rb
+Foreman::Rails.configure do |config|
+  config.authenticate = ->(token) { User.find_by(api_token: token) } # the principal, or nil
+  config.policy = ForemanPolicy
+end
+
+# app/policies/foreman_policy.rb
+class ForemanPolicy < Foreman::Rails::Policy
+  def destroy? = principal.admin?
+end
+
+# config/routes.rb
+mount Foreman::Rails::Engine => "/foreman"
+mount ActionCable.server => "/cable" # Dovetail::Channel of dovetail-rails
+```
+
+Then copy the migration of the `foreman_records` table and run it:
+
+```bash
+bin/rails foreman:install:migrations
+bin/rails db:migrate
+```
+
+## The options
+
+| Option                  |                                                                                                                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `authenticate`          | The principal of a bearer token, or nil. Required.                                                                                         |
+| `policy`                | A policy class (`index?`, `show?`, `create?`, `update?`, `destroy?`, `join?`, `write?`), or a callable that gives the class of a resource. |
+| `authorize`             | Or a plain hook: `authorize(principal, action, resource)`.                                                                                 |
+| `rate_limiter`          | A `Foreman::Harness::RateLimiter`.                                                                                                         |
+| `run_turn`              | `run_turn(turn, session_id)` starts an agent turn. With no hook, it fails.                                                                 |
+| `on_answer`, `on_error` | `on_answer(approval, approved)` and `on_error(error)`.                                                                                     |
+| `store`                 | Another record store. Default: the ActiveRecord store.                                                                                     |
+| `install_dovetail`      | False to keep the Dovetail hooks of the host. Default: true.                                                                               |
+
+## Dovetail
+
+The session rooms (`session:<id>`) go through the Dovetail server of `dovetail-rails`. After
+the app starts, the engine gives the session rooms to `Foreman::Rails.bridge`. The other
+rooms keep the hooks of the host. `Foreman::Rails.bridge.emit(session_id, event)` sends an
+event to a session. Dovetail is not on rubygems.org yet: run `node scripts/vendor-link.mjs`
+in the repository first (ADR 0050).
+
+## Tests
+
+```bash
+cd ruby/foreman-rails
+bundle install
+bundle exec ruby -Ilib -Itest -e 'Dir.glob(%w[test/**/*_test.rb]).sort.each { |f| require_relative f }'
+bundle exec ruby -Ilib -I../../packages/conformance/ruby/lib -Itest conformance/conformance_test.rb
+```
