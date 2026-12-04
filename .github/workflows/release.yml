@@ -171,7 +171,9 @@ jobs:
           for dir in ruby/foreman-harness ruby/foreman-rails; do
             name=${dir#ruby/}
             version=$(cd "$dir" && ruby -e 'puts Gem::Specification.load(ARGV[0]).version' "$name.gemspec")
-            if curl -fsS "https://rubygems.org/api/v1/versions/$name.json" | grep -q "\"number\":\"$version\""; then
+            # Read the list first: `grep -q` in a pipe can stop curl with SIGPIPE under pipefail.
+            versions=$(curl -fsS "https://rubygems.org/api/v1/versions/$name.json" || true)
+            if grep -q "\"number\":\"$version\"" <<<"$versions"; then
               echo "$name $version is on RubyGems"
               continue
             fi

@@ -32,13 +32,16 @@ The Gemfiles of `foreman-harness` and `foreman-rails` take `dovetail` and `dovet
   run of the ship script shows the problems and continues.
 - **The order of the first release.**
   1. Release Dovetail with `~/dev/ship-dovetail.sh` (npm packages and gems).
-  2. On a branch of Foreman, delete the Dovetail source of `vendor-link.json` and its overrides
-     in `pnpm-workspace.yaml`. Take the Dovetail gems from RubyGems in the Gemfiles. Run
-     `pnpm install`, and remove the vendor-link steps of `ci.yml` and `scripts/gate.test.mjs`.
+  2. On a branch of Foreman, delete `vendor-link.json`, `scripts/vendor-link.mjs`,
+     `scripts/vendor-link.test.mjs` and the Dovetail overrides in `pnpm-workspace.yaml`. Delete
+     the vendor-link step of `ci.yml` and its `INSTALLS` entry in `scripts/gate.test.mjs`. Take
+     the Dovetail gems from RubyGems in the Gemfiles. Run `pnpm install`. Do not keep an empty
+     `vendor-link.json`: `scripts/vendor-link.mjs` reads the Dovetail source when it starts, so
+     it fails with no source.
   3. Run `~/dev/ship-foreman.sh`.
 - **The vendor-link step of the workflows.** `release.yml` and `pages.yml` run
-  `node scripts/vendor-link.mjs` only while `vendor-link.json` exists, so step 2 does not have to
-  change them.
+  `node scripts/vendor-link.mjs` only while `vendor-link.json` exists. When step 2 deletes the
+  file, these workflows do not change.
 - **Gems and PyPI in `release.yml`.** No model repo has a publish job for gems or PyPI. The
   `gems` and `pypi` jobs follow the docs of `rubygems/configure-rubygems-credentials` and
   `pypa/gh-action-pypi-publish`, with trusted publishing (OIDC). They run after the npm publish

@@ -65,6 +65,20 @@ test('a gem or Python package that takes a dependency from .vendor/ stops the re
   assert.deepEqual(problems, ['ruby/foreman-rails/Gemfile takes a dependency from .vendor/'])
 })
 
+test('a comment that names .vendor/ does not stop the release', () => {
+  const problems = vendorProblems({
+    config: undefined,
+    packages: [],
+    native: [
+      {
+        path: 'ruby/foreman-rails/Gemfile',
+        text: '# Dovetail came from\n  # .vendor/src/dovetail (ADR 0050).\ngem "dovetail-rails", "~> 1.0"\n',
+      },
+    ],
+  })
+  assert.deepEqual(problems, [])
+})
+
 /** Runs the check as a command on a throwaway repo. */
 function runOn(files) {
   const root = mkdtempSync(join(tmpdir(), 'release-check-'))

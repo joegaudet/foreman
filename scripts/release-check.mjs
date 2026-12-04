@@ -36,8 +36,10 @@ export function vendorProblems({ config, packages, native }) {
           `${manifest.name} depends on ${name}, which comes from .vendor/ (vendor-link.json)`,
         )
   }
+  // A comment line (Gemfile and TOML both use `#`) can name .vendor/ and take nothing from it.
   for (const { path, text } of native)
-    if (text.includes('.vendor/')) problems.push(`${path} takes a dependency from .vendor/`)
+    if (text.split('\n').some(line => !line.trim().startsWith('#') && line.includes('.vendor/')))
+      problems.push(`${path} takes a dependency from .vendor/`)
   return problems
 }
 
@@ -71,7 +73,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       [
         'Do these steps, then release again:',
         '  1. Release Dovetail (npm packages and gems): ~/dev/ship-dovetail.sh',
-        '  2. Delete its source in vendor-link.json and its overrides in pnpm-workspace.yaml.',
+        '  2. Delete the vendor link: vendor-link.json, its scripts, its overrides and its CI step.',
         '  3. Change the Gemfiles to take the Dovetail gems from RubyGems.',
         '  4. Run pnpm install, and merge the change.',
       ].join('\n'),
