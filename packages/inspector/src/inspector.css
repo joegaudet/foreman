@@ -1,0 +1,85 @@
+/* The styles of the Foreman inspector. They use only the Joinery tokens, so a Joinery theme
+   and a livery change them. */
+
+.foreman-inspector {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  color: var(--foreground);
+  background: var(--background);
+  font-size: 0.875rem;
+}
+
+.foreman-inspector-heading {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.foreman-inspector-section {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding-block-start: 0.5rem;
+}
+
+.foreman-inspector-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.foreman-inspector-stats dt {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.foreman-inspector-stats dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.foreman-inspector-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.foreman-inspector-title,
+.foreman-inspector-subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.foreman-inspector-muted {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.foreman-inspector-error {
+  margin: 0;
+  color: var(--foreground);
+  border-inline-start: 3px solid var(--destructive);
+  padding-inline-start: 0.5rem;
+}
+
+.foreman-inspector-code {
+  margin: 0;
+  padding: 0.5rem;
+  border-radius: var(--radius, 0.5rem);
+  color: var(--foreground);
+  background: var(--muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.foreman-inspector-list {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
