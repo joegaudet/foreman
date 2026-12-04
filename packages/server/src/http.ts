@@ -2,6 +2,7 @@
 // (docs/protocol.md). Each request goes through these steps, in order: the version, the token,
 // the rate limit, the media type, and the `authorize` hook.
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import type { Context } from 'hono'
 import {
   ERROR_CODES,
@@ -176,7 +177,12 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
               'The authorId of a user turn is the id of the user.',
               '/data/attributes/authorId',
             )
-          await resources.find('session', sessionId)
+          if ((await resources.get('session', sessionId)) === null)
+            throw new ResourceError(
+              'invalid',
+              `No session has the id ${sessionId}.`,
+              '/data/relationships/session',
+            )
           if (await runtime.isBusy(sessionId))
             throw new ResourceError('session-busy', 'An agent turn of the session runs.')
           const agents = relatedIds(body, 'agents')
@@ -483,19 +489,26 @@ function actionRoutes(app: Hono<Env>, options: HttpOptions): void {
     return jsonApi(c, { data: present(await runtime.stopTurn(id)) })
   })
 
-  app.post('/foreman/attachments/:id/content', async c => {
+  const limit = options.maxAttachmentBytes
+  const tooLarge = (c: Context) =>
+    problem(c, 'invalid', `The file is larger than ${limit} bytes.`, { pointer: '/data' })
+  // The body limit stops the read of a large body, also of a body with no Content-Length.
+  const limited = bodyLimit({ maxSize: limit, onError: tooLarge })
+
+  app.post('/foreman/attachments/:id/content', async (c, next) => {
     const id = c.req.param('id')
     if (!(await authorize(c.get('principal'), 'update', { type: 'attachment', id })))
       return forbidden(c)
     const attachment = await resources.find('attachment', id)
     if (attachment.attributes.size !== null)
       return problem(c, 'conflict', 'The attachment has content.')
-    const limit = options.maxAttachmentBytes
-    const tooLarge = () =>
-      problem(c, 'invalid', `The file is larger than ${limit} bytes.`, { pointer: '/data' })
-    if (Number(c.req.header('content-length') ?? 0) > limit) return tooLarge()
+    return next()
+  })
+
+  app.post('/foreman/attachments/:id/content', limited, async c => {
+    const id = c.req.param('id')
     const bytes = new Uint8Array(await c.req.arrayBuffer())
-    if (bytes.byteLength > limit) return tooLarge()
+    if (bytes.byteLength > limit) return tooLarge(c)
     await attachments.put(id, bytes)
     const changed = await resources.patch('attachment', id, {
       size: bytes.byteLength,

@@ -31,3 +31,7 @@ started idle, and an approval answer for a turn of the old process changed nothi
 
 A restart keeps the result of an approved tool call. The model sees it in the next turn when
 the core puts tool results in the history (the `loop` agent of wave 7b).
+
+The snapshots of turns and tool calls stay in the store after the turn ends. The snapshot of
+a session goes at the delete of the session only when the process has the session machine. A
+durable store must clean up old keys itself.

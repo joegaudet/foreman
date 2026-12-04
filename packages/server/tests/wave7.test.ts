@@ -84,6 +84,25 @@ describe('the budget of a session', () => {
   })
 })
 
+describe('a turn', () => {
+  it('in a session that does not exist gets 422 at the session relationship', async () => {
+    const server = testServer()
+    const sent = await send(server, 'POST', '/foreman/turns', {
+      body: {
+        data: {
+          type: 'turn',
+          attributes: { author: 'user', authorId: 'alice' },
+          relationships: { session: { data: { type: 'session', id: 'nope' } } },
+        },
+      },
+    })
+    expect(sent.status).toBe(422)
+    expect(sent.body).toMatchObject({
+      errors: [{ source: { pointer: '/data/relationships/session' } }],
+    })
+  })
+})
+
 describe('the attachments', () => {
   async function attachment(server: TestServer) {
     const session = idOf(
@@ -117,6 +136,35 @@ describe('the attachments', () => {
     expect((await upload(server, id, 'abcd')).status).toBe(422)
     expect((await upload(server, id, 'abc')).status).toBe(200)
     expect((await upload(server, id, 'abc')).status).toBe(409)
+  })
+
+  it('refuses a streamed file above the limit that has no Content-Length', async () => {
+    const server = testServer({ maxAttachmentBytes: 3 })
+    const { id } = await attachment(server)
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('ab'))
+        controller.enqueue(new TextEncoder().encode('cd'))
+        controller.close()
+      },
+    })
+    // Node needs `duplex: 'half'` for a stream body. The DOM `RequestInit` type has no field for it.
+    const init: RequestInit & { duplex: 'half' } = {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer alice',
+        'content-type': 'application/octet-stream',
+        'foreman-version': '1',
+      },
+      body,
+      duplex: 'half',
+    }
+    const response = await server.fetch(
+      new Request(`http://foreman.test/foreman/attachments/${id}/content`, init),
+    )
+    expect(response.headers.get('content-length')).toBeNull()
+    expect(response.status).toBe(422)
+    expect(await attributes(server, `/foreman/attachments/${id}`)).toMatchObject({ size: null })
   })
 
   it('deletes the content with the session', async () => {
