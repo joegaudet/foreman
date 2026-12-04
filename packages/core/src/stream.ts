@@ -1,7 +1,8 @@
 // Readers for the HTTP streams of the providers: lines, server-sent events (SSE) and
 // newline-delimited JSON (NDJSON). They use only web APIs, so they run in Node and in a
 // browser.
-import type { JsonValue } from '@foreman-ts/protocol'
+import type { JsonValue, ProviderChunk } from '@foreman-ts/protocol'
+import { isAbortError } from './provider'
 
 /** Gives each line of a byte stream. CRLF and LF end a line. */
 export async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -33,7 +34,7 @@ export interface SseEvent {
   data: string
 }
 
-/** Gives each server-sent event of a byte stream. */
+/** Gives each server-sent event of a byte stream. An event ends with an empty line. */
 export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
   let event = ''
   let data: string[] = []
@@ -57,15 +58,15 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
     if (field === 'event') event = value
     else if (field === 'data') data.push(value)
   }
-  const result = take()
-  if (result) yield result
+  // An event that the stream cut before its empty line is not dispatched (the SSE standard).
 }
 
 /** Gives the JSON value of each line of a byte stream that is not empty. */
 export async function* readNdjson(body: ReadableStream<Uint8Array>): AsyncGenerator<JsonValue> {
   for await (const line of readLines(body)) {
     if (line.trim() === '') continue
-    yield JSON.parse(line) as JsonValue
+    const value: JsonValue = JSON.parse(line)
+    yield value
   }
 }
 
@@ -90,6 +91,7 @@ function messageOf(text: string): string {
       if (error && typeof error === 'object' && 'message' in error) return String(error.message)
     }
     if (value && typeof value === 'object' && 'message' in value) return String(value.message)
+    return ''
   } catch {
     // The body is not JSON: use its text.
   }
@@ -117,8 +119,53 @@ export class HttpError extends Error {
     const detail = messageOf(text) || response.statusText
     return new HttpError(
       response.status,
-      `HTTP ${response.status}: ${detail}`,
+      detail ? `HTTP ${response.status}: ${detail}` : `HTTP ${response.status}`,
       retryAfterMs(response.headers),
     )
+  }
+}
+
+/** The fetch function that a provider uses. Tests give a `RecordedFetch`. */
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
+function errorChunks(message: string, retryAfterMs?: number): ProviderChunk[] {
+  return [
+    retryAfterMs === undefined
+      ? { type: 'error', message }
+      : { type: 'error', message, retryAfterMs },
+    { type: 'finish', reason: 'error' },
+  ]
+}
+
+/**
+ * Sends one HTTP request of a provider and gives the chunks of `parse`. An HTTP error, a
+ * network failure and a parse failure become an `error` chunk and `finish` with the reason
+ * `error`. An error that the runner can try again has `retryAfterMs`: the wait that the
+ * server asked for, or 0. An abort throws.
+ */
+export async function* streamHttp(
+  fetchFn: FetchLike,
+  url: string,
+  init: RequestInit,
+  parse: (response: Response) => AsyncIterable<ProviderChunk>,
+): AsyncGenerator<ProviderChunk> {
+  let response: Response
+  try {
+    response = await fetchFn(url, init)
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    yield* errorChunks(error instanceof Error ? error.message : String(error), 0)
+    return
+  }
+  if (!response.ok) {
+    const error = await HttpError.from(response)
+    yield* errorChunks(error.message, error.retryable ? (error.retryAfterMs ?? 0) : undefined)
+    return
+  }
+  try {
+    yield* parse(response)
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    yield* errorChunks(error instanceof Error ? error.message : String(error))
   }
 }

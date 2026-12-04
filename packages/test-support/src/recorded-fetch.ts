@@ -32,7 +32,8 @@ function parseBody(body: RequestInit['body']): JsonValue | string | null {
   if (body === undefined || body === null) return null
   if (typeof body !== 'string') return String(body)
   try {
-    return JSON.parse(body) as JsonValue
+    const value: JsonValue = JSON.parse(body)
+    return value
   } catch {
     return body
   }

@@ -1,5 +1,5 @@
-export { HttpError, readLines, readNdjson, readSse, retryAfterMs } from './stream'
-export type { SseEvent } from './stream'
+export { HttpError, readLines, readNdjson, readSse, retryAfterMs, streamHttp } from './stream'
+export type { FetchLike, SseEvent } from './stream'
 export { decideApproval } from './approvals'
 export type { ApprovalDecision, ApprovalPolicy, ArgumentRule, ToolApproval } from './approvals'
 export { Budget, costOf } from './budget'

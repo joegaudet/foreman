@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { HttpError, readLines, readNdjson, readSse, retryAfterMs } from '../src/index.ts'
+import type { ProviderChunk } from '@foreman-ts/protocol'
+import {
+  HttpError,
+  readLines,
+  readNdjson,
+  readSse,
+  retryAfterMs,
+  streamHttp,
+} from '../src/index.ts'
 
 /** A body that gives the text in pieces of `size` bytes, so a line can break in a piece. */
 function body(text: string, size = 3): ReadableStream<Uint8Array> {
@@ -28,12 +36,16 @@ describe('readLines', () => {
 
 describe('readSse', () => {
   it('gives each event with its name and its data lines joined', async () => {
-    const text =
-      ': a comment\n\nevent: ping\ndata: {}\n\ndata: one\ndata: two\n\nevent: last\ndata: x'
+    const text = ': a comment\n\nevent: ping\ndata: {}\n\ndata: one\ndata: two\n\n'
     expect(await collect(readSse(body(text)))).toEqual([
       { event: 'ping', data: '{}' },
       { event: 'message', data: 'one\ntwo' },
-      { event: 'last', data: 'x' },
+    ])
+  })
+
+  it('drops an event that the stream cuts before its empty line', async () => {
+    expect(await collect(readSse(body('data: one\n\ndata: {"cut', 4)))).toEqual([
+      { event: 'message', data: 'one' },
     ])
   })
 
@@ -85,5 +97,72 @@ describe('HttpError', () => {
     const text = await HttpError.from(new Response('Bad gateway', { status: 502 }))
     expect(text.message).toBe('HTTP 502: Bad gateway')
     expect(text.retryable).toBe(true)
+  })
+})
+
+describe('streamHttp', () => {
+  const parse = async function* (response: Response): AsyncGenerator<ProviderChunk> {
+    yield { type: 'text-delta', text: await response.text() }
+    yield { type: 'finish', reason: 'stop' }
+  }
+
+  it('gives the chunks of the parser for a success', async () => {
+    const fetch = async () => new Response('hi')
+    expect(await collect(streamHttp(fetch, 'https://x.test/', {}, parse))).toEqual([
+      { type: 'text-delta', text: 'hi' },
+      { type: 'finish', reason: 'stop' },
+    ])
+  })
+
+  it('gives an error chunk for an HTTP error, with the wait of a rate limit', async () => {
+    const limited = async () =>
+      new Response('{"error":{"message":"Too Many Requests"}}', {
+        status: 429,
+        headers: { 'retry-after': '3' },
+      })
+    expect(await collect(streamHttp(limited, 'https://x.test/', {}, parse))).toEqual([
+      { type: 'error', message: 'HTTP 429: Too Many Requests', retryAfterMs: 3000 },
+      { type: 'finish', reason: 'error' },
+    ])
+    const busy = async () => new Response('busy', { status: 503 })
+    expect(await collect(streamHttp(busy, 'https://x.test/', {}, parse))).toEqual([
+      { type: 'error', message: 'HTTP 503: busy', retryAfterMs: 0 },
+      { type: 'finish', reason: 'error' },
+    ])
+    const denied = async () => new Response('{"error":{"message":"bad key"}}', { status: 401 })
+    expect(await collect(streamHttp(denied, 'https://x.test/', {}, parse))).toEqual([
+      { type: 'error', message: 'HTTP 401: bad key' },
+      { type: 'finish', reason: 'error' },
+    ])
+  })
+
+  it('gives an error chunk that it can try again for a network failure', async () => {
+    const down = () => Promise.reject(new TypeError('fetch failed'))
+    expect(await collect(streamHttp(down, 'https://x.test/', {}, parse))).toEqual([
+      { type: 'error', message: 'fetch failed', retryAfterMs: 0 },
+      { type: 'finish', reason: 'error' },
+    ])
+  })
+
+  it('throws an abort, and gives an error chunk when the parser fails', async () => {
+    const aborted = () => {
+      const error = new Error('aborted')
+      error.name = 'AbortError'
+      return Promise.reject(error)
+    }
+    await expect(collect(streamHttp(aborted, 'https://x.test/', {}, parse))).rejects.toThrow(
+      'aborted',
+    )
+    const broken = async function* (): AsyncGenerator<ProviderChunk> {
+      yield { type: 'text-delta', text: 'a' }
+      throw new SyntaxError('Unexpected token')
+    }
+    expect(
+      await collect(streamHttp(async () => new Response('x'), 'https://x.test/', {}, broken)),
+    ).toEqual([
+      { type: 'text-delta', text: 'a' },
+      { type: 'error', message: 'Unexpected token' },
+      { type: 'finish', reason: 'error' },
+    ])
   })
 })
