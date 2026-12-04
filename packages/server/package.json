@@ -42,6 +42,7 @@
     "@dovetail-ts/server": "^1.0.0",
     "@foreman-ts/core": "workspace:*",
     "@foreman-ts/machines": "workspace:*",
+    "@foreman-ts/memory": "workspace:*",
     "@foreman-ts/protocol": "workspace:*",
     "@foreman-ts/registry": "workspace:*",
     "@hono/node-server": "^2.1.11",

@@ -28,6 +28,7 @@ import type { Vault } from './vault'
 import { DEFAULT_MAX_ATTACHMENT_BYTES, MemoryAttachmentStore } from './attachments'
 import type { AttachmentStore } from './attachments'
 import type { SnapshotStore } from './snapshots'
+import type { MemoryStore } from '@foreman-ts/memory'
 
 /** The path of the Dovetail routes in the app. */
 export const DOVETAIL_PATH = '/foreman/dovetail'
@@ -75,6 +76,11 @@ export interface ForemanServerOptions {
   prices?: PriceTable
   /** Where the snapshots of the machines stay, for a restart (ADR 0124). Default: memory. */
   snapshots?: SnapshotStore
+  /**
+   * The memory store of the agents (ADR 0125). With it, each core Agent recalls and writes
+   * memories in the scope of its session and user, unless the agent has `config.memory: false`.
+   */
+  memory?: MemoryStore
   /** Where the bytes of the attachments stay. Default: memory. */
   attachments?: AttachmentStore
   /** The largest attachment, in bytes. Default 10 MiB. */
@@ -134,6 +140,7 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
       : { clientToolTimeoutMs: options.clientToolTimeoutMs }),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
     ...(options.snapshots === undefined ? {} : { snapshots: options.snapshots }),
+    ...(options.memory === undefined ? {} : { memory: options.memory }),
   })
   bridge.onEvent(event => {
     void dispatchHooks(

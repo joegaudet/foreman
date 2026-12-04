@@ -7,6 +7,8 @@
 // with FakeProvider.
 import { SessionMachine, ToolCallMachine, TurnMachine, restoreMachine } from '@foreman-ts/machines'
 import type { MachineSnapshot } from '@switchyard-ts/core'
+import { withMemory } from '@foreman-ts/memory'
+import type { MemoryStore } from '@foreman-ts/memory'
 import { SESSION_STATES, TOOL_CALL_STATES, TURN_STATES } from '@foreman-ts/protocol'
 import type {
   HumanKind,
@@ -116,6 +118,8 @@ export interface RuntimeOptions {
   prices?: PriceTable
   /** Where the snapshots of the machines stay, for a restart (ADR 0124). Default: memory. */
   snapshots?: SnapshotStore
+  /** The memory of the core Agents (ADR 0072, ADR 0125). Without it, agents have no memory. */
+  memory?: MemoryStore
   onError?(error: unknown): void
 }
 
@@ -724,7 +728,19 @@ export class SessionRuntime {
           return result.result
         },
       }))
-      const agent = await agents(record, { tools, session, registry: this.#options.registry })
+      const made = await agents(record, { tools, session, registry: this.#options.registry })
+      const memory = this.#options.memory
+      // Memory is on when the host gives a store, unless the agent has `config.memory: false`.
+      const agent =
+        memory === undefined || record.attributes.config['memory'] === false
+          ? made
+          : withMemory(made, {
+              store: memory,
+              scope: {
+                session: sessionId,
+                ...(context.user === null ? {} : { user: context.user }),
+              },
+            })
       const history = providerHistory(await this.#history(sessionId, turn.id))
       const events = agent.run(
         { turnId: turn.id, history },
