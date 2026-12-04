@@ -178,6 +178,11 @@ describe('AiSdkAgent', () => {
     expect(second).toContain('From Foreman.')
   })
 
+  it('refuses Foreman tools with an agent that cannot take them', () => {
+    const agent = new ToolLoopAgent({ model: new MockLanguageModelV4({}), tools: { lookup } })
+    expect(() => new AiSdkAgent({ name: 'ai', agent, tools: [contractTool()] })).toThrow(/function/)
+  })
+
   it('stops the SDK agent when the turn stops during an approval', async () => {
     const mock = new MockLanguageModelV4({
       doStream: [stream(callParts), stream(textParts('Never.'))],

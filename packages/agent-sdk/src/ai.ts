@@ -107,6 +107,8 @@ export class AiSdkAgent implements Agent {
   readonly config: AiSdkAgentConfig
 
   constructor(config: AiSdkAgentConfig) {
+    if ((config.tools?.length ?? 0) > 0 && typeof config.agent !== 'function')
+      throw new Error('AiSdkAgent: give `agent` as a function of the tools to use Foreman tools')
     this.name = config.name
     this.config = config
   }
