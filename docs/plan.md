@@ -391,3 +391,18 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
 - 2026-12-04, M9 (ADR 0059): `foreman bridge` joins the room of each session with `since: c0`,
   and polls for new sessions. It runs only the calls of `bridge` tools of its module that are
   still `running`.
+- 2026-12-04, M8 (ADR 0050): `foreman-harness` is a Rack app of the HTTP API with the rules of
+  the Node server, and `foreman-rails` is an engine whose endpoint is that app. The Gemfiles
+  take `dovetail` and `dovetail-rails` from `.vendor/src/dovetail/ruby/` until they are on
+  rubygems.org. The policy hook is Pundit-style (`index?` … `join?`, `write?` for `send`) and
+  does not need the `pundit` gem. Ruby has no agent loop: `run_turn` is a host hook.
+- 2026-12-04, M8 (ADR 0051): the Rails engine and the FastAPI package keep each resource in one
+  table, `foreman_records` (type, id, JSON payload).
+- 2026-12-04, M8 (ADR 0052): `foreman-fastapi` gives one `APIRouter`; the hooks are synchronous
+  and run in the thread pool.
+- 2026-12-04, M8 (ADR 0053): Dovetail has no Python package, so `foreman-fastapi` has a small
+  Dovetail server (no notifications) with SSE and WebSocket routes.
+- 2026-12-04, M8 (ADR 0054): the gem and the package check bodies with a copy of the OpenAPI
+  schemas and a small checker in Ajv order. Ruby and Python runners run the conformance cases in
+  process against the Rails engine and the FastAPI app. CI installs the gems and the FastAPI
+  package before the gate.

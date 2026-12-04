@@ -8,7 +8,9 @@ volta run --node 24.11.1 pnpm gate     # or: pnpm gate, when Node 24 is the defa
 
 CI (`.github/workflows/ci.yml`) runs `pnpm gate` and no other check, so a green local gate is a
 green CI. Before the gate, CI only installs: Node 24.11.1, pnpm, Ruby 3.3, Python 3.11, the
-vendor link of Dovetail and the npm packages. `scripts/gate.test.mjs` checks that CI runs no
+vendor link of Dovetail, the gems of `ruby/foreman-harness` and `ruby/foreman-rails`
+(`bundle install --gemfile …`), `python/foreman-fastapi` with its `test` extra (`pip install -e`)
+and the npm packages. `scripts/gate.test.mjs` checks that CI runs no
 other check, and that this file lists each step.
 
 The gate needs no network, no Docker and no keys. Tests use recorded fixtures, `FakeProvider`,
@@ -21,8 +23,12 @@ end of this file.
 2. Run `node scripts/vendor-link.mjs`. It builds the Dovetail packages at the pinned commit
    into `.vendor/` (see "Dependencies that are not on npm yet" in `docs/plan.md`). It needs git
    and the network. `pnpm install` fails until `.vendor/` has the packages.
-3. Run `pnpm install`.
-4. Run `pnpm preflight`. It reports Node, pnpm, Ruby, Python, Chrome, Docker and the vendor
+3. Run `bundle install --gemfile ruby/foreman-harness/Gemfile`,
+   `bundle install --gemfile ruby/foreman-rails/Gemfile` and
+   `python3 -m pip install -e 'python/foreman-fastapi[test]'`. The Gemfiles take Dovetail from
+   `.vendor/src/dovetail`, so run them after the vendor link.
+4. Run `pnpm install`.
+5. Run `pnpm preflight`. It reports Node, pnpm, Ruby, Python, Chrome, Docker and the vendor
    link, and fails when a required tool is missing.
 
 The Ember tests and the guide tests run in headless Chrome (`testem.cjs`). `CHROME_BIN` names a
@@ -34,22 +40,18 @@ Chrome or Chromium. With no `CHROME_BIN`, the tests use a Playwright Chromium in
 The gate runs the steps in this order and stops at the first step that fails. At the end, it
 shows a summary with `pass` or `FAIL` for each step.
 
-| Step          | Command             | What it checks                                                                                                                                                                                                                                               |
-| ------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `format`      | `pnpm format:check` | Prettier, on all files that `.prettierignore` does not exclude.                                                                                                                                                                                              |
-| `build`       | `pnpm build`        | Each package builds, in dependency order: `tsc --build` writes the declarations, `tsup` writes the JavaScript.                                                                                                                                               |
-| `lint`        | `pnpm lint`         | ESLint, with type information for the packages and the Ember rules for `.gts`.                                                                                                                                                                               |
-| `typecheck`   | `pnpm typecheck`    | `tsc --build`, the tools project (tests and configs), and `ember-tsc` in `test-app` and `docs-app`.                                                                                                                                                          |
-| `unit`        | `pnpm test`         | Vitest (`packages/*/tests`), with the Switchyard model tests of the machines, and the script tests (`scripts/*.test.mjs`).                                                                                                                                   |
-| `ember`       | `pnpm test:ember`   | The render tests and the Jig story tests of `test-app`, in Chrome. Each story runs its play function and an axe audit in the light and the dark theme.                                                                                                       |
-| `guide`       | `pnpm test:guide`   | The guide tests of `docs-app`, in Chrome: each page renders and passes an axe audit.                                                                                                                                                                         |
-| `ruby`        | `pnpm test:ruby`    | The Ruby reader of the conformance suite (`packages/conformance/ruby`): the cases load and pass the case check, and the matcher passes `fixtures/matcher.json`.                                                                                              |
-| `python`      | `pnpm test:python`  | The Python reader of the conformance suite (`packages/conformance/python`): the same checks as the Ruby step.                                                                                                                                                |
-| `conformance` | `pnpm conformance`  | The conformance suite (`packages/conformance/suite`): each case is an operation of the OpenAPI document, `parseEvent` passes the event fixtures, the matcher fixture, and each case passes against the Node server in process (`node-server.suite.test.ts`). |
-
-Wave 4 adds the specs of the gems to the `ruby` step and the tests of the FastAPI package to
-the `python` step. Milestones M3 and M8 add the runs of the cases against the Node server, the
-Rails engine and the FastAPI app to the `conformance` step.
+| Step          | Command             | What it checks                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format`      | `pnpm format:check` | Prettier, on all files that `.prettierignore` does not exclude.                                                                                                                                                                                                                                                                                                                                               |
+| `build`       | `pnpm build`        | Each package builds, in dependency order: `tsc --build` writes the declarations, `tsup` writes the JavaScript.                                                                                                                                                                                                                                                                                                |
+| `lint`        | `pnpm lint`         | ESLint, with type information for the packages and the Ember rules for `.gts`.                                                                                                                                                                                                                                                                                                                                |
+| `typecheck`   | `pnpm typecheck`    | `tsc --build`, the tools project (tests and configs), and `ember-tsc` in `test-app` and `docs-app`.                                                                                                                                                                                                                                                                                                           |
+| `unit`        | `pnpm test`         | Vitest (`packages/*/tests`), with the Switchyard model tests of the machines, and the script tests (`scripts/*.test.mjs`).                                                                                                                                                                                                                                                                                    |
+| `ember`       | `pnpm test:ember`   | The render tests and the Jig story tests of `test-app`, in Chrome. Each story runs its play function and an axe audit in the light and the dark theme.                                                                                                                                                                                                                                                        |
+| `guide`       | `pnpm test:guide`   | The guide tests of `docs-app`, in Chrome: each page renders and passes an axe audit.                                                                                                                                                                                                                                                                                                                          |
+| `ruby`        | `pnpm test:ruby`    | The Ruby reader and runner of the conformance suite (`packages/conformance/ruby`), and the specs of `foreman-harness` and `foreman-rails`.                                                                                                                                                                                                                                                                    |
+| `python`      | `pnpm test:python`  | The Python reader and runner of the conformance suite (`packages/conformance/python`), and the tests of `foreman-fastapi`.                                                                                                                                                                                                                                                                                    |
+| `conformance` | `pnpm conformance`  | The conformance suite (`packages/conformance/suite`): each case is an operation of the OpenAPI document, `parseEvent` passes the event fixtures, the matcher fixture, and each case passes against the Node server in process (`node-server.suite.test.ts`), the Rails engine (`ruby/foreman-rails/conformance`) and the FastAPI app (`python/foreman-fastapi/conformance`), in process, on SQLite in memory. |
 
 To run the gate from one step to the end, use `--from`:
 

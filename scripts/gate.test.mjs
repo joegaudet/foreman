@@ -3,6 +3,14 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { STEPS, stepsFrom } from './gate.mjs'
 
+// The commands that CI may run before the gate: they only install (docs/gate.md).
+const INSTALLS = [
+  'node scripts/vendor-link.mjs',
+  'bundle install --gemfile ruby/foreman-harness/Gemfile',
+  'bundle install --gemfile ruby/foreman-rails/Gemfile',
+  "python -m pip install -e 'python/foreman-fastapi[test]'",
+]
+
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 test('the gate runs the ten steps of docs/gate.md, in order', () => {
@@ -54,7 +62,7 @@ test('CI runs the gate and no other check', () => {
     'CI runs a pnpm check that the gate does not run',
   )
   assert.deepEqual(
-    runs.filter(run => !/^pnpm (install|gate)/.test(run) && run !== 'node scripts/vendor-link.mjs'),
+    runs.filter(run => !/^pnpm (install|gate)/.test(run) && !INSTALLS.includes(run)),
     [],
     'CI runs a command that is not the install, the vendor link or the gate',
   )

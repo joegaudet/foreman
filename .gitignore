@@ -18,3 +18,5 @@ docs/site/guide/
 docs/site/404.html
 test-app/dist-jig/
 docs/site/stories/
+# `pip install -e` of the FastAPI package.
+*.egg-info/
