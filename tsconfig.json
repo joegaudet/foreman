@@ -8,6 +8,11 @@
     { "path": "./packages/provider-anthropic" },
     { "path": "./packages/provider-ollama" },
     { "path": "./packages/provider-openai" },
+    { "path": "./packages/skills" },
+    { "path": "./packages/store-browser" },
+    { "path": "./packages/store-fs" },
+    { "path": "./packages/store-http" },
+    { "path": "./packages/store-sql" },
     { "path": "./packages/test-support" }
   ]
 }

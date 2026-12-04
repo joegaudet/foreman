@@ -24,6 +24,7 @@
     "test:python": "python3 -m unittest discover -s packages/conformance/python -p 'test_*.py' -t packages/conformance/python",
     "conformance": "vitest run --config packages/conformance/vitest.config.ts",
     "test:live:conformance": "node packages/conformance/dist/cli.js",
+    "test:live:store-sql": "pnpm --filter @foreman-ts/store-sql test:live:postgres",
     "clean": "rm -rf packages/*/dist packages/*/declarations packages/*/*.tsbuildinfo test-app/dist test-app/dist-jig docs-app/dist",
     "changeset": "changeset",
     "guide:build": "pnpm --filter docs-app build",

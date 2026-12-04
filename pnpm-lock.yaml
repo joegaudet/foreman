@@ -467,6 +467,98 @@ importers:
         specifier: ^8.5.1
         version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
 
+  packages/skills:
+    dependencies:
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+    devDependencies:
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/store-browser:
+    dependencies:
+      '@foreman-ts/skills':
+        specifier: workspace:*
+        version: link:../skills
+      idb:
+        specifier: ^8.0.4
+        version: 8.0.4
+    devDependencies:
+      fake-indexeddb:
+        specifier: ^6.2.8
+        version: 6.2.8
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/store-fs:
+    dependencies:
+      '@foreman-ts/skills':
+        specifier: workspace:*
+        version: link:../skills
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.11
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/store-http:
+    dependencies:
+      '@foreman-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@foreman-ts/skills':
+        specifier: workspace:*
+        version: link:../skills
+      '@foreman-ts/store-fs':
+        specifier: workspace:*
+        version: link:../store-fs
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.11
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+
+  packages/store-sql:
+    dependencies:
+      '@foreman-ts/skills':
+        specifier: workspace:*
+        version: link:../skills
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.6.1
+        version: 0.6.1
+      '@types/better-sqlite3':
+        specifier: ^9.6.0
+        version: 9.6.0
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
+      vitest:
+        specifier: ^5.0.4
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1))
+
   packages/test-support:
     dependencies:
       '@foreman-ts/protocol':
