@@ -36,7 +36,14 @@ bin/rails db:migrate
 | `policy`                | A policy class (`index?`, `show?`, `create?`, `update?`, `destroy?`, `join?`, `write?`), or a callable that gives the class of a resource. |
 | `authorize`             | Or a plain hook: `authorize(principal, action, resource)`.                                                                                 |
 | `rate_limiter`          | A `Foreman::Harness::RateLimiter`.                                                                                                         |
-| `run_turn`              | `run_turn(turn, session_id)` starts an agent turn. With no hook, it fails.                                                                 |
+| `run_turn`              | `run_turn(turn, session_id)` replaces the built-in agent loop (ADR 0130).                                                                  |
+| `provider_for`          | `provider_for(agent, provider)` gives the provider of the built-in loop. With none and no `vault`, an agent turn fails.                    |
+| `vault`                 | A `Foreman::Harness::Vault`. With no `provider_for`, the `provider` resource and its `credentialRef` choose the provider.                  |
+| `tools`                 | `{ name => callable(arguments) }` for the tools with `execution: server`.                                                                  |
+| `webhooks`              | A `Foreman::Harness::Webhooks` (allow list, signature) for the webhook tools and the hooks of the registry.                                |
+| `prices`                | `{ model => { "input", "output", "cacheRead", "cacheWrite" } }` in USD for each million tokens, for the cost totals.                       |
+| `spawn`                 | Runs a turn in the background. Default: a thread in the Rails executor.                                                                    |
+| `contents`              | The store of the attachment bytes (`get`, `put`, `delete`). Default: memory, for one process (ADR 0135).                                   |
 | `on_answer`, `on_error` | `on_answer(approval, approved)` and `on_error(error)`.                                                                                     |
 | `store`                 | Another record store. Default: the ActiveRecord store.                                                                                     |
 | `install_dovetail`      | False to keep the Dovetail hooks of the host. Default: true.                                                                               |

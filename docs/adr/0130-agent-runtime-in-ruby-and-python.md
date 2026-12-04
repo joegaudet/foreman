@@ -23,7 +23,8 @@ two languages must have the same rules, so that the same conformance cases pass 
   `execution: webhook`), `tracer`, `prices` and `spawn` (runs a block in the background;
   default: a new thread). The API uses the runtime when the host gives no `run_turn` hook.
   `run_turn` stays a hook that replaces the loop.
-- **The provider interface.** `provider.chat(request, cancel) { |text| … }` gives
+- **The provider interface.** `provider.chat(request, cancel) { |text| … }` (Ruby) and
+  `provider.chat(request, cancel, on_text)` (Python) give
   `{ "parts", "stopReason", "usage" }`. The request has `model`, `system`, `messages` (each
   `{ "role", "parts" }`) and `tools` (`name`, `description`, `inputSchema`). The parts are the
   message parts of the protocol, plus `{ "type": "tool-use", "id", "name", "arguments" }` for a
@@ -65,6 +66,12 @@ two languages must have the same rules, so that the same conformance cases pass 
 
 ## Consequences
 
-The Ruby and Python servers run agent turns with no host code. The machine events of a turn go
+The Ruby and Python servers run agent turns with no host code. The Ruby loop gives the model
+the full history of the session (text, thinking, tool calls and results). The Python loop
+gives only the text of the earlier turns (a marked shortcut). In the conformance runs on one
+server, the tests delete the agents of a case before the next case, because many cases name
+their agent `agent` and a registry name is unique. The Rails test app shares one pinned
+SQLite connection between the threads (`pin_connection!`), because each SQLite connection in
+memory is a new database. The machine events of a turn go
 to the room of its session, as in the Node server. A turn that waits for an approval waits in
 its thread; after a restart, the runtime does not resume it (the resources keep the states).

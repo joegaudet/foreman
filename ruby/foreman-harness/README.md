@@ -18,18 +18,25 @@ api = Foreman::Harness::Api.new(
 map("/foreman") { run api }
 ```
 
-| Part                                   |                                                                       |
-| -------------------------------------- | --------------------------------------------------------------------- |
-| `Foreman::Harness::Protocol`           | The version negotiation and the error documents.                      |
-| `Foreman::Harness::Events.parse_event` | The trust boundary of the session events.                             |
-| `Foreman::Harness::Schema`             | The checks of the bodies and the attributes (`data/schemas.json`).    |
-| `Foreman::Harness::Resources`          | The resource service, with the rules of the registry.                 |
-| `Foreman::Harness::Api`                | The Rack app of the HTTP API, with the same rules as the Node server. |
-| `Foreman::Harness::RateLimiter`        | Token buckets for each user, each API key and the registry writes.    |
-| `Foreman::Harness::Bridge`             | The session rooms on a `Dovetail::Server` (ADR 0026).                 |
+| Part                                   |                                                                             |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| `Foreman::Harness::Protocol`           | The version negotiation and the error documents.                            |
+| `Foreman::Harness::Events.parse_event` | The trust boundary of the session events.                                   |
+| `Foreman::Harness::Schema`             | The checks of the bodies and the attributes (`data/schemas.json`).          |
+| `Foreman::Harness::Resources`          | The resource service, with the rules of the registry.                       |
+| `Foreman::Harness::Api`                | The Rack app of the HTTP API, with the same rules as the Node server.       |
+| `Foreman::Harness::RateLimiter`        | Token buckets for each user, each API key and the registry writes.          |
+| `Foreman::Harness::Bridge`             | The session rooms on a `Dovetail::Server` (ADR 0026).                       |
+| `Foreman::Harness::Machines`           | The session, turn and tool-call machines (ADR 0130).                        |
+| `Foreman::Harness::Runtime`            | The built-in agent loop, stop, approvals and budgets (ADR 0130).            |
+| `Foreman::Harness::AnthropicProvider`  | The Anthropic Messages API over HTTP. `OpenAIProvider`: Chat Completions.   |
+| `Foreman::Harness::Vault`              | Secrets with AES-256-GCM, in the format of the Node vault (ADR 0131).       |
+| `Foreman::Harness::Webhooks`, `Hooks`  | Signed webhook calls with an allow list, and the registry hooks (ADR 0131). |
 
-The other hooks of `Api`: `run_turn(turn, session_id)` starts an agent turn (with no hook, an
-agent turn fails), `on_answer(approval, approved)` and `on_error(error)`.
+The other hooks of `Api`: `run_turn(turn, session_id)` replaces the loop of `runtime:` (with
+neither, an agent turn fails), `on_answer(approval, approved)` and `on_error(error)`. `contents:`
+keeps the bytes of the attachments (ADR 0135). A list takes `page[size]` and `page[after]` and
+gives `links.next` (ADR 0132).
 
 ## OpenTelemetry
 
@@ -41,7 +48,10 @@ With no tracer, the API makes no span.
 - `<method> <route>` (kind `:server`), for each request, as `GET /foreman/sessions/{id}`:
   `http.request.method`, `http.route`, `url.path`, `http.response.status_code`,
   `foreman.resource.type`, and `error.type` for a 5xx answer.
-- `invoke_agent <agent>` (kind `:internal`), for each call of the `run_turn` hook:
+- `chat <model>` (kind `:client`) for each model call of the built-in loop, with the usage, and
+  `execute_tool <tool>` (kind `:internal`) for each tool run. The tests use the real
+  `opentelemetry-sdk` gem with an exporter in memory (ADR 0134).
+- `invoke_agent <agent>` (kind `:internal`), for each agent turn of the loop and each call of the `run_turn` hook:
   `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.agent.id`, `gen_ai.conversation.id`,
   `gen_ai.request.model`, `foreman.turn.id`, and `foreman.turn.state` after the hook. An
   error of the hook puts its class in `error.type`. The span ends when the hook returns: a hook
