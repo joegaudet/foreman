@@ -95,6 +95,33 @@ module Foreman
         problem && "#{problem.instance.empty? ? '/' : problem.instance} #{problem.message}"
       end
 
+      # Checks the arguments of a tool call against the JSON Schema of the tool (ADR 0110,
+      # ADR 0193). Gives nil, or the error for the model, in the words of the Node server. It names
+      # only the first problem. A schema that this checker cannot read gives no check.
+      def tool_arguments_problem(name, schema, arguments)
+        return nil unless schema.is_a?(Hash)
+
+        problem = begin
+          validate(schema, arguments, "")
+        rescue StandardError
+          nil
+        end
+        return nil unless problem
+
+        "The arguments of the tool #{name} are not valid: #{tool_problem(problem)}. " \
+          "Correct the arguments and call the tool again."
+      end
+
+      def tool_problem(problem)
+        where = problem.instance.empty? ? "the arguments" : problem.instance
+        property = problem.pointer.split("/").last
+        case problem.keyword
+        when "required" then "#{where} must have the property \"#{property}\""
+        when "additionalProperties" then "#{where} must not have the property \"#{property}\""
+        else "#{where} #{problem.message}"
+        end
+      end
+
       def invalid(problem)
         field = problem.pointer.split("/").last || ""
         reason = problem.keyword == "additionalProperties" ? "is not writable" : problem.message

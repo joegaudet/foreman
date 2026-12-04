@@ -78,6 +78,33 @@ def relationships(type_):
     return out
 
 
+def tool_arguments_problem(name, rules, arguments):
+    """Checks the arguments of a tool call against the JSON Schema of the tool (ADR 0110, ADR 0193).
+
+    Gives None, or the error for the model, in the words of the Node server. It names only the
+    first problem. A schema that this checker cannot read gives no check.
+    """
+    if not isinstance(rules, dict):
+        return None
+    try:
+        problem = validate(rules, arguments, "")
+    except Exception:  # A schema that this checker cannot read gives no check, as in Node.
+        return None
+    if problem is None:
+        return None
+    return f"The arguments of the tool {name} are not valid: {_tool_problem(problem)}. Correct the arguments and call the tool again."
+
+
+def _tool_problem(problem):
+    where = problem.instance or "the arguments"
+    prop = problem.pointer.split("/")[-1]
+    if problem.keyword == "required":
+        return f'{where} must have the property "{prop}"'
+    if problem.keyword == "additionalProperties":
+        return f'{where} must not have the property "{prop}"'
+    return f"{where} {problem.message}"
+
+
 def _invalid(problem):
     field = problem.pointer.split("/")[-1]
     reason = "is not writable" if problem.keyword == "additionalProperties" else problem.message

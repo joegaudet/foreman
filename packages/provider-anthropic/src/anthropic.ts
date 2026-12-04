@@ -22,10 +22,18 @@ export interface AnthropicProviderOptions {
   maxTokens?: number
   /** The time to live of each cache breakpoint. The default of the API is 5 minutes. */
   cacheTtl?: '5m' | '1h'
+  /**
+   * Extended thinking. `{ budgetTokens }` sends `{ type: 'enabled', budget_tokens }` (the budget
+   * must be at least 1024 and below the max tokens). `'adaptive'` sends `{ type: 'adaptive' }`,
+   * for the models that refuse a budget. With thinking, the request has no `temperature`.
+   */
+  thinking?: AnthropicThinking
   /** More headers, for example `anthropic-beta`. */
   headers?: Record<string, string>
   fetch?: FetchLike
 }
+
+export type AnthropicThinking = { budgetTokens: number } | 'adaptive'
 
 interface CacheControl {
   type: 'ephemeral'
@@ -55,6 +63,7 @@ export interface AnthropicBody {
   max_tokens: number
   stream: true
   temperature?: number
+  thinking?: { type: 'enabled'; budget_tokens: number } | { type: 'adaptive' }
   system?: { type: 'text'; text: string; cache_control?: CacheControl }[]
   tools?: { name: string; description: string; input_schema: JsonObject }[]
   messages: { role: 'user' | 'assistant'; content: AnthropicBlock[] }[]
@@ -86,7 +95,7 @@ function block(part: ContentPart): AnthropicBlock | null {
 /** Maps a request of the contract to the body of a Messages API request. */
 export function toAnthropicBody(
   request: ProviderRequest,
-  options: { maxTokens?: number; cacheTtl?: '5m' | '1h' } = {},
+  options: { maxTokens?: number; cacheTtl?: '5m' | '1h'; thinking?: AnthropicThinking } = {},
 ): AnthropicBody {
   const cache: CacheControl = options.cacheTtl
     ? { type: 'ephemeral', ttl: options.cacheTtl }
@@ -102,7 +111,17 @@ export function toAnthropicBody(
       return { role: message.role, content }
     }),
   }
-  if (request.temperature !== undefined) body.temperature = request.temperature
+  const thinking = options.thinking
+  if (thinking === 'adaptive') body.thinking = { type: 'adaptive' }
+  else if (thinking) {
+    if (thinking.budgetTokens >= body.max_tokens)
+      throw new Error(
+        `The thinking budget (${thinking.budgetTokens}) must be below the max tokens (${body.max_tokens}).`,
+      )
+    body.thinking = { type: 'enabled', budget_tokens: thinking.budgetTokens }
+  }
+  // The API refuses a temperature together with thinking.
+  if (request.temperature !== undefined && !thinking) body.temperature = request.temperature
   if (request.system?.length)
     body.system = request.system.map(item => ({
       type: 'text',
@@ -243,6 +262,7 @@ export class AnthropicProvider implements Provider {
     const body = toAnthropicBody(request, {
       ...(settings.maxTokens === undefined ? {} : { maxTokens: settings.maxTokens }),
       ...(settings.cacheTtl ? { cacheTtl: settings.cacheTtl } : {}),
+      ...(settings.thinking ? { thinking: settings.thinking } : {}),
     })
     const init: RequestInit = {
       method: 'POST',

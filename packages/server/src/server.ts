@@ -103,7 +103,7 @@ export interface ForemanServer {
   dovetail: DovetailServer<Principal>
   /** The token and cost totals of the agent turns (ADR 0066). */
   costs: CostTracker
-  /** Closes each Dovetail connection. */
+  /** Closes each Dovetail connection, and the agents that the sessions keep (ADR 0195). */
   close(): void
 }
 
@@ -192,7 +192,10 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
     bridge,
     dovetail: bridge.dovetail,
     costs,
-    close: () => bridge.close(),
+    close: () => {
+      bridge.close()
+      void runtime.closeAgents()
+    },
   }
 }
 

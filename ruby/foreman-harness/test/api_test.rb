@@ -144,7 +144,7 @@ class ApiTest < Minitest::Test
     assert_equal [%w[t2], nil], [json["data"].map { |r| r["attributes"]["name"] }, json.dig("links", "next")]
     assert_equal 3, request("GET", "/foreman/tools")[2]["data"].length
     status, _, json = request("GET", "/foreman/tools?page%5Bsize%5D=0")
-    assert_equal [400, "/page[size]"], [status, json["errors"][0]["source"]["parameter"]]
+    assert_equal [400, "page[size]"], [status, json["errors"][0]["source"]["parameter"]]
   end
 
   def test_a_list_takes_a_filter_of_relationships

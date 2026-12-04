@@ -79,6 +79,24 @@ class RuntimeTest < Minitest::Test
     assert(@events.any? { |event| event["type"] == "token.delta" && event["text"] == "Hi" })
   end
 
+  def test_bad_arguments_fail_the_call_before_the_approval
+    provider = ListProvider.new([use("echo")])
+    runs = 0
+    runtime(provider, tools: { "echo" => ->(_) { runs += 1 } })
+    echo = create("tool", { "name" => "echo", "approval" => "ask", "execution" => "server",
+                            "inputSchema" => { "type" => "object", "properties" => { "x" => { "type" => "string" } },
+                                               "required" => ["x"] } })
+    turn, = start(tools: [echo])
+    error = "The arguments of the tool echo are not valid: /x must be string. Correct the arguments and call the tool again."
+    call = @resources.list("tool-call", { "turn" => turn["id"] }).first
+    assert_equal ["failed", error], [call["attributes"]["state"], call["attributes"]["error"]]
+    assert_equal 0, runs
+    assert_empty @resources.list("approval", {})
+    assert_equal "done", turn["attributes"]["state"]
+    assert_equal [{ "type" => "tool-result", "toolCall" => call["id"], "result" => nil, "error" => error }],
+                 provider.requests.last["messages"][1]["parts"]
+  end
+
   def test_the_policy_deny_and_an_unknown_tool_deny_the_call
     runtime(ListProvider.new([use("rm"), use("nope")]))
     turn, = start(tools: [tool("rm", "deny")])
@@ -165,11 +183,13 @@ class RuntimeTest < Minitest::Test
     runtime(ListProvider.new([use("rows")]), webhooks: webhooks)
     hook_tool = create("tool", { "name" => "rows", "approval" => "auto", "execution" => "webhook",
                                  "webhookUrl" => "https://tools.test/rows" })
-    turn, = start(tools: [hook_tool])
+    turn, session = start(tools: [hook_tool])
     call = @resources.list("tool-call", { "turn" => turn["id"] }).first
     assert_equal({ "rows" => 2 }, call["attributes"]["result"])
     assert_equal "https://tools.test/rows", posted.first[0]
-    assert_equal({ "x" => 1 }, posted.first[1]["arguments"])
+    # The body of the Node server (ADR 0194).
+    assert_equal({ "session" => session["id"], "turn" => turn["id"], "toolCall" => call["id"], "name" => "rows",
+                   "arguments" => { "x" => 1 } }, posted.first[1])
   end
 
   # ADR 0105: the pairing rule of modelHistory. A stopped turn left a call with no result.

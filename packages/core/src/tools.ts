@@ -84,6 +84,22 @@ function compile(schema: JsonObject): ValidateFunction | null {
   return validate
 }
 
+/**
+ * Checks the arguments of a call against the JSON Schema of its tool (ADR 0110). Gives null when
+ * they are valid (or the schema does not compile), or the error for the model. The Node server
+ * uses it for the `runTurn` seam (ADR 0193).
+ */
+export function checkToolArguments(
+  name: string,
+  schema: JsonObject,
+  args: JsonObject,
+): string | null {
+  const validate = compile(schema)
+  if (!validate || validate(args)) return null
+  const problems = (validate.errors ?? []).map(problemOf).join('; ')
+  return `The arguments of the tool ${name} are not valid: ${problems}. Correct the arguments and call the tool again.`
+}
+
 function fetchOutputTool(trim: TrimOptions): Tool {
   return {
     name: FETCH_OUTPUT_TOOL,
@@ -109,7 +125,6 @@ function fetchOutputTool(trim: TrimOptions): Tool {
 
 export class ToolRouter {
   #tools = new Map<string, Tool>()
-  #checks = new Map<string, ValidateFunction | null>()
   #trim: TrimOptions | undefined
 
   constructor(tools: readonly Tool[] = [], options: ToolRouterOptions = {}) {
@@ -146,12 +161,7 @@ export class ToolRouter {
    */
   check(call: ToolCallRequest): string | null {
     const tool = this.#tools.get(call.name)
-    if (!tool) return null
-    if (!this.#checks.has(tool.name)) this.#checks.set(tool.name, compile(tool.inputSchema))
-    const validate = this.#checks.get(tool.name)
-    if (!validate || validate(call.arguments)) return null
-    const problems = (validate.errors ?? []).map(problemOf).join('; ')
-    return `The arguments of the tool ${tool.name} are not valid: ${problems}. Correct the arguments and call the tool again.`
+    return tool ? checkToolArguments(tool.name, tool.inputSchema, call.arguments) : null
   }
 
   async run(call: ToolCallRequest, context: ToolContext): Promise<ToolOutcome> {

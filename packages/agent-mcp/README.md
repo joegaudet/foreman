@@ -28,6 +28,12 @@ await client.close()
 - `connectMcp(config, options)` starts a stdio server (`command`, `args`, and `env`, `cwd`,
   `stderr` in the options) or connects to a Streamable HTTP server (`url`, and `fetch` and
   `headers` in the options).
+- **Browser and Node.** The stdio transport starts a child process, so it needs Node.
+  `@foreman-ts/agent-mcp/node` has it. In Node, `@foreman-ts/agent-mcp` gives the Node entry
+  too (the `node` export condition), so an old import keeps stdio. In a browser (or another
+  bundle with no `node` condition), the main entry has no stdio: `connectMcp` and
+  `createTransport` throw `McpError` for a stdio config (ADR 0192). Use
+  `@foreman-ts/agent-mcp/node` in a Node file when the bundler does not set `node`.
 - `McpClient.connect(transport)` takes any transport of the SDK, as `InMemoryTransport` in a
   test.
 - The lists follow the cursor of each page.

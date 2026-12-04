@@ -11,3 +11,4 @@ follow the documented stream format. They are not from a live account, and they 
 | `overloaded.sse`  | An `error` event (overloaded) after the first text.                                  |
 | `max-tokens.sse`  | An answer that stops at the token limit.                                             |
 | `rate-limit.json` | The body of a 429 answer.                                                            |
+| `thinking.sse`    | An answer to a request with extended thinking: a thinking block, then text.          |

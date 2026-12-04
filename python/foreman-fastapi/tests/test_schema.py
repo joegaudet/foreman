@@ -167,3 +167,21 @@ class SchemaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ToolArgumentsTest(unittest.TestCase):
+    def test_tool_arguments_name_each_kind_of_problem_as_the_node_server(self):
+        from foreman_fastapi.schema import tool_arguments_problem
+
+        rules = {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"], "additionalProperties": False}
+        tail = ". Correct the arguments and call the tool again."
+        self.assertIsNone(tool_arguments_problem("find", rules, {"q": "x"}))
+        self.assertEqual(
+            'The arguments of the tool find are not valid: the arguments must have the property "q"' + tail,
+            tool_arguments_problem("find", rules, {}),
+        )
+        self.assertEqual(
+            'The arguments of the tool find are not valid: the arguments must not have the property "z"' + tail,
+            tool_arguments_problem("find", rules, {"q": "x", "z": 1}),
+        )
+        self.assertIsNone(tool_arguments_problem("find", {"$ref": "#/$defs/missing"}, {}))

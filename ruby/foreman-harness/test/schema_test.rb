@@ -141,4 +141,16 @@ class SchemaTest < Minitest::Test
     assert_equal "/name must be string", S.livery_problem(livery.merge("name" => 3))
     assert_equal "/ must have required property 'launcher'", S.livery_problem(livery.except("launcher"))
   end
+
+  def test_tool_arguments_name_each_kind_of_problem_as_the_node_server
+    schema = { "type" => "object", "properties" => { "q" => { "type" => "string" } }, "required" => ["q"],
+               "additionalProperties" => false }
+    check = ->(arguments) { Foreman::Harness::Schema.tool_arguments_problem("find", schema, arguments) }
+    assert_nil check.call({ "q" => "x" })
+    assert_equal 'The arguments of the tool find are not valid: the arguments must have the property "q". ' \
+                 "Correct the arguments and call the tool again.", check.call({})
+    assert_equal 'The arguments of the tool find are not valid: the arguments must not have the property "z". ' \
+                 "Correct the arguments and call the tool again.", check.call({ "q" => "x", "z" => 1 })
+    assert_nil Foreman::Harness::Schema.tool_arguments_problem("find", { "$ref" => "#/$defs/missing" }, {})
+  end
 end
