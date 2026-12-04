@@ -1,0 +1,6 @@
+data: {"jsonrpc":"2.0","id":2,"result":{"statusUpdate":{"taskId":"task-1","contextId":"ctx-1","status":{"state":"TASK_STATE_WORKING"}}}}
+
+data: {"jsonrpc":"2.0","id":2,"result":{"artifactUpdate":{"taskId":"task-1","contextId":"ctx-1","artifact":{"artifactId":"a-1","parts":[{"text":"It is sunny in Paris."}]},"lastChunk":true}}}
+
+data: {"jsonrpc":"2.0","id":2,"result":{"statusUpdate":{"taskId":"task-1","contextId":"ctx-1","status":{"state":"TASK_STATE_COMPLETED"}}}}
+

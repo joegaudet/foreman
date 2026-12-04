@@ -63,6 +63,32 @@ await agentMcpServer(agent, { toolName: 'ask_helper', description: 'Answers ques
   result.
 - When the client asks for progress, each text piece goes out as a progress notification.
 - A cancel of the client aborts the signal of the turn.
-- The turn has no `approve` function, so an `ask` tool of the agent is denied.
-- The agent has a structural type (`ServableAgent`): each core `Agent` fits it, and this
-  package does not depend on `@foreman-ts/core`.
+- When the client can elicit, an `ask` tool of the agent sends an elicitation to the client.
+  Its `_meta` has the tool call under `foreman/tool-call`. `accept` approves the call. Without
+  the elicitation capability, the call is denied (`no-approver`).
+- The agent has a structural type (`ServableAgent`): each core `Agent` fits it.
+
+## A remote agent over MCP
+
+`McpAgent` is a Foreman `Agent` on the agent tool of an MCP server (ADR 0151). It passes the
+agent contract suite.
+
+```ts
+import { McpAgent, connectMcp } from '@foreman-ts/agent-mcp'
+
+const agent = new McpAgent({
+  name: 'helper',
+  tool: 'ask_helper',
+  connect: options => connectMcp(serverConfig, options),
+  elicit: async request => ({ action: 'accept', content: await askForm(request) }),
+})
+```
+
+- Each turn calls the tool with the last user text as `prompt` and the earlier text messages
+  as `history`. The progress messages give the text. An error result fails the turn.
+- An elicitation with a `foreman/tool-call` in `_meta` goes to the `approve` function of the
+  run, as an approval of a remote call. A form elicitation goes to `elicit` when it is
+  given; else it is a form step of the turn (the `form` function of the run, ADR 0158). With
+  neither, the agent declines it.
+- The signal of the turn cancels the call of the tool, so the server stops the remote turn.
+- `close()` closes the connection. The next turn connects again.

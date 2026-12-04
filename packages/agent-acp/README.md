@@ -19,7 +19,8 @@ const claude = new StdioAgent({
 ```
 
 Each turn starts the process. A CLI agent takes one prompt, so the earlier history goes in
-front of the last message as a transcript.
+front of the last message as a transcript. With `keepSession: true`, `AcpAgent` keeps its
+process and session open between turns (ADR 0153, ADR 0157).
 
 ## ACP
 
@@ -29,8 +30,14 @@ front of the last message as a transcript.
 - **Permissions.** A `session/request_permission` request goes to the `approve` function of
   the run. The turn goes to `awaitingHuman`, and the answer selects an allow option or a reject
   option. With no `approve` function, the adapter rejects.
-- **Stop.** The signal sends `session/cancel`. The process stops after `cancelGraceMs`
-  (default 2000 ms).
+- **Session.** By default, each turn starts the process, makes a session, and stops the
+  process after the turn. With `keepSession: true`, the next turns use the same session and
+  send only the last user message. Then make one `AcpAgent` for each Foreman session, and call
+  `agent.close()` when that session ends. One `AcpAgent` has one session and runs one turn at a
+  time.
+- **Stop.** The signal sends `session/cancel` and closes the session. The process stops after
+  `cancelGraceMs` (default 2000 ms). An error also closes the session. The next turn then
+  starts a new process.
 - **Errors.** An error of the prompt request, a `refusal`, and a process that stops fail the
   turn, with the end of stderr.
 

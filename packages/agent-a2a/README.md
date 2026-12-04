@@ -20,6 +20,9 @@ const agent = new A2AAgent({
 - **Answer.** Artifact updates and direct messages give the text. Status messages of a working
   task are progress, not the answer. The message of an `input-required` or a `completed`
   status is the answer when no artifact gave text.
+- **Input required.** When a task ends a turn in `input-required` or `auth-required`, the
+  next turn of the same context sends its message with the `taskId` of that task, so the
+  remote agent continues the task (ADR 0152).
 - **Errors.** A `failed` or `rejected` task and a JSON-RPC error fail the turn.
 - **Stop.** The signal aborts the stream and sends `CancelTask` for the task.
 - A2A has no tool calls in its protocol, so the turn has no tool-call events. The contract

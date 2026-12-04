@@ -54,7 +54,8 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc --build --force && tsup"
+    "build": "tsc --build --force && tsup",
+    "test:live:agent-sdk": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@foreman-ts/core": "workspace:*",
@@ -64,7 +65,8 @@
     "@anthropic-ai/claude-agent-sdk": "^0.3.336",
     "ai": "^7.1.0",
     "@langchain/langgraph-sdk": "^1.17.0",
-    "@openai/agents": "^0.23.1"
+    "@openai/agents": "^0.23.1",
+    "@modelcontextprotocol/sdk": "^1.29.0"
   },
   "peerDependenciesMeta": {
     "@anthropic-ai/claude-agent-sdk": {
@@ -78,12 +80,16 @@
     },
     "@openai/agents": {
       "optional": true
+    },
+    "@modelcontextprotocol/sdk": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.336",
     "@foreman-ts/test-support": "workspace:*",
     "@langchain/langgraph-sdk": "^1.17.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@openai/agents": "^0.23.1",
     "@types/node": "^26.6.3",
     "ai": "^7.1.0",

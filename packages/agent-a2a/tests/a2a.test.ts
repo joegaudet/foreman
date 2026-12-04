@@ -151,6 +151,32 @@ describe('A2AAgent', () => {
     expect(result.messages[0].message.content).toEqual([{ type: 'text', text: 'Which city?' }])
   })
 
+  it('continues an input-required task in the next turn of the context', async () => {
+    const recorded = new RecordedFetch([
+      card(),
+      { body: recording('input-required.sse'), headers: SSE },
+      { body: recording('input-answered.sse'), headers: SSE },
+      { body: recording('history.sse').replace('"id":1', '"id":3'), headers: SSE },
+    ])
+    const agent = new A2AAgent({
+      name: 'remote',
+      url: 'https://agent.test',
+      fetch: recorded.fetch,
+      contextId: 'ctx-1',
+    })
+    await collect(agent.run({ turnId: 't1', history: [user('Weather?')] }))
+    const { result } = await collect(agent.run({ turnId: 't2', history: [user('Paris')] }))
+    expect(result.messages[0].message.content).toEqual([
+      { type: 'text', text: 'It is sunny in Paris.' },
+    ])
+    await collect(agent.run({ turnId: 't3', history: [user('Thanks')] }))
+    const taskIds = recorded.requests.slice(1).map(request => {
+      const body = request.body as { params: { message: { taskId?: string } } }
+      return body.params.message.taskId ?? ''
+    })
+    expect(taskIds).toEqual(['', 'task-1', ''])
+  })
+
   it('fails the turn on a JSON-RPC error in the stream', async () => {
     const recorded = new RecordedFetch([card(), { body: recording('rpc-error.sse'), headers: SSE }])
     const agent = new A2AAgent({ name: 'remote', url: 'https://agent.test', fetch: recorded.fetch })

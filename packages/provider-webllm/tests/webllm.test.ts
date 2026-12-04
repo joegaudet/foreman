@@ -130,6 +130,45 @@ describe('WebLLMProvider', () => {
     expect(chunks.at(-1)).toEqual({ type: 'finish', reason: 'tool-use' })
   })
 
+  const toolRequest: ProviderRequest = {
+    ...request,
+    tools: [{ name: 'lookup', description: 'Finds.', inputSchema: { type: 'object' } }],
+  }
+
+  it('repairs a tool call that the model wrote in its text', async () => {
+    const provider = new WebLLMProvider({ engine: new FakeEngine(['text-call']) })
+    const chunks = await collect(provider.stream(toolRequest))
+    expect(chunks.filter(chunk => chunk.type === 'text-delta')).toEqual([])
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-call',
+        name: 'lookup',
+        arguments: { query: 'foreman' },
+      }),
+    )
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: 'tool-use' })
+  })
+
+  it('repairs arguments that are almost JSON', async () => {
+    const provider = new WebLLMProvider({ engine: new FakeEngine(['broken-args']) })
+    expect(await collect(provider.stream(toolRequest))).toContainEqual({
+      type: 'tool-call',
+      id: 'call-1',
+      name: 'lookup',
+      arguments: { query: 'foreman', exact: true },
+    })
+  })
+
+  it('does not repair when repairToolCalls is false', async () => {
+    const provider = new WebLLMProvider({
+      engine: new FakeEngine(['text-call']),
+      repairToolCalls: false,
+    })
+    const chunks = await collect(provider.stream(toolRequest))
+    expect(chunks.some(chunk => chunk.type === 'tool-call')).toBe(false)
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: 'stop' })
+  })
+
   it('maps the length finish to max-tokens', async () => {
     const provider = new WebLLMProvider({ engine: new FakeEngine(['length']) })
     expect((await collect(provider.stream(request))).at(-1)).toEqual({

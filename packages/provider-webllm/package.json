@@ -40,7 +40,8 @@
   },
   "dependencies": {
     "@foreman-ts/core": "workspace:*",
-    "@foreman-ts/protocol": "workspace:*"
+    "@foreman-ts/protocol": "workspace:*",
+    "@foreman-ts/provider-openai": "workspace:*"
   },
   "peerDependencies": {
     "@mlc-ai/web-llm": "^0.2.89"

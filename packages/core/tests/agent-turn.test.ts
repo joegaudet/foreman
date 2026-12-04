@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ProviderMessage } from '@foreman-ts/protocol'
 import { checkMachineEvent } from '@foreman-ts/protocol'
 import { TurnMachine } from '@foreman-ts/machines'
-import type { AgentEvent, AgentTurn, Tool, TurnResult } from '../src/index.ts'
+import type { AgentEvent, AgentTurn, FormRequest, Tool, TurnResult } from '../src/index.ts'
 import { runAgentTurn } from '../src/index.ts'
 
 const input = {
@@ -254,6 +254,81 @@ describe('runAgentTurn', () => {
     expect(events.find(e => e.type === 'tool-result')).toMatchObject({
       outcome: { ok: false, error: 'This call needs an approval, and nobody can approve it.' },
     })
+  })
+
+  const citySchema = {
+    type: 'object',
+    properties: { city: { type: 'string' }, days: { type: 'integer' } },
+    required: ['city'],
+  }
+
+  it('asks a person to fill a form, and gives the values', async () => {
+    const asked: FormRequest[] = []
+    const { events, result } = await collect(
+      runAgentTurn(
+        input,
+        {
+          form: async request => {
+            asked.push(request)
+            return { submitted: true, values: { city: 'Paris' } }
+          },
+        },
+        {},
+        async function* (t) {
+          yield* t.text('I need a city.')
+          const answer = yield* t.askForm('f1', 'Which city?', citySchema)
+          expect(answer).toEqual({ submitted: true, values: { city: 'Paris' } })
+          yield* t.text(' Thanks.')
+        },
+      ),
+    )
+    expect(transitions(events)).toEqual([
+      'turn t1 stream()',
+      'turn t1 requestHuman(form)',
+      'turn t1 answerHuman()',
+      'turn t1 finish()',
+    ])
+    for (const event of events)
+      if (event.type === 'machine')
+        expect(checkMachineEvent(event.machine, event.event, event.args)).toBeNull()
+    expect(asked).toEqual([
+      {
+        turnId: 't1',
+        id: 'f1',
+        prompt: 'Which city?',
+        fields: ['city', 'days'],
+        schema: citySchema,
+      },
+    ])
+    expect(events.find(e => e.type === 'form')).toEqual({ type: 'form', request: asked[0] })
+    expect(result.state).toBe('done')
+  })
+
+  it('gives no values when nobody can fill the form', async () => {
+    const { events, result } = await collect(
+      runAgentTurn(input, {}, {}, async function* (t) {
+        const answer = yield* t.askForm('f1', 'Which city?', citySchema)
+        expect(answer).toEqual({ submitted: false })
+        yield* t.text('No city.')
+      }),
+    )
+    expect(result.state).toBe('done')
+    expect(transitions(events)).not.toContain('turn t1 requestHuman(form)')
+  })
+
+  it('cancels the turn when it stops while a form waits', async () => {
+    const controller = new AbortController()
+    const { result } = await collect(
+      runAgentTurn(
+        input,
+        { signal: controller.signal, form: () => new Promise(() => controller.abort()) },
+        {},
+        async function* (t) {
+          yield* t.askForm('f1', 'Which city?', citySchema)
+        },
+      ),
+    )
+    expect(result.state).toBe('cancelled')
   })
 
   it('runs a deferred call when its result comes', async () => {
