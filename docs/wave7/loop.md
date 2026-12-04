@@ -8,3 +8,5 @@
   the OpenAI and Ollama providers (Anthropic has none), and `providerEmbedder` in memory.
 - [ADR 0113](../adr/0113-tool-results-in-the-model-history.md): `modelHistory` and
   `storedMessage`, the tool calls and results of the stored history for the model.
+- [ADR 0114](../adr/0114-scripted-agent-and-conformance-modes.md): `ScriptedAgent` stays in
+  core; `conformanceAgent` serves the `wait`, `reply` and `ask` modes.

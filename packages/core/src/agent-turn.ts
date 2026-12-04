@@ -150,6 +150,11 @@ export class AgentTurn {
     return `${this.input.turnId}-m${this.#messageCount + 1}`
   }
 
+  /** Moves the turn to `streaming` with no text, for an agent that works before it writes. */
+  start(): AgentEvent[] {
+    return this.#ended ? [] : this.#stream()
+  }
+
   /** A piece of the text of the agent. */
   text(text: string): AgentEvent[] {
     if (text === '' || this.#ended) return []

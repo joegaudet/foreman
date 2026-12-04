@@ -377,7 +377,7 @@ export type ScriptStep =
   | { localCall: { id: string; name: string; arguments: JsonObject } }
   | { usage: TokenUsage }
   | { error: string }
-  /** Waits until the signal aborts. */
+  /** Moves the turn to `streaming`, then waits until the signal aborts. */
   | { hang: true }
 
 /**
@@ -430,6 +430,7 @@ export class ScriptedAgent implements Agent {
         } else if ('usage' in step) yield* turn.usage(step.usage)
         else if ('error' in step) yield* turn.fail(step.error)
         else {
+          yield* turn.start()
           const signal = turn.signal
           await new Promise<void>(resolve => {
             if (signal.aborted) resolve()
@@ -460,4 +461,39 @@ export function contractScript(scenario: ContractScenario): ScriptStep[] {
     case 'cancel':
       return [{ text: CONTRACT.cancelText }, { hang: true }]
   }
+}
+
+/** The modes of an agent with `config.conformance` (README of `@foreman-ts/conformance`). */
+export const CONFORMANCE_MODES = ['wait', 'reply', 'ask'] as const
+export type ConformanceMode = (typeof CONFORMANCE_MODES)[number]
+
+/** The tool that the `ask` mode calls. */
+export const CONFORMANCE_ASK_TOOL = 'conformance-ask'
+
+const isConformanceMode = (mode: string): mode is ConformanceMode =>
+  CONFORMANCE_MODES.some(item => item === mode)
+
+/**
+ * The agent of a server under conformance test: a `ScriptedAgent` with no model, for one turn.
+ * - `wait`: the turn goes to `streaming` and waits until a stop.
+ * - `reply`: one assistant message with the text `ok`. The `thinking` part of the README needs
+ *   a thinking part in the provider contract first (docs/wave7/loop.md).
+ * - `ask`: a call of `conformance-ask` with `{}` (approval `ask`). It gives `"ok"`.
+ */
+export function conformanceAgent(name: string, mode: string): ScriptedAgent {
+  if (!isConformanceMode(mode))
+    throw new Error(`The conformance mode "${mode}" is not wait, reply or ask.`)
+  const ask: Tool = {
+    name: CONFORMANCE_ASK_TOOL,
+    description: 'Asks a person to approve a call, for the conformance suite.',
+    inputSchema: { type: 'object' },
+    approval: 'ask',
+    run: () => 'ok',
+  }
+  const steps: Record<ConformanceMode, ScriptStep[]> = {
+    wait: [{ hang: true }],
+    reply: [{ text: 'ok' }],
+    ask: [{ localCall: { id: 'conformance-ask-1', name: CONFORMANCE_ASK_TOOL, arguments: {} } }],
+  }
+  return new ScriptedAgent(name, [steps[mode]], { tools: [ask] })
 }
