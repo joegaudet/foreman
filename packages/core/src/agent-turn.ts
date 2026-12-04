@@ -369,6 +369,12 @@ export class AgentTurn {
   /** Applies the approval policy: `run`, `deny`, or a person decides. */
   async *#decide(call: CallState): AsyncGenerator<AgentEvent> {
     const { request } = call
+    const invalid = this.#router.check(request)
+    if (invalid !== null) {
+      call.outcome = { ok: false, error: invalid }
+      yield this.#callEvent(call, 'run')
+      return
+    }
     const decision = this.#router.approval(request.name, request.arguments)
     const deny = (reason: string, message: string): AgentEvent => {
       call.outcome = { ok: false, error: message }

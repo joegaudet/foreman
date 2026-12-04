@@ -1,6 +1,8 @@
 // The tool router: it keeps the tools of an agent, gives their definitions to the context
 // builder, decides the approval of each call, runs the call and trims a long output.
 import type { JsonObject, JsonValue, ProviderTool } from '@foreman-ts/protocol'
+import Ajv2020 from 'ajv/dist/2020.js'
+import type { ErrorObject, ValidateFunction } from 'ajv/dist/2020.js'
 import type { ApprovalDecision, ApprovalPolicy, ToolApproval } from './approvals'
 import { decideApproval } from './approvals'
 import type { TrimOptions } from './trim'
@@ -49,6 +51,30 @@ export interface ToolRouterOptions {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+// Not strict: tool schemas come from MCP servers, registries and SDKs with extra keywords.
+const ajv = new Ajv2020({ allErrors: true, strict: false })
+
+/** One problem of the arguments, as a short sentence. */
+function problemOf(error: ErrorObject): string {
+  const where = error.instancePath === '' ? 'the arguments' : error.instancePath
+  const params: Record<string, unknown> = error.params
+  if (error.keyword === 'required')
+    return `${where} must have the property "${String(params.missingProperty)}"`
+  if (error.keyword === 'additionalProperties')
+    return `${where} must not have the property "${String(params.additionalProperty)}"`
+  return `${where} ${error.message ?? 'is not valid'}`
+}
+
+/** Compiles the schema of a tool, or gives null when it does not compile (no check then). */
+function compile(schema: JsonObject): ValidateFunction | null {
+  const { $schema: _dialect, ...rest } = schema
+  try {
+    return ajv.compile(rest)
+  } catch {
+    return null
+  }
+}
+
 function fetchOutputTool(trim: TrimOptions): Tool {
   return {
     name: FETCH_OUTPUT_TOOL,
@@ -74,6 +100,7 @@ function fetchOutputTool(trim: TrimOptions): Tool {
 
 export class ToolRouter {
   #tools = new Map<string, Tool>()
+  #checks = new Map<string, ValidateFunction | null>()
   #trim: TrimOptions | undefined
 
   constructor(tools: readonly Tool[] = [], options: ToolRouterOptions = {}) {
@@ -103,9 +130,26 @@ export class ToolRouter {
     return decideApproval(this.#tools.get(name)?.approval, args)
   }
 
+  /**
+   * Checks the arguments of a call against the JSON Schema of its tool. Gives null when they
+   * are valid (or the tool is unknown, or its schema does not compile), or the error for the
+   * model. The runners check before the approval, so nobody approves a call that cannot run.
+   */
+  check(call: ToolCallRequest): string | null {
+    const tool = this.#tools.get(call.name)
+    if (!tool) return null
+    if (!this.#checks.has(tool.name)) this.#checks.set(tool.name, compile(tool.inputSchema))
+    const validate = this.#checks.get(tool.name)
+    if (!validate || validate(call.arguments)) return null
+    const problems = (validate.errors ?? []).map(problemOf).join('; ')
+    return `The arguments of the tool ${tool.name} are not valid: ${problems}. Correct the arguments and call the tool again.`
+  }
+
   async run(call: ToolCallRequest, context: ToolContext): Promise<ToolOutcome> {
     const tool = this.#tools.get(call.name)
     if (!tool) return { ok: false, error: `The tool ${call.name} does not exist.` }
+    const invalid = this.check(call)
+    if (invalid !== null) return { ok: false, error: invalid }
     let value: JsonValue
     try {
       value = await tool.run(call.arguments, context)
