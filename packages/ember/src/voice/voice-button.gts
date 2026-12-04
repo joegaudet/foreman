@@ -153,7 +153,7 @@ export default class VoiceButton extends Component<VoiceButtonSignature> {
       data-test-voice-button
       data-state={{this.state}}
       data-mode={{this.mode}}
-      style='display: inline-flex; align-items: center; gap: 0.5rem'
+      class='foreman-voice-button'
       ...attributes
     >
       <Button
@@ -170,10 +170,7 @@ export default class VoiceButton extends Component<VoiceButtonSignature> {
         {{on 'click' this.click}}
       >{{this.label}}</Button>
       {{#if this.error}}
-        <span
-          role='alert'
-          style='color: var(--destructive); font-size: 0.875rem'
-        >{{this.error}}</span>
+        <span role='alert' class='foreman-voice-error'>{{this.error}}</span>
       {{/if}}
     </span>
   </template>

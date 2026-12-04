@@ -38,6 +38,7 @@ module('Guide | features | generative UI', function (hooks) {
     const turn = new ChatHarness(ember()).thread.turns.nth(0)
     await turn.uiParts.should.equal(1)
     await turn.body.should.include('Plan ready')
-    await turn.body.should.not.include('The plan needs a badge.')
+    await turn.thinking.should.eql(['The plan needs a badge.'])
+    await turn.thinkingOpen.should.equal(false)
   })
 })

@@ -702,7 +702,7 @@ export class ChatSession {
       this.outbox.connect()
       const queued = this.outbox.queue
       this.outbox.drain()
-      for (const message of queued) void this.#sendMessage(message.text, [])
+      for (const message of queued) void this.#sendMessage(message.text, [...message.attachments])
     } else if (!open && this.outbox.can.disconnect) {
       this.outbox.disconnect()
     }
@@ -727,7 +727,7 @@ export class ChatSession {
 
   /**
    * Sends a message: a new message, or the new version of the turn that the composer edits.
-   * Offline, a new message waits in the queue.
+   * Offline, a new message waits in the queue with its attachments.
    */
   async send(text: string, attachments: ChatAttachment[] = []): Promise<void> {
     const editOf = this.composer.editOf
@@ -747,7 +747,7 @@ export class ChatSession {
     }
     if (this.isOffline) {
       this.#queued += 1
-      this.outbox.enqueue({ id: `queued-${this.#queued}`, text })
+      this.outbox.enqueue({ id: `queued-${this.#queued}`, text, attachments })
       return
     }
     await this.#sendMessage(text, attachments)

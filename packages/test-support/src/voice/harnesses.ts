@@ -36,6 +36,19 @@ export class VoiceButtonHarness extends ForemanHarness {
   }
 
   /**
+   * The `style` attributes of the host and of the error. A strict Content Security Policy
+   * refuses them (ADR 0146), so the button has none.
+   */
+  async styleAttributes(): Promise<string[]> {
+    const alert = this.elementBy(role('alert'))
+    const styles = [
+      await this.self.attribute('style'),
+      (await alert.isAbsent()) ? null : await alert.attribute('style'),
+    ]
+    return styles.filter((style): style is string => style !== null)
+  }
+
+  /**
    * Presses the button once with the pointer. In push-to-talk mode, it holds the button for
    * the time of the press: the voice listens, then stops.
    */

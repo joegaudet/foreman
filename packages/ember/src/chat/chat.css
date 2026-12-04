@@ -255,3 +255,28 @@
   margin: 0;
   font-size: 0.875rem;
 }
+
+.foreman-thinking summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.foreman-thinking-text {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+/* The voice button binds no style attribute, so a strict CSP allows it (ADR 0146). */
+.foreman-voice-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.foreman-voice-error {
+  color: var(--destructive);
+  font-size: 0.875rem;
+}

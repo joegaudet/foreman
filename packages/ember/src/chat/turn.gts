@@ -1,6 +1,6 @@
 // <Foreman::Turn>: one turn. It shows the author and the persona, the status from the turn
-// machine, the messages (markdown and gen-UI parts), the tool calls, the human steps and the
-// cost.
+// machine, the messages (markdown, gen-UI, file, thinking and tool-result parts), the tool
+// calls, the human steps and the cost (ADR 0185).
 import Component from '@glimmer/component'
 import { modifier } from 'ember-modifier'
 import { Avatar, Badge, Message } from '@ember-joinery/ember'
@@ -10,7 +10,7 @@ import type { RenderCatalog, Registry } from '@ember-marquetry/ember'
 import { catalog as joineryCatalog, registry as joineryRegistry } from '@ember-marquetry/joinery'
 import type { JsonValue, MessagePart, TurnState } from '@foreman-ts/protocol'
 import Approval from './approval.gts'
-import { formatCost, formatTokens } from './format.ts'
+import { formatCost, formatJson, formatTokens } from './format.ts'
 import Markdown from './markdown.gts'
 import { toSpec } from './spec.ts'
 import ToolCall from './tool-call.gts'
@@ -47,7 +47,9 @@ interface PartView {
 
 function partView(part: MessagePart): PartView {
   const view: PartView = { kind: part.type, text: '', spec: null, name: '', url: '' }
-  if (part.type === 'text') view.text = part.text
+  if (part.type === 'text' || part.type === 'thinking') view.text = part.text
+  else if (part.type === 'tool-result')
+    view.text = typeof part.error === 'string' ? part.error : formatJson(part.result)
   else if (part.type === 'ui') view.spec = toSpec(part.spec)
   else if (part.type === 'file') {
     view.name = part.name
@@ -106,8 +108,17 @@ export default class Turn extends Component<TurnSignature> {
     return this.args.turn.author === 'user'
   }
 
+  /**
+   * The views of the parts. A `tool-result` part of a tool call of the turn does not show,
+   * because `<ToolCall>` shows that result.
+   */
   get parts(): PartView[] {
-    return this.args.turn.messages.flatMap(message => message.parts.map(partView))
+    const calls = new Set(this.args.turn.toolCalls.map(call => call.id))
+    return this.args.turn.messages.flatMap(message =>
+      message.parts
+        .filter(part => part.type !== 'tool-result' || !calls.has(part.toolCall))
+        .map(partView),
+    )
   }
 
   get accent(): string | undefined {
@@ -174,6 +185,13 @@ export default class Turn extends Component<TurnSignature> {
                     />
                   </div>
                 {{/if}}
+              {{else if (is part.kind 'thinking')}}
+                <details class='foreman-thinking' data-test-foreman-thinking>
+                  <summary data-test-foreman-thinking-toggle>Thinking</summary>
+                  <p class='foreman-thinking-text' data-test-foreman-thinking-text>{{part.text}}</p>
+                </details>
+              {{else if (is part.kind 'tool-result')}}
+                <pre class='foreman-code' data-test-foreman-tool-result-part>{{part.text}}</pre>
               {{else if (is part.kind 'file')}}
                 <a
                   class='foreman-file'

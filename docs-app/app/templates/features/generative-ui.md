@@ -2,13 +2,14 @@
 
 The thread renders the parts of each message:
 
-| Part                      | What the thread shows                                                              |
-| ------------------------- | ---------------------------------------------------------------------------------- |
-| `text`                    | Markdown, with a small Joinery renderer of the Marquetry markdown tree (ADR 0032). |
-| `ui`                      | A Marquetry spec, with the Marquetry `Render` component and a catalog.             |
-| `file`                    | An attachment, as a link.                                                          |
-| `tool-call`               | Nothing. The turn shows each tool call of the turn with `<ToolCall>`.              |
-| `thinking`, `tool-result` | Nothing.                                                                           |
+| Part          | What the thread shows                                                              |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `text`        | Markdown, with a small Joinery renderer of the Marquetry markdown tree (ADR 0032). |
+| `ui`          | A Marquetry spec, with the Marquetry `Render` component and a catalog.             |
+| `file`        | An attachment, as a link.                                                          |
+| `tool-call`   | Nothing. The turn shows each tool call of the turn with `<ToolCall>`.              |
+| `thinking`    | The text, collapsed. The `Thinking` toggle opens it (ADR 0185).                    |
+| `tool-result` | The result or the error, when the turn has no tool call with that id (ADR 0185).   |
 
 ## A ui part
 

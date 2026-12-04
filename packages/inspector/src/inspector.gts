@@ -1,8 +1,8 @@
 // <Inspector>: the inspector panel (decision 25). It shows the turns of a session with their
 // tokens, cache reads, cost and latency, one turn with its prompt and tool calls, the state of
 // each machine, and the last session events. The inspector machine (ADR 0061) holds the tab
-// and the selected turn. The times come from an `InspectorTrace`; with no trace, the panel
-// shows all the other values.
+// and the selected turn. The times come from an `InspectorTrace` when the host gives one, else
+// from the times that `ChatSession` keeps (ADR 0144). Only the events need a trace.
 import Component from '@glimmer/component'
 import type Owner from '@ember/owner'
 import { Tabs } from '@ember-joinery/ember'
@@ -21,7 +21,7 @@ import InspectorTurns from './turns.gts'
 export interface InspectorSignature {
   Args: {
     session: ChatSession
-    /** The trace of the session. It gives the times and the events. */
+    /** The trace of the session, optional. It gives the events, and the times first. */
     trace?: InspectorTrace
     /** The tab at the start: `turns` (default), `machines` or `events`. */
     tab?: InspectorTab

@@ -6,15 +6,17 @@
 - `agentMcpServer`: an MCP server that serves a Foreman agent as one tool.
 - `McpAgent`: a Foreman `Agent` on the agent tool of an MCP server.
 
-The package loads the stdio transport of the SDK, so use it in Node.
+The main entry runs in a browser too, with the Streamable HTTP transport. The Node entry
+`@foreman-ts/agent-mcp/node` adds the stdio transport: `stdioTransport`, and `connectMcp` and
+`createTransport` with a `stdio` config (ADR 0192). The samples on this page use the Node entry.
 
 ## Connect to an MCP server
 
 `connectMcp(config, options)` takes the attributes of an `mcp-server` resource of the registry.
 
 ```ts
-import { connectMcp } from '@foreman-ts/agent-mcp'
-import type { McpServerConfig } from '@foreman-ts/agent-mcp'
+import { connectMcp } from '@foreman-ts/agent-mcp/node'
+import type { McpServerConfig } from '@foreman-ts/agent-mcp/node'
 
 const files: McpServerConfig = {
   name: 'files',
@@ -72,7 +74,7 @@ agent. Connect it to a transport of the SDK:
 
 ```ts
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { agentMcpServer } from '@foreman-ts/agent-mcp'
+import { agentMcpServer } from '@foreman-ts/agent-mcp/node'
 
 const server = agentMcpServer(agent, {
   toolName: 'ask_helper',
@@ -97,7 +99,7 @@ await server.connect(new StdioServerTransport())
 passes the agent contract suite on `agentMcpServer` of a `ScriptedAgent`.
 
 ```ts
-import { McpAgent, connectMcp } from '@foreman-ts/agent-mcp'
+import { McpAgent, connectMcp } from '@foreman-ts/agent-mcp/node'
 
 const remote = new McpAgent({
   name: 'helper',

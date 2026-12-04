@@ -1,9 +1,10 @@
-// The samples of agents/mcp.md (ADR 0181). `@foreman-ts/agent-mcp` loads the stdio transport of
-// the MCP SDK, which needs Node, so this file is for Node: `ember-tsc` type-checks it, and
-// nothing runs it. The package tests run the same code (packages/agent-mcp/tests).
+// The samples of agents/mcp.md (ADR 0181). The samples use `@foreman-ts/agent-mcp/node`, the
+// Node entry with the stdio transport of the MCP SDK (ADR 0192), so this file is for Node:
+// `ember-tsc` type-checks it, and nothing runs it. The package tests run the same code
+// (packages/agent-mcp/tests).
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { McpAgent, agentMcpServer, connectMcp } from '@foreman-ts/agent-mcp'
-import type { McpServerConfig } from '@foreman-ts/agent-mcp'
+import { McpAgent, agentMcpServer, connectMcp } from '@foreman-ts/agent-mcp/node'
+import type { McpServerConfig } from '@foreman-ts/agent-mcp/node'
 import type { Agent } from '@foreman-ts/core'
 
 declare const token: string

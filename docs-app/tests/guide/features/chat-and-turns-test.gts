@@ -62,6 +62,9 @@ module('Guide | features | chat and turns', function (hooks) {
     const ChatPage = <template>
       <Chat @session={{session}} as |c|>
         <c.Thread />
+        {{#if c.commandError}}
+          <p role='alert'>{{c.commandError}}</p>
+        {{/if}}
         <c.TurnBar />
         <c.Composer />
       </Chat>
@@ -84,9 +87,15 @@ module('Guide | features | chat and turns', function (hooks) {
       agent: 'planner',
       agentFor: () => agent,
     })
-    const session = new ChatSession({ id: 's1', user, connection, agents: [planner] }).start()
-    await session.setMode('round-robin')
-    await value(() => session.commandError).read.should.match(/cannot do “mode”/)
+    const session = new ChatSession({
+      id: 's1',
+      user,
+      connection,
+      agents: [planner],
+      skills: [{ id: 'style', name: 'Style', description: 'Ours.', pinned: false, enabled: true }],
+    }).start()
+    await session.toggleSkill('style', false)
+    await value(() => session.commandError).read.should.match(/cannot do “skill”/)
   })
 
   test('stop names the agent turn that runs', async function () {

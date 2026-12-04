@@ -138,4 +138,12 @@ module('Voice | VoiceButton', function (hooks) {
     await button.state.should.equal('idle')
     await button.error.should.be.null()
   })
+  test('binds no style attribute, so a strict CSP does not refuse it', async function () {
+    const session = new VoiceSession({ stt: new FakeSpeechToText({ error: 'No microphone' }) })
+    await render(<template><VoiceButton @session={{session}} @mode="toggle" /></template>)
+    const button = new VoiceButtonHarness(ember())
+    await button.press()
+    await button.error.should.equal('No microphone')
+    await button.styleAttributes.should.eql([])
+  })
 })

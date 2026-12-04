@@ -26,10 +26,14 @@ const connection = new LocalConnection({
 })
 ```
 
-`LocalConnection` keeps no state on a server, so a new page starts a new session. It sends
-`message`, `stop` and `answer`. It refuses `edit`, `regenerate`, `mode`, `skill` and
-`tool-result`. `session.commandError` holds the message, and `<Chat>` with no block shows it.
-It sends no attachments, and it reads each answer other than `approve` as `deny`.
+`LocalConnection` keeps no state on a server, so a new page starts a new session. It does
+multi-agent turns, the turn mode, edit, regenerate, form steps and all message parts (ADR
+0183). `agentFor(text, agentId)` gives the agent of each agent turn. It refuses `skill` and
+`tool-result`, and `session.commandError` holds the message.
+
+A file of a message becomes a `file` part with the `url` of the attachment. No upload occurs.
+An approval answer other than `approve` denies the call, with the answer as the reason. An
+object answers a form.
 
 ## The session
 
@@ -77,11 +81,17 @@ import { Chat } from '@foreman-ts/ember'
 const ChatPage = <template>
   <Chat @session={{session}} as |c|>
     <c.Thread />
+    {{#if c.commandError}}
+      <p role='alert'>{{c.commandError}}</p>
+    {{/if}}
     <c.TurnBar />
     <c.Composer />
   </Chat>
 </template>
 ```
+
+The block also yields `commandError` (a refused command) and `streamError` (an error of the
+event stream), so your layout shows them (ADR 0188). `<Chat>` with no block shows them.
 
 The package exports each component by name. There are no `Foreman::*` re-exports in the app.
 
@@ -161,13 +171,15 @@ it for interrupts and elicitations. See [AG-UI](../agents/ag-ui.md) and
 
 ## Message parts
 
-The thread shows the `text`, `ui` and `file` parts, and the tool calls of the turn. It does not
-show the `thinking` and `tool-result` parts. See [generative UI](generative-ui.md).
+The thread shows the `text`, `ui`, `file`, `thinking` and `tool-result` parts, and the tool
+calls of the turn. A `thinking` part is collapsed. A `tool-result` part shows only when the turn
+has no tool call with that id (ADR 0185). See [generative UI](generative-ui.md).
 
 ## Offline
 
 While the connection is closed, a new message waits in the outbox (`OutboxMachine`). It goes
-when the connection opens again, with no attachments. Edits do not wait.
+when the connection opens again, with its attachments: the connection uploads them then (ADR
+0186). Edits do not wait.
 
 ## Notifications
 
@@ -180,3 +192,5 @@ when the connection opens again, with no attachments. Edits do not wait.
 The Node server does not make an approval from the `form` agent event yet. So a form from an
 AG-UI interrupt or an MCP elicitation reaches `<Approval>` only when the host makes the
 approval resource.
+
+`LocalConnection` does not upload files, turn skills on or off, or run tools of the client.

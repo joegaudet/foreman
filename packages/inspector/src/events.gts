@@ -29,7 +29,7 @@ export default class InspectorEvents extends Component<InspectorEventsSignature>
   get note(): string {
     const trace = this.args.trace
     if (trace === undefined) {
-      return 'The inspector has no trace. Give it a trace to see the events and the times.'
+      return 'The inspector has no trace. Give it a trace to see the events.'
     }
     if (trace.count === 0) return 'The trace has no events yet.'
     const events = trace.count === 1 ? 'event' : 'events'
