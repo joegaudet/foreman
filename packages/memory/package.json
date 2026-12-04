@@ -26,6 +26,10 @@
       "types": "./dist/scribe.d.ts",
       "default": "./dist/scribe.js"
     },
+    "./contract": {
+      "types": "./dist/contract.d.ts",
+      "default": "./dist/contract.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -35,7 +39,8 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc --build --force && tsup"
+    "build": "tsc --build --force && tsup",
+    "test:live:postgres": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@foreman-ts/core": "workspace:*",
