@@ -46,6 +46,7 @@
     "@embroider/router": "^3.0.6",
     "@embroider/vite": "^1.7.13",
     "@foreman-ts/ember": "workspace:*",
+    "@foreman-ts/inspector": "workspace:*",
     "@foreman-ts/livery": "workspace:*",
     "@foreman-ts/machines": "workspace:*",
     "@foreman-ts/protocol": "workspace:*",

@@ -425,3 +425,6 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   structural agent type, because `@foreman-ts/agent-mcp` does not depend on core.
 - 2026-12-04, M7: the recordings of AG-UI, A2A, the Claude Agent SDK, LangGraph and WebLLM are
   written from the documented formats. They do not come from live services.
+- 2026-12-04, M10 (ADR 0060): retrieval memory is in a new package `@foreman-ts/memory`, with the
+  Scribe adapter in its subpath `scribe`. The Benchdog Authz and Scribe adapters take the client
+  by injection on a structural type, with no vendor link, because neither is on npm.

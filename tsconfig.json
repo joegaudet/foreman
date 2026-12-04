@@ -17,6 +17,9 @@
       "path": "./packages/agent-sdk"
     },
     {
+      "path": "./packages/authz-benchdog"
+    },
+    {
       "path": "./packages/cli"
     },
     {
@@ -26,10 +29,16 @@
       "path": "./packages/core"
     },
     {
+      "path": "./packages/evals"
+    },
+    {
       "path": "./packages/livery"
     },
     {
       "path": "./packages/machines"
+    },
+    {
+      "path": "./packages/memory"
     },
     {
       "path": "./packages/protocol"
