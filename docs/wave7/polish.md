@@ -12,3 +12,7 @@
 - [ADR 0108](../adr/0108-webhook-address-check.md): a webhook host that resolves to a private,
   loopback or link-local address is refused in Node, Ruby and Python, with an injectable
   resolver and `allowPrivate` for local development.
+- [ADR 0109](../adr/0109-form-step-resume-and-user-budgets.md): the form human step in the
+  Node server (an approval of the kind `form`); the resume of an approved tool call after a
+  restart in Ruby and Python; user budgets wait for a protocol link; the hook cache is per
+  process.
