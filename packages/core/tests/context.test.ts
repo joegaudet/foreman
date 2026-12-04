@@ -99,4 +99,12 @@ describe('estimateTokens', () => {
       ]),
     ).toBe(Math.ceil(('go'.length + '{"a":1}'.length + 'done'.length) / 4))
   })
+
+  it('counts the text and the signature of a thinking part', () => {
+    const thinking: ProviderMessage = {
+      role: 'assistant',
+      content: [{ type: 'thinking', text: 'abcd', signature: 'efgh' }],
+    }
+    expect(estimateTokens([thinking])).toBe(2)
+  })
 })

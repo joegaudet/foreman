@@ -108,6 +108,76 @@ describe('modelHistory', () => {
   })
 })
 
+describe('modelHistory and thinking', () => {
+  it('keeps each signed thinking part first, and drops a thinking part with no signature', () => {
+    const history = modelHistory(
+      [
+        msg('user', text('Weather?')),
+        msg(
+          'assistant',
+          { type: 'thinking', text: 'Unsigned.', signature: null },
+          { type: 'thinking', text: 'The user wants the weather.', signature: 'sig-1' },
+          text('I will look.'),
+          { type: 'tool-call', toolCall: 'tc-1' },
+        ),
+        msg('tool', { type: 'tool-result', toolCall: 'tc-1', result: 'Cold' }),
+      ],
+      lookup,
+    )
+    expect(history[1]).toEqual<ProviderMessage>({
+      role: 'assistant',
+      content: [
+        { type: 'thinking', text: 'The user wants the weather.', signature: 'sig-1' },
+        { type: 'text', text: 'I will look.' },
+        { type: 'tool-call', id: 'tc-1', name: 'weather', arguments: { city: 'Halifax' } },
+      ],
+    })
+  })
+
+  it('drops an assistant message that has only thinking', () => {
+    const history = modelHistory(
+      [
+        msg('user', text('Go')),
+        msg(
+          'assistant',
+          { type: 'thinking', text: 'Hmm.', signature: 'sig' },
+          {
+            type: 'tool-call',
+            toolCall: 'tc-1',
+          },
+        ),
+      ],
+      lookup,
+    )
+    expect(history).toEqual<ProviderMessage[]>([
+      { role: 'user', content: [{ type: 'text', text: 'Go' }] },
+    ])
+  })
+})
+
+describe('storedMessage and thinking', () => {
+  it('keeps a thinking part with its signature', () => {
+    expect(
+      storedMessage(
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: 'Hmm.', signature: 'sig' },
+            { type: 'text', text: 'Yes.' },
+          ],
+        },
+        id => id,
+      ),
+    ).toEqual({
+      role: 'assistant',
+      parts: [
+        { type: 'thinking', text: 'Hmm.', signature: 'sig' },
+        { type: 'text', text: 'Yes.' },
+      ],
+    })
+  })
+})
+
 describe('storedMessage', () => {
   it('keeps the tool calls by their stored id and the results as tool-result parts', () => {
     const ids: Record<string, string> = { 'call-1': 'tc-1' }

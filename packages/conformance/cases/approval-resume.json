@@ -58,7 +58,7 @@
           "data": {
             "type": "agent",
             "attributes": {
-              "name": "agent",
+              "name": "approval-resume-agent",
               "kind": "loop",
               "config": {
                 "conformance": "ask"

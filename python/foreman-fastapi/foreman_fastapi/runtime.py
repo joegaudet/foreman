@@ -352,19 +352,44 @@ class Runtime:
         return self._end(run, turn_id, session_id, "The turn used its last step.")
 
     def _history(self, session_id, turn_id):
-        """The earlier messages of the session.
-
-        shortcut: only the text parts of earlier turns go to the model; add the tool parts when
-        a host needs them.
-        """
-        history = []
-        for turn in self.resources.list("turn", {"session": session_id}):
-            if turn["id"] == turn_id:
+        """The earlier messages of the session for the model (ADR 0113), as in the Ruby loop: the
+        text, the signed thinking, and each tool call (a tool-use part) with its result. A call
+        with no result (a stopped turn) and a result with no call are left out, because the
+        model APIs refuse them. An assistant message with only thinking is left out too."""
+        messages = [
+            message["attributes"]
+            for turn in self.resources.list("turn", {"session": session_id})
+            if turn["id"] != turn_id
+            for message in self.resources.list("message", {"turn": turn["id"]})
+        ]
+        history, index = [], 0
+        while index < len(messages):
+            message = messages[index]
+            index += 1
+            texts = [part for part in message["parts"] if part["type"] == "text" and part["text"]]
+            if message["role"] == "user" and texts:
+                history.append({"role": "user", "parts": texts})
+            if message["role"] != "assistant":
                 continue
-            for message in self.resources.list("message", {"turn": turn["id"]}):
-                parts = [part for part in message["attributes"]["parts"] if part["type"] == "text"]
-                if parts and message["attributes"]["role"] in ("user", "assistant"):
-                    history.append({"role": message["attributes"]["role"], "parts": parts})
+            results = {}
+            while index < len(messages) and messages[index]["role"] == "tool":
+                results.update({p["toolCall"]: p for p in messages[index]["parts"] if p["type"] == "tool-result"})
+                index += 1
+            calls = [
+                self.resources.get("tool-call", part["toolCall"])
+                for part in message["parts"]
+                if part["type"] == "tool-call" and part["toolCall"] in results
+            ]
+            uses = [
+                {"type": "tool-use", "id": call["id"], "name": call["attributes"]["name"], "arguments": call["attributes"]["arguments"]}
+                for call in calls
+                if call
+            ]
+            thinking = [part for part in message["parts"] if part["type"] == "thinking" and part.get("signature")]
+            if texts or uses:
+                history.append({"role": "assistant", "parts": [*thinking, *texts, *uses]})
+            if uses:
+                history.append({"role": "user", "parts": [results[use["id"]] for use in uses]})
         return history
 
     def _message(self, turn_id, role, parts, id=None):

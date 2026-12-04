@@ -136,6 +136,47 @@ describe('the JSON:API of the Node server', () => {
     expect(approval.status).toBe(422)
   })
 
+  it('gives not-found for a relationship that the type does not have', async () => {
+    const server = testServer()
+    const id = idOf(await send(server, 'POST', '/foreman/sessions', { body: session }))
+    expect((await send(server, 'GET', `/foreman/sessions/${id}/nothing`)).status).toBe(404)
+    expect((await send(server, 'GET', `/foreman/sessions/missing/agents`)).status).toBe(404)
+    expect((await send(server, 'GET', `/foreman/sessions/${id}/livery`)).body).toEqual({
+      data: null,
+    })
+  })
+
+  it('asks the authorize hook for the owner and each related resource', async () => {
+    const asked: [Action, ActionResource][] = []
+    const server = testServer({
+      authorize: (_principal: Principal, action: Action, resource: ActionResource) => {
+        asked.push([action, resource])
+        return resource.type !== 'agent' || action !== 'read'
+      },
+    })
+    const agent = idOf(
+      await send(server, 'POST', '/foreman/agents', {
+        body: { data: { type: 'agent', attributes: { name: 'A', kind: 'loop' } } },
+      }),
+    )
+    const id = idOf(
+      await send(server, 'POST', '/foreman/sessions', {
+        body: {
+          data: {
+            ...session.data,
+            relationships: { agents: { data: [{ type: 'agent', id: agent }] } },
+          },
+        },
+      }),
+    )
+    asked.length = 0
+    expect((await send(server, 'GET', `/foreman/sessions/${id}/agents`)).status).toBe(403)
+    expect(asked).toEqual([
+      ['read', { type: 'session', id }],
+      ['read', { type: 'agent', id: agent }],
+    ])
+  })
+
   it('asks the authorize hook for each request, and gives 403 on a refusal', async () => {
     const asked: [string, Action, ActionResource][] = []
     const server = testServer({

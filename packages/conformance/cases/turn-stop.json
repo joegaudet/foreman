@@ -33,7 +33,7 @@
           "data": {
             "type": "agent",
             "attributes": {
-              "name": "agent",
+              "name": "turn-stop-agent",
               "kind": "loop",
               "config": {
                 "conformance": "wait"

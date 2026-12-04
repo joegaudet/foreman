@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { LoopAgent } from '@foreman-ts/core'
 import type { Provider } from '@foreman-ts/core'
-import type { SessionEvent } from '@foreman-ts/protocol'
+import type { JsonObject, SessionEvent } from '@foreman-ts/protocol'
+import { MemoryRecordStore } from '@foreman-ts/registry'
 import { FakeProvider } from '@foreman-ts/test-support'
 import { Vault, loopAgents } from '../src/index.ts'
 import type { AgentFactory } from '../src/index.ts'
@@ -157,7 +158,61 @@ describe('agent turns on the turn runner of @foreman-ts/core', () => {
       'assistant',
     ])
     expect(messages[0]?.attributes['parts']).toEqual([{ type: 'tool-call', toolCall: callId }])
-    expect(messages[1]?.attributes['parts']).toEqual([{ type: 'text', text: '42' }])
+    expect(messages[1]?.attributes['parts']).toEqual([
+      { type: 'tool-result', toolCall: callId, result: '42', error: null },
+    ])
+  })
+
+  it('gives the thinking, the tool calls and the results of earlier turns to the model, after a restart too', async () => {
+    const store = new MemoryRecordStore()
+    const first = new FakeProvider([
+      [
+        { type: 'thinking-delta', text: 'Add them.' },
+        { type: 'thinking-signature', signature: 'sig-1' },
+        { type: 'tool-call', id: 'call-add', name: 'add', arguments: { a: 40, b: 2 } },
+        { type: 'finish', reason: 'tool-use' },
+      ],
+      FakeProvider.text('It is 42.'),
+    ])
+    const tools = { add: (args: JsonObject) => Number(args['a']) + Number(args['b']) }
+    const before = testServer({ store, agents: fakeAgents(first), tools })
+    const { agent, session, turn } = await agentTurn(before, {
+      tools: [{ name: 'add', approval: 'auto' }],
+    })
+    await before.runtime.settled(turn)
+    const thinking = (await data(before, `/foreman/messages?filter[turn]=${turn}`)).data[0]
+    expect(thinking?.attributes['parts']).toEqual([
+      { type: 'thinking', text: 'Add them.', signature: 'sig-1' },
+      { type: 'tool-call', toolCall: `${turn}-call-add` },
+    ])
+    before.close()
+
+    const second = new FakeProvider([FakeProvider.text('Yes.')])
+    const after = testServer({ store, agents: fakeAgents(second), tools })
+    const next = idOf(
+      await send(after, 'POST', '/foreman/turns', {
+        body: {
+          data: {
+            type: 'turn',
+            attributes: { author: 'agent', authorId: agent },
+            relationships: { session: { data: { type: 'session', id: session } } },
+          },
+        },
+      }),
+    )
+    await after.runtime.settled(next)
+    const callId = `${turn}-call-add`
+    expect(second.requests[0]?.messages).toEqual([
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', text: 'Add them.', signature: 'sig-1' },
+          { type: 'tool-call', id: callId, name: 'add', arguments: { a: 40, b: 2 } },
+        ],
+      },
+      { role: 'user', content: [{ type: 'tool-result', id: callId, result: '42' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'It is 42.' }], cache: true },
+    ])
   })
 
   it('asks a person for an ask tool, through the approval resource', async () => {

@@ -87,17 +87,22 @@ const server = createForemanServer({
 
 The LoopAgent gets the skill index: the enabled skills that the agent names, or each enabled
 skill when it names none (`skillIndex`). The `skills` lists of the session add and remove
-skills by name.
+skills by name. The LoopAgent also gets the `load_skill` tool, which gives the full text of a
+skill of that index.
 
 With the `memory` option (a `MemoryStore`), the runtime wraps each core `Agent` with
-`withMemory`, in the scope `{ session, user }` (ADR 0125). An agent with `config.memory: false`
-has no memory. The core drives the turn machine and the tool-call
+`withMemory`, in the scope `{ session, user }` (ADR 0125), and adds the `recall` and
+`remember` tools in the same scope. An agent with `config.memory: false` has no memory. The
+store has its embedder: for the embeddings of a provider with `embed` (OpenAI, Ollama), make
+the store with `providerEmbedder({ provider, model, dimensions })` of `@foreman-ts/memory`. The core drives the turn machine and the tool-call
 machines. The runtime keeps each state in
 the resources and sends each machine event to the clients. The tools of the agent come from
 the registry: each one runs in the server (`tools`), at a webhook, or in a client over
 Dovetail. An `ask` tool makes an approval resource, and the turn waits for its answer. The
-messages of the core become message resources (the tool results are `tool` messages). The
-model gets the text of the user and assistant messages of the earlier turns.
+messages of the core become message resources with `storedMessage` (the tool results are
+`tool` messages of `tool-result` parts, and the thinking parts keep their signature). The
+model gets the earlier turns with `modelHistory`: the text, the signed thinking, and each tool
+call with its result. The tool calls come from the store, so this works after a restart too.
 
 `runTurn(run)` is the lower seam, for a runner that is not a core `Agent`. The `TurnRun` has
 the session, the turn, the agent, the history, the tools of the agent and an `AbortSignal`,
@@ -113,8 +118,8 @@ and these methods:
 The run ends with `finish` and a `run-done` notification, with `fail` and an `error`
 notification, or with `cancel` after `runtime.stop(sessionId)` or a stop of the turn.
 
-`conformanceTurn` and `CONFORMANCE_TOOLS` run the scripted agents of the conformance suite
-(ADR 0123): give them as `runTurn` and `tools` to serve `pnpm test:live:conformance`.
+`conformanceAgents` runs the scripted agents of the conformance suite (ADR 0103): give it as
+`agents` to serve `pnpm test:live:conformance`.
 
 ## Cost tracking
 

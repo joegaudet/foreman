@@ -50,11 +50,8 @@ class RailsConformanceTest < Minitest::Test
 
   def test_the_cases_pass_one_after_the_other_on_one_server
     failures = CASES.filter_map do |test_case|
+      # Each case gives its agents and tools their own names, so the cases need no cleanup.
       result = ForemanConformance.run_case(test_case, call)
-      # Many cases name their agent "agent", and a registry name is unique, so the agents of a
-      # case go before the next case.
-      resources = Foreman::Rails.resources
-      resources.list("agent").each { |agent| resources.delete("agent", agent["id"]) }
       result unless result[:ok]
     end
     assert_equal [], failures

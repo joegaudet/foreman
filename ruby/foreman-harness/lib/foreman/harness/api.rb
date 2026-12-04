@@ -140,6 +140,8 @@ module Foreman
           in ["turn", "stop", "POST"] then return stop(id, principal)
           in ["attachment", "content", "POST"] then return upload(env, id, principal)
           in ["attachment", "content", "GET"] then return download(id, principal)
+          in [String, String, "GET"] if Schema.relationships(type).key?(segments[2])
+            return related(type, id, segments[2], principal)
           else return problem("not-found", "No route for #{method} #{Protocol::API_BASE}#{path}.")
           end
         end
@@ -416,7 +418,36 @@ module Foreman
         identifier.is_a?(Hash) && identifier["id"].is_a?(String) ? identifier["id"] : nil
       end
 
-      def present(record) = record.merge("links" => { "self" => Resources.path(record["type"], record["id"]) })
+      # A resource object for an answer: the record, its self link, and the related link of each
+      # relationship (ADR 0106). In links mode, WarpDrive needs the related link.
+      def present(record)
+        self_path = Resources.path(record["type"], record["id"])
+        out = record.merge("links" => { "self" => self_path })
+        return out unless record["relationships"]
+
+        out.merge("relationships" => record["relationships"].to_h do |name, value|
+          [name, value.merge("links" => { "related" => "#{self_path}/#{name}" })]
+        end)
+      end
+
+      # The related resources of a relationship (ADR 0106): the target of `links.related`.
+      def related(type, id, name, principal)
+        return forbidden unless allowed?(principal, "read", type, id)
+
+        definition = Schema.relationships(type)[name]
+        stored = @resources.find(type, id).dig("relationships", name)
+        # A read-only to-many (`turn.messages`) is not in the record: its resources name the owner.
+        identifiers = if stored.nil? && definition["many"] && definition["read_only"]
+                        @resources.list(definition["type"], { type => id }).map { |r| { "type" => r["type"], "id" => r["id"] } }
+                      else
+                        data = stored && stored["data"]
+                        Array(data.is_a?(Hash) ? [data] : data)
+                      end
+        return forbidden unless identifiers.all? { |item| allowed?(principal, "read", item["type"], item["id"]) }
+
+        records = identifiers.filter_map { |item| @resources.get(item["type"], item["id"]) }.map { |record| present(record) }
+        answer(200, { "data" => definition["many"] ? records : records.first })
+      end
 
       def read_body(env)
         input = env["rack.input"]

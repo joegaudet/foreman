@@ -9,7 +9,7 @@ import { AnthropicProvider } from '@foreman-ts/provider-anthropic'
 
 const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY })
 for await (const chunk of provider.stream({ model: 'claude-sonnet-4-5', messages })) {
-  // text-delta, tool-call, usage, finish, error
+  // thinking-delta, thinking-signature, text-delta, tool-call, usage, finish, error
 }
 ```
 
@@ -28,5 +28,9 @@ for await (const chunk of provider.stream({ model: 'claude-sonnet-4-5', messages
 The Anthropic API has no embeddings endpoint, so this provider has no `embed`. For the memory,
 use the embeddings of another provider (`OpenAIProvider` or `OllamaProvider`).
 
-Thinking blocks are not given to the turn. The tests use the recorded streams in
+- **Thinking.** A `thinking_delta` becomes a `thinking-delta` chunk, and a `signature_delta`
+  becomes a `thinking-signature` chunk. A `thinking` part of a request goes back as a
+  `thinking` block with its signature, unchanged (the API checks the signature).
+
+The tests use the recorded streams in
 `recordings/` through `RecordedFetch`, with no network and no key.

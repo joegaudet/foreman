@@ -48,7 +48,9 @@ function relationshipSchema(definition: RelationshipDefinition): JsonSchema {
     : definition.nullable
       ? { oneOf: [identifier(definition.type), { type: 'null' }] }
       : identifier(definition.type)
-  const schema: JsonSchema = { type: 'object', required: ['data'], properties: { data } }
+  // `links.related` is the path of the related resources (ADR 0106). WarpDrive needs it.
+  const links = { type: 'object', properties: { related: { type: 'string' } } }
+  const schema: JsonSchema = { type: 'object', required: ['data'], properties: { data, links } }
   return definition.readOnly ? { ...schema, readOnly: true } : schema
 }
 
@@ -142,7 +144,30 @@ function resourcePaths(type: ResourceType): Record<string, Record<string, JsonSc
   }
   const id = { $ref: '#/components/parameters/id' }
   const tag = [type]
+  const relationships: Record<string, RelationshipDefinition> = RESOURCES[type].relationships
+  const related = Object.entries(relationships).map(([key, value]) => {
+    const resource = ref(`${pascal(value.type)}Resource`)
+    const data = value.many
+      ? { type: 'array', items: resource }
+      : { oneOf: [resource, { type: 'null' }] }
+    const answer = { type: 'object', required: ['data'], properties: { data } }
+    return [
+      `${resourcePath(type)}/{id}/${key}`,
+      {
+        get: {
+          operationId: `get${name}${key.charAt(0).toUpperCase()}${key.slice(1)}`,
+          tags: tag,
+          parameters: [id],
+          responses: {
+            '200': { description: `The ${key} of the ${type}.`, ...body(answer) },
+            ...errorAnswers({ '404': `No ${type} has this id.` }),
+          },
+        },
+      },
+    ] as const
+  })
   return {
+    ...Object.fromEntries(related),
     [resourcePath(type)]: {
       get: {
         operationId: `list${name}`,

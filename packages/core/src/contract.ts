@@ -371,6 +371,8 @@ export function agentContract(options: AgentContractOptions): AgentContractCase[
 /** One step of a scripted turn. */
 export type ScriptStep =
   | { text: string }
+  /** A thinking block with its signature. */
+  | { thinking: string; signature: string }
   /** A call that the remote side runs, with its result. */
   | { toolCall: { id: string; name: string; arguments: JsonObject }; result: RemoteOutcome }
   /** A call of a Foreman tool that the agent runs here, with the approval policy. */
@@ -418,6 +420,7 @@ export class ScriptedAgent implements Agent {
     return runAgentTurn(input, options, this.#config, async function* (turn) {
       for (const step of steps) {
         if ('text' in step) yield* turn.text(step.text)
+        else if ('thinking' in step) yield* turn.thinking(step.thinking, step.signature)
         else if ('toolCall' in step) {
           const { id, name, arguments: args } = step.toolCall
           yield* turn.toolCall(id, name, args)
@@ -476,8 +479,8 @@ const isConformanceMode = (mode: string): mode is ConformanceMode =>
 /**
  * The agent of a server under conformance test: a `ScriptedAgent` with no model, for one turn.
  * - `wait`: the turn goes to `streaming` and waits until a stop.
- * - `reply`: one assistant message with the text `ok`. The `thinking` part of the README needs
- *   a thinking part in the provider contract first (docs/wave7/loop.md).
+ * - `reply`: one assistant message with a `thinking` part (`text` and `signature` are
+ *   `conformance`) and the text `ok`.
  * - `ask`: a call of `conformance-ask` with `{}` (approval `ask`). It gives `"ok"`.
  */
 export function conformanceAgent(name: string, mode: string): ScriptedAgent {
@@ -492,7 +495,7 @@ export function conformanceAgent(name: string, mode: string): ScriptedAgent {
   }
   const steps: Record<ConformanceMode, ScriptStep[]> = {
     wait: [{ hang: true }],
-    reply: [{ text: 'ok' }],
+    reply: [{ thinking: 'conformance', signature: 'conformance' }, { text: 'ok' }],
     ask: [{ localCall: { id: 'conformance-ask-1', name: CONFORMANCE_ASK_TOOL, arguments: {} } }],
   }
   return new ScriptedAgent(name, [steps[mode]], { tools: [ask] })

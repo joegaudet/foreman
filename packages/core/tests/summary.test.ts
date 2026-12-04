@@ -141,4 +141,15 @@ describe('transcript', () => {
       'User: Hi\nAssistant called search with {"q":"x"}\nTool result c1: found',
     )
   })
+
+  it('leaves out the thinking of the model', () => {
+    const thought: ProviderMessage = {
+      role: 'assistant',
+      content: [
+        { type: 'thinking', text: 'Hmm.', signature: 'sig' },
+        { type: 'text', text: 'Yes.' },
+      ],
+    }
+    expect(transcript([thought])).toBe('Assistant: Yes.')
+  })
 })

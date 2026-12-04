@@ -72,7 +72,7 @@ export async function compactHistory(
 /** The longest text of one part in a transcript. */
 const PART_LIMIT = 2000
 
-function line(role: ProviderMessage['role'], part: ContentPart): string {
+function line(role: ProviderMessage['role'], part: ContentPart): string | null {
   const clip = (text: string) =>
     text.length > PART_LIMIT ? `${text.slice(0, PART_LIMIT)} [...]` : text
   switch (part.type) {
@@ -84,13 +84,15 @@ function line(role: ProviderMessage['role'], part: ContentPart): string {
       return `Tool result ${part.id}${part.isError ? ' (error)' : ''}: ${clip(part.result)}`
     case 'image':
       return `${role === 'user' ? 'User' : 'Assistant'}: [image ${part.mediaType}]`
+    case 'thinking':
+      return null
   }
 }
 
 /** The messages as plain text, one line for each part. */
 export function transcript(messages: readonly ProviderMessage[]): string {
   return messages
-    .flatMap(message => message.content.map(part => line(message.role, part)))
+    .flatMap(message => message.content.flatMap(part => line(message.role, part) ?? []))
     .join('\n')
 }
 

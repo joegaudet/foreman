@@ -8,6 +8,7 @@ import {
   loadFixture,
   loadPending,
 } from '../src/index.ts'
+import type { ConformanceCase } from '../src/index.ts'
 
 const good = {
   id: 'version',
@@ -21,7 +22,23 @@ const good = {
   ],
 }
 
+/** The name of each registry resource that a case makes: agents, tools, providers and skills. */
+function registryNames(c: ConformanceCase): string[] {
+  return c.steps.flatMap(step => {
+    const { method, path, body } = step.request
+    if (method !== 'POST' || !/^\/foreman\/(agents|tools|providers|skills)$/.test(path)) return []
+    const name = (body as { data?: { attributes?: { name?: unknown } } } | undefined)?.data
+      ?.attributes?.name
+    return typeof name === 'string' ? [name] : []
+  })
+}
+
 describe('the cases', () => {
+  it('give each agent, tool, provider and skill its own name, so all cases run on one server', () => {
+    const names = loadAllCases().flatMap(registryNames)
+    expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([])
+  })
+
   it('loads each case of cases/, sorted by id, with no problem', () => {
     const cases = loadAllCases()
     expect(cases.length).toBeGreaterThanOrEqual(10)

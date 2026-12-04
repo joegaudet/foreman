@@ -99,6 +99,36 @@ describe('runTurn', () => {
     expect(request.messages).toEqual([{ ...user('Hi'), cache: true }])
   })
 
+  it('keeps each thinking block first in the assistant message, for the next request', async () => {
+    const provider = new FakeProvider([
+      [
+        { type: 'thinking-delta', text: 'First ' },
+        { type: 'thinking-delta', text: 'idea.' },
+        { type: 'thinking-signature', signature: 'sig-1' },
+        { type: 'thinking-delta', text: 'Second idea.' },
+        { type: 'thinking-signature', signature: 'sig-2' },
+        { type: 'text-delta', text: 'I will echo.' },
+        { type: 'tool-call', id: 'c1', name: 'echo', arguments: { text: 'a' } },
+        { type: 'finish', reason: 'tool-use' },
+      ],
+      FakeProvider.text('Done'),
+    ])
+    const { result } = await collect(
+      runTurn(config(provider), { turnId: 't1', history: [user('Hi')] }),
+    )
+    const assistant: ProviderMessage = {
+      role: 'assistant',
+      content: [
+        { type: 'thinking', text: 'First idea.', signature: 'sig-1' },
+        { type: 'thinking', text: 'Second idea.', signature: 'sig-2' },
+        { type: 'text', text: 'I will echo.' },
+        { type: 'tool-call', id: 'c1', name: 'echo', arguments: { text: 'a' } },
+      ],
+    }
+    expect(result.messages[0]?.message).toEqual(assistant)
+    expect(provider.requests[1]?.messages[1]).toEqual(assistant)
+  })
+
   it('sends only machine events that the protocol accepts', async () => {
     const provider = new FakeProvider([
       FakeProvider.toolCall('echo', { text: 'a' }, 'c1'),

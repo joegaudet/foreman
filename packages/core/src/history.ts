@@ -24,6 +24,7 @@ export interface StoredToolCall {
 }
 
 type Call = Extract<ContentPart, { type: 'tool-call' }>
+type Thinking = Extract<ContentPart, { type: 'thinking' }>
 type Result = Extract<ContentPart, { type: 'tool-result' }>
 
 const resultText = (result: JsonValue | undefined) =>
@@ -37,7 +38,8 @@ function resultOf(part: Extract<MessagePart, { type: 'tool-result' }>): Result {
 
 /**
  * The provider messages of a stored history. System messages and parts that a model cannot
- * read (`ui`, `file`, `thinking`) are left out. A tool call stays only when its result follows
+ * read (`ui`, `file`) are left out. A signed `thinking` part stays first in its assistant
+ * message, unchanged, because the provider checks the signature; an unsigned one is left out. A tool call stays only when its result follows
  * it before the next user or assistant message, and a result stays only after its call: the
  * Anthropic and OpenAI APIs refuse a call with no result (a cancelled turn) and a result with
  * no call. The results of one assistant message become one user message.
@@ -71,8 +73,13 @@ export function modelHistory(
         ? [{ type: 'tool-call', id: part.toolCall, name: stored.name, arguments: stored.arguments }]
         : []
     })
+    const thinking = message.parts.flatMap((part): Thinking[] =>
+      part.type === 'thinking' && typeof part.signature === 'string'
+        ? [{ type: 'thinking', text: part.text, signature: part.signature }]
+        : [],
+    )
     if (texts.length + calls.length > 0)
-      history.push({ role: 'assistant', content: [...texts, ...calls] })
+      history.push({ role: 'assistant', content: [...thinking, ...texts, ...calls] })
     const kept = calls.flatMap(call => results.get(call.id) ?? [])
     if (kept.length > 0) history.push({ role: 'user', content: kept })
   }
@@ -92,6 +99,8 @@ export function storedMessage(
   let results = false
   for (const part of message.content) {
     if (part.type === 'text') parts.push({ type: 'text', text: part.text })
+    else if (part.type === 'thinking')
+      parts.push({ type: 'thinking', text: part.text, signature: part.signature })
     else if (part.type === 'tool-call')
       parts.push({ type: 'tool-call', toolCall: toolCallId(part.id) })
     else if (part.type === 'tool-result') {

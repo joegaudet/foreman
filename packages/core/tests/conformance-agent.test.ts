@@ -38,11 +38,20 @@ describe('conformanceAgent', () => {
     expect(result.state).toBe('cancelled')
   })
 
-  it('reply: writes one assistant message with the text ok', async () => {
+  it('reply: writes one assistant message with a thinking part and the text ok', async () => {
     const { result } = await run(conformanceAgent('agent-1', 'reply').run(input))
     expect(result.state).toBe('done')
     expect(result.messages).toEqual([
-      { id: 't1-m1', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+      {
+        id: 't1-m1',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', text: 'conformance', signature: 'conformance' },
+            { type: 'text', text: 'ok' },
+          ],
+        },
+      },
     ])
   })
 
