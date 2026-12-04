@@ -3,7 +3,9 @@
 import { Command, CommanderError } from 'commander'
 import { ApiError } from './api'
 import { applyCommand } from './apply'
+import { bridgeCommand } from './bridge'
 import { chatCommand } from './chat'
+import { devCommand } from './dev'
 import { CliError, CliExit, Context } from './io'
 import type { CliIo } from './io'
 import { KINDS } from './kinds'
@@ -31,6 +33,8 @@ export function createProgram(context: Context): Command {
   for (const kind of KINDS) kindCommand(context, program, kind)
   applyCommand(context, program)
   chatCommand(context, program)
+  devCommand(context, program)
+  bridgeCommand(context, program)
   return program
 }
 

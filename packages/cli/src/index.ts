@@ -23,3 +23,15 @@ export { runChat } from './chat'
 export type { ChatOptions } from './chat'
 export { lineReader } from './lines'
 export type { LineReader } from './lines'
+export { devModuleOptions, echoTurn } from './dev'
+export type { DevModuleOptions, DevOptions } from './dev'
+export { bridgeTools } from './bridge'
+export type {
+  BridgeHandler,
+  BridgeModule,
+  BridgeOptions,
+  BridgeTool,
+  BridgeToolContext,
+} from './bridge'
+export { WORKBENCH_PLUGIN_VERSION, workbenchPlugin } from './workbench'
+export type { WorkbenchCommand, WorkbenchPlugin } from './workbench'
