@@ -1,6 +1,7 @@
 export { ResourceError } from './errors'
 export { MemoryRecordStore } from './records'
 export type {
+  AnyRecord,
   AttributesOf,
   RecordOf,
   RecordStore,

@@ -40,6 +40,9 @@ export interface AttributesOf {
 /** One stored resource of type `T`. */
 export type RecordOf<T extends ResourceType> = ResourceObject<T, AttributesOf[T]>
 
+/** A record of any type. */
+export type AnyRecord = { [T in ResourceType]: RecordOf<T> }[ResourceType]
+
 /** The relationships of a record of type `T`. */
 export type RelationshipsOf<T extends ResourceType> = NonNullable<RecordOf<T>['relationships']>
 

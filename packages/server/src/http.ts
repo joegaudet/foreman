@@ -1,0 +1,389 @@
+// The HTTP API: the JSON:API resources of the OpenAPI document under `/foreman`
+// (docs/protocol.md). Each request goes through these steps, in order: the version, the token,
+// the rate limit, the media type, and the `authorize` hook.
+import { Hono } from 'hono'
+import type { Context } from 'hono'
+import {
+  ERROR_CODES,
+  MEDIA_TYPE,
+  RESOURCES,
+  RESOURCE_TYPES,
+  SUPPORTED_VERSIONS,
+  VERSION_HEADER,
+  errorDocument,
+  negotiateVersion,
+  parseVersionHeader,
+  resourcePath,
+} from '@foreman-ts/protocol'
+import type { ErrorCode, ErrorObject, JsonValue, ResourceType } from '@foreman-ts/protocol'
+import { ResourceError, checkWrite, isRegistryKind } from '@foreman-ts/registry'
+import type { RelationshipFilter, Resources } from '@foreman-ts/registry'
+import { bearerToken } from './auth'
+import type { Action, Authenticate, Authorize, Principal } from './auth'
+import type { RateLimiter } from './rate-limit'
+import type { SessionRuntime } from './runtime'
+
+export interface HttpOptions {
+  resources: Resources
+  runtime: SessionRuntime
+  authenticate: Authenticate
+  authorize: Authorize
+  limiter: RateLimiter
+  onError?(error: unknown): void
+}
+
+type Env = { Variables: { principal: Principal } }
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** A JSON:API answer. */
+function jsonApi(c: Context, body: unknown, status: 200 | 201 = 200, headers = {}): Response {
+  return c.body(JSON.stringify(body), status, { 'content-type': MEDIA_TYPE, ...headers })
+}
+
+/** A JSON:API error answer with one error of `code`. */
+export function problem(
+  c: Context,
+  code: ErrorCode,
+  detail?: string,
+  source?: ErrorObject['source'],
+  headers: Record<string, string> = {},
+): Response {
+  return c.body(JSON.stringify(errorDocument(code, detail, source)), ERROR_CODES[code], {
+    'content-type': MEDIA_TYPE,
+    ...headers,
+  })
+}
+
+/** A record of the store, of any type. */
+type StoredRecord = { type: ResourceType; id: string; attributes: object }
+
+/** A resource object for an answer: the record and its self link. */
+function present(record: StoredRecord) {
+  return { ...record, links: { self: resourcePath(record.type, record.id) } }
+}
+
+/** The `filter[<relationship>]=<id>` parameters of a list. */
+function filterOf(url: string): RelationshipFilter {
+  const filter: RelationshipFilter = {}
+  for (const [key, value] of new URL(url).searchParams) {
+    const match = /^filter\[([\w-]+)\]$/.exec(key)
+    if (match?.[1] !== undefined) filter[match[1]] = value
+  }
+  return filter
+}
+
+/** The id of a to-one relationship of a JSON:API body, or undefined. */
+function relatedId(body: unknown, name: string): string | undefined {
+  if (!isObject(body) || !isObject(body['data'])) return undefined
+  const relationships = body['data']['relationships']
+  if (!isObject(relationships) || !isObject(relationships[name])) return undefined
+  const data = relationships[name]['data']
+  return isObject(data) && typeof data['id'] === 'string' ? data['id'] : undefined
+}
+
+/** The writable attributes of a JSON:API body. */
+function attributesOf(body: unknown): Record<string, unknown> {
+  if (!isObject(body) || !isObject(body['data']) || !isObject(body['data']['attributes'])) return {}
+  return body['data']['attributes']
+}
+
+/** The handlers of one resource type. The default handlers use the resource service. */
+interface TypeHandlers {
+  create(body: unknown, principal: Principal): Promise<StoredRecord>
+  update(id: string, body: unknown, principal: Principal): Promise<StoredRecord>
+  remove(id: string): Promise<boolean>
+}
+
+function serverMade(type: ResourceType): never {
+  throw new ResourceError('invalid', `Only the server makes a ${type}.`, '/data/type')
+}
+
+function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
+  const { resources, runtime } = options
+  const defaults: TypeHandlers = {
+    create: body => resources.create(type, body),
+    update: (id, body) => resources.update(type, id, body),
+    remove: id => resources.delete(type, id),
+  }
+  switch (type) {
+    case 'session':
+      return {
+        async create(body) {
+          const session = await resources.create('session', body)
+          await runtime.opened(session)
+          return resources.find('session', session.id)
+        },
+        async update(id, body) {
+          const before = await resources.find('session', id)
+          const mode = attributesOf(body)['mode']
+          const changesMode = mode !== undefined && mode !== before.attributes.mode
+          if (changesMode && !runtime.machineOf(id).can.setMode)
+            throw new ResourceError(
+              'invalid',
+              'The mode can change only when the session is idle.',
+              '/data/attributes/mode',
+            )
+          const session = await resources.update('session', id, body)
+          if (changesMode) await runtime.changeMode(id, session.attributes.mode)
+          return resources.find('session', id)
+        },
+        async remove(id) {
+          if ((await resources.get('session', id)) === null) return false
+          await runtime.closed(id)
+          await deleteSessionResources(resources, id)
+          return resources.delete('session', id)
+        },
+      }
+    case 'turn':
+      return {
+        async create(body, principal) {
+          const sessionId = relatedId(body, 'session')
+          if (sessionId === undefined)
+            throw new ResourceError(
+              'invalid',
+              'A turn needs a session.',
+              '/data/relationships/session',
+            )
+          const author = attributesOf(body)['author']
+          if (author === 'user' && attributesOf(body)['authorId'] !== principal.id)
+            throw new ResourceError(
+              'invalid',
+              'The authorId of a user turn is the id of the user.',
+              '/data/attributes/authorId',
+            )
+          if (author === 'agent') {
+            const machine = runtime.machineOf(sessionId)
+            if (!machine.can.submit)
+              throw new ResourceError('conflict', 'The session is not ready for an agent turn.')
+            const agentId = attributesOf(body)['authorId']
+            if (typeof agentId === 'string' && (await resources.get('agent', agentId)) === null)
+              throw new ResourceError(
+                'invalid',
+                `No agent has the id ${agentId}.`,
+                '/data/attributes/authorId',
+              )
+          }
+          const turn = await resources.create('turn', body)
+          if (turn.attributes.author === 'agent') {
+            await runtime.startAgentTurn(turn, sessionId)
+            return resources.find('turn', turn.id)
+          }
+          return resources.patch('turn', turn.id, { state: 'done' })
+        },
+        update: () => {
+          throw new ResourceError('invalid', 'A turn does not change.', '/data/attributes')
+        },
+        remove: id => resources.delete('turn', id),
+      }
+    case 'message':
+      return {
+        async create(body, principal) {
+          const turnId = relatedId(body, 'turn')
+          if (turnId === undefined)
+            throw new ResourceError(
+              'invalid',
+              'A message needs a turn.',
+              '/data/relationships/turn',
+            )
+          const turn = await resources.get('turn', turnId)
+          if (
+            turn === null ||
+            turn.attributes.author !== 'user' ||
+            turn.attributes.authorId !== principal.id
+          )
+            throw new ResourceError(
+              'invalid',
+              'A client adds a message only to its own user turn.',
+              '/data/relationships/turn',
+            )
+          if (attributesOf(body)['role'] !== 'user')
+            throw new ResourceError(
+              'invalid',
+              'A client adds only user messages.',
+              '/data/attributes/role',
+            )
+          return resources.create('message', body)
+        },
+        update: () => {
+          throw new ResourceError(
+            'invalid',
+            'A message does not change. Edit makes a new turn.',
+            '/data/attributes',
+          )
+        },
+        remove: id => resources.delete('message', id),
+      }
+    case 'tool-call':
+      return {
+        create: () => serverMade('tool-call'),
+        update: () => serverMade('tool-call'),
+        remove: id => resources.delete('tool-call', id),
+      }
+    case 'approval':
+      return {
+        create: () => serverMade('approval'),
+        async update(id, body) {
+          const approval = await resources.find('approval', id)
+          const data = checkWrite('approval', body)
+          if (data.id !== undefined && data.id !== id)
+            throw new ResourceError('conflict', `The id must be ${id}.`, '/data/id')
+          const answer: JsonValue = data.attributes?.answer ?? null
+          return runtime.answer(approval, answer)
+        },
+        remove: id => resources.delete('approval', id),
+      }
+    default:
+      return defaults
+  }
+}
+
+/** Deletes the turns, messages, tool calls and approvals of a session. */
+async function deleteSessionResources(resources: Resources, sessionId: string) {
+  for (const turn of await resources.list('turn', { session: sessionId })) {
+    for (const message of await resources.list('message', { turn: turn.id }))
+      await resources.delete('message', message.id)
+    for (const call of await resources.list('tool-call', { turn: turn.id }))
+      await resources.delete('tool-call', call.id)
+    for (const approval of await resources.list('approval', { turn: turn.id }))
+      await resources.delete('approval', approval.id)
+    await resources.delete('turn', turn.id)
+  }
+}
+
+/** The answer for a path that has no route. */
+export const notFound = (c: Context) =>
+  problem(c, 'not-found', `No route for ${c.req.method} ${c.req.path}.`)
+
+/** The Hono app of the HTTP API. */
+export function foremanRoutes(options: HttpOptions): Hono<Env> {
+  const app = new Hono<Env>()
+  const { resources, authenticate, authorize, limiter } = options
+
+  app.get('/foreman/version', c => c.json({ versions: [...SUPPORTED_VERSIONS] }))
+
+  app.use('/foreman/*', async (c, next) => {
+    const versions = parseVersionHeader(c.req.header(VERSION_HEADER))
+    if (versions === null)
+      return problem(c, 'bad-request', `${VERSION_HEADER} must be a list of versions.`, {
+        header: VERSION_HEADER,
+      })
+    const version = negotiateVersion(versions)
+    if (version === null)
+      return problem(
+        c,
+        'unsupported-version',
+        `This server supports the versions ${SUPPORTED_VERSIONS.join(', ')}.`,
+        { header: VERSION_HEADER },
+      )
+    c.header(VERSION_HEADER, String(version))
+
+    const token = bearerToken(c.req.header('authorization'))
+    const principal = token === null ? null : await authenticate(token)
+    if (principal === null)
+      return problem(
+        c,
+        'unauthenticated',
+        token === null ? 'The request has no bearer token.' : 'The server refuses the token.',
+        undefined,
+        { 'www-authenticate': 'Bearer' },
+      )
+    c.set('principal', principal)
+
+    const plural = c.req.path.split('/')[2] ?? ''
+    const type = RESOURCE_TYPES.find(candidate => RESOURCES[candidate].plural === plural)
+    const write = c.req.method !== 'GET' && c.req.method !== 'HEAD'
+    const scope = write && type !== undefined && isRegistryKind(type) ? 'registry-write' : 'request'
+    const decision = await limiter.check(principal, scope)
+    if (!decision.ok)
+      return problem(c, 'rate-limited', 'Too many requests.', undefined, {
+        'retry-after': String(decision.retryAfter),
+      })
+
+    if (c.req.method === 'POST' || c.req.method === 'PATCH') {
+      const contentType = c.req.header('content-type') ?? ''
+      if (contentType.trim() !== MEDIA_TYPE)
+        return problem(c, 'unsupported-media-type', `The body must be ${MEDIA_TYPE}.`, {
+          header: 'Content-Type',
+        })
+    }
+    return next()
+  })
+
+  for (const type of RESOURCE_TYPES) {
+    const collection = resourcePath(type)
+    const handlers = handlersFor(type, options)
+    const allowed = async (c: Context<Env>, action: Action, id?: string) =>
+      authorize(c.get('principal'), action, id === undefined ? { type } : { type, id })
+    const forbidden = (c: Context<Env>) =>
+      problem(c, 'forbidden', 'The authorize hook refuses the request.')
+
+    app.get(collection, async c => {
+      if (!(await allowed(c, 'list'))) return forbidden(c)
+      const records: StoredRecord[] = await resources.list(type, filterOf(c.req.url))
+      return jsonApi(c, { data: records.map(present) })
+    })
+
+    app.post(collection, async c => {
+      if (!(await allowed(c, 'create'))) return forbidden(c)
+      const body = await readBody(c)
+      if (body === undefined) return problem(c, 'bad-request', 'The body is not JSON.')
+      const record = await handlers.create(body, c.get('principal'))
+      return jsonApi(c, { data: present(record) }, 201, {
+        location: resourcePath(type, record.id),
+      })
+    })
+
+    app.get(`${collection}/:id`, async c => {
+      const id = c.req.param('id')
+      if (!(await allowed(c, 'read', id))) return forbidden(c)
+      const record: StoredRecord = await resources.find(type, id)
+      return jsonApi(c, { data: present(record) })
+    })
+
+    app.patch(`${collection}/:id`, async c => {
+      const id = c.req.param('id')
+      if (!(await allowed(c, 'update', id))) return forbidden(c)
+      const body = await readBody(c)
+      if (body === undefined) return problem(c, 'bad-request', 'The body is not JSON.')
+      return jsonApi(c, { data: present(await handlers.update(id, body, c.get('principal'))) })
+    })
+
+    app.delete(`${collection}/:id`, async c => {
+      const id = c.req.param('id')
+      if (!(await allowed(c, 'delete', id))) return forbidden(c)
+      if (!(await handlers.remove(id)))
+        return problem(c, 'not-found', `No ${type} has the id ${id}.`)
+      return c.body(null, 204)
+    })
+  }
+
+  app.notFound(notFound)
+
+  app.onError((error, c) => {
+    if (error instanceof ResourceError)
+      return problem(
+        c,
+        error.code,
+        error.message,
+        error.pointer === undefined ? undefined : { pointer: error.pointer },
+      )
+    options.onError?.(error)
+    return c.body(JSON.stringify({ errors: [{ status: '500', title: 'Internal error' }] }), 500, {
+      'content-type': MEDIA_TYPE,
+    })
+  })
+
+  return app
+}
+
+/** The JSON of the body, or undefined when it is not JSON. */
+async function readBody(c: Context): Promise<unknown> {
+  try {
+    const value: unknown = JSON.parse(await c.req.text())
+    return value
+  } catch {
+    return undefined
+  }
+}
