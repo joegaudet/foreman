@@ -36,7 +36,8 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc --build --force && tsup"
+    "build": "tsc --build --force && tsup",
+    "test:live:acp": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.12.1",

@@ -14,3 +14,33 @@
   tools that the graph gives back; `onDisconnect: 'cancel'`.
 - [ADR 0156](../adr/0156-ag-ui-interrupts.md): AG-UI interrupts become approvals or go to the
   `interrupt` function, and a new run resumes them; stop calls `abortRun()`.
+
+## Opt-in live tests
+
+Each script runs `tests/live/*.live.ts` of its package with `vitest.config.ts` of the package.
+The coordinator adds the root scripts:
+
+| Root script           | Command                                                   | Environment                                |
+| --------------------- | --------------------------------------------------------- | ------------------------------------------ |
+| `test:live:ag-ui`     | `pnpm --filter @foreman-ts/agent-ag-ui test:live:ag-ui`   | `AG_UI_URL`                                |
+| `test:live:a2a`       | `pnpm --filter @foreman-ts/agent-a2a test:live:a2a`       | `A2A_URL`                                  |
+| `test:live:agent-sdk` | `pnpm --filter @foreman-ts/agent-sdk test:live:agent-sdk` | `FOREMAN_LIVE_CLAUDE=1` and a Claude login |
+| `test:live:acp`       | `pnpm --filter @foreman-ts/agent-acp test:live:acp`       | `ACP_COMMAND`                              |
+
+`test:live:webllm` is not added: WebLLM needs a browser with WebGPU, and the repo has no
+browser test runner for a package.
+
+## Not done
+
+- **Form steps.** Core has no form step for adapters: `RunOptions` has only `approve`, and
+  `AgentTurn` has only `approveCall`. A form interrupt of AG-UI goes to the `interrupt` function
+  of `AgUiAgent`, and a form elicitation of MCP goes to the `elicit` function of `McpAgent`.
+  Core needs a `form` function in `RunOptions` and an `AgentTurn` method that sends
+  `requestHuman('form')` and `answerHuman`.
+- **WebLLM live test.** See above.
+
+## Wiring for the Node server
+
+- Call `close()` of each `AcpAgent` when its Foreman session ends (ADR 0153). One `AcpAgent`
+  serves one session.
+- Give the registry tools to the SDK adapters with `tools` (ADR 0154, ADR 0155).
