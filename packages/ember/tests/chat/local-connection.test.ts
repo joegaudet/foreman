@@ -4,7 +4,7 @@ import type { Agent, AgentTurnConfig, Tool } from '@foreman-ts/core'
 import { ScriptedAgent } from '@foreman-ts/core/contract'
 import type { ScriptStep } from '@foreman-ts/core/contract'
 import { LocalConnection } from '../../src/chat/local-connection.ts'
-import type { ChatSink } from '../../src/chat/connection.ts'
+import type { ChatCommand, ChatSink } from '../../src/chat/connection.ts'
 
 /** A sink that keeps what the connection gives. */
 function recorder() {
@@ -89,8 +89,17 @@ function scripted(scripts: Record<string, ScriptStep[][]>, config: AgentTurnConf
   return { connection, got, agents }
 }
 
-const message = (text: string, parent: string | null, agents = ['helper']) =>
-  ({ type: 'message', text, parent, agents, attachments: [] }) as const
+const message = (
+  text: string,
+  parent: string | null,
+  agents = ['helper'],
+): Extract<ChatCommand, { type: 'message' }> => ({
+  type: 'message',
+  text,
+  parent,
+  agents,
+  attachments: [],
+})
 
 /** The resources of a type, by id: the last version of each. */
 function resourcesOf(got: ReturnType<typeof recorder>['got'], type: string) {

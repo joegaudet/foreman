@@ -1,25 +1,42 @@
-// The recorded scenes of the demo (ADR 0180): multi-agent turns, history operations, a gen-UI
-// part that Marquetry renders, and an approval with a form step. Each scene is a recorded
-// session that `RecordedConnection` plays. The frames are written by hand in the shapes of the
-// Node server (`docs/protocol.md`). They do not come from a live model.
+// The scenes of the demo (ADR 0180, ADR 0184): multi-agent turns, history operations, a gen-UI
+// part that Marquetry renders, and an approval with a form step. The agents, history and
+// approvals scenes run core agents on `LocalConnection`, with recorded provider streams. The
+// gen-UI scene plays a recorded session on `RecordedConnection`, because a core agent cannot
+// give a `ui` part. The frames of that recording are written by hand in the shapes of the Node
+// server (`docs/protocol.md`). They do not come from a live model.
+import { LoopAgent, runAgentTurn } from '@foreman-ts/core'
+import type { Agent, Tool } from '@foreman-ts/core'
+import { ReplayProvider, parseRecording } from '@foreman-ts/evals'
 import type { ChatAgent, ChatCommand } from '@foreman-ts/ember'
-import type { JsonValue, MessagePart } from '@foreman-ts/protocol'
+import type { JsonValue, MessagePart, TurnMode } from '@foreman-ts/protocol'
 import type { Frame, Ids, Recording } from './recorded-connection.ts'
+import { DEMO_MODEL } from './recordings.ts'
 
-/** The id of a scene. `chat` is the scene of `LocalConnection`. */
+/** The id of a scene. `chat` is the scene of the chat of the demo. */
 export type SceneId = 'chat' | 'agents' | 'history' | 'ui' | 'approvals'
 
-export interface Scene {
+interface SceneBase {
   id: Exclude<SceneId, 'chat'>
   /** The name in the menu. */
   name: string
   agents: ChatAgent[]
   /** The agents that the picker selects at the start. */
   selected?: string[]
+  /** The turn mode at the start. */
+  mode?: TurnMode
   /** The recorded prompts, in the order of the buttons. */
   prompts: string[]
-  recording: Recording
 }
+
+/**
+ * A scene on `LocalConnection` (`agentFor` gives the agent of each agent turn), or a recorded
+ * session on `RecordedConnection` (only the gen-UI scene).
+ */
+export type Scene = SceneBase &
+  (
+    | { agentFor: (text: string, agent: string) => Agent; recording?: never }
+    | { recording: Recording; agentFor?: never }
+  )
 
 /** The id of the session of each recorded scene. Each scene has its own `ChatSession`. */
 export const SCENE_SESSION = 'scene'
@@ -40,8 +57,6 @@ const session$ = (event: string, ...args: JsonValue[]) =>
   machine('session', SCENE_SESSION, event, ...args)
 const turn$ = (id: string, event: string, ...args: JsonValue[]) =>
   machine('turn', id, event, ...args)
-const toolCall$ = (id: string, event: string, ...args: JsonValue[]) =>
-  machine('tool-call', id, event, ...args)
 
 function turn(id: string, parent: string | null, by: string, author: 'user' | 'agent'): Frame {
   return {
@@ -124,88 +139,143 @@ function exchange(
 /** The text of a message command, or null for another command. */
 const textOf = (command: ChatCommand) => (command.type === 'message' ? command.text.trim() : null)
 
-// ---- the scenes ----
+// ---- the scenes on LocalConnection ----
+
+/** An agent that streams one recorded answer, in two chunks, with the pace of the demo. */
+function answerAgent(name: string, text: string, paceMs: number): Agent {
+  const half = Math.ceil(text.length / 2)
+  const recording = parseRecording({
+    format: 'foreman-recording',
+    version: 1,
+    name,
+    recordedAt: AT,
+    exchanges: [
+      {
+        provider: 'anthropic',
+        request: { model: DEMO_MODEL, messages: [] },
+        chunks: [
+          { type: 'text-delta', text: text.slice(0, half) },
+          { type: 'text-delta', text: text.slice(half) },
+          { type: 'usage', inputTokens: 40, outputTokens: 12 },
+          { type: 'finish', reason: 'stop' },
+        ],
+      },
+    ],
+    events: [],
+  })
+  return new LoopAgent({
+    name,
+    provider: new ReplayProvider(recording, { chunkDelayMs: paceMs }),
+    model: DEMO_MODEL,
+  })
+}
+
+/** The recorded answers of the two agents scene. */
+const PLAN: Record<string, string> = {
+  planner: '1. Write the notes.\n2. Tag the release.\n3. Tell the users.',
+  critic: 'The plan has no way back. Add a date for the rollback.',
+}
 
 /** Two agents answer one message in turn (`round-robin`). */
-const agents: Scene = {
-  id: 'agents',
-  name: 'Two agents',
-  agents: [
-    { id: 'planner', name: 'Planner', description: 'Makes a plan.' },
-    { id: 'critic', name: 'Critic', description: 'Finds problems.' },
-  ],
-  selected: ['planner', 'critic'],
-  prompts: ['Plan a launch.'],
-  recording: {
-    start: () => [session$('setMode', 'round-robin')],
-    answer(command, ids) {
-      if (command.type !== 'message') return null
-      if (command.text.trim() !== 'Plan a launch.') {
-        return exchange(ids, command.parent, command.text, 'planner', SCENE_NOTE)
-      }
-      const user = ids('turn')
-      const plan = ids('turn')
-      return [
-        ...userTurn(user, command.parent, command.text),
-        session$('submit', command.agents),
-        ...agentAnswer(
-          plan,
-          user,
-          'planner',
-          '1. Write the notes.\n2. Tag the release.\n3. Tell the users.',
-        ),
-        session$('agentDone'),
-        ...agentAnswer(
-          ids('turn'),
-          plan,
-          'critic',
-          'The plan has no way back. Add a date for the rollback.',
-        ),
-        session$('agentDone'),
-      ]
-    },
-  },
+function agentsScene(paceMs: number): Scene {
+  return {
+    id: 'agents',
+    name: 'Two agents',
+    agents: [
+      { id: 'planner', name: 'Planner', description: 'Makes a plan.' },
+      { id: 'critic', name: 'Critic', description: 'Finds problems.' },
+    ],
+    selected: ['planner', 'critic'],
+    mode: 'round-robin',
+    prompts: ['Plan a launch.'],
+    agentFor: (text, agent) =>
+      answerAgent(
+        agent,
+        text.trim() === 'Plan a launch.' ? (PLAN[agent] ?? SCENE_NOTE) : SCENE_NOTE,
+        paceMs,
+      ),
+  }
 }
 
-/** The recorded answers of the history scene, by the text of the user. */
-const HISTORY_ANSWERS: Record<string, string> = {
-  'Name a color.': 'Blue.',
-  'Name a fruit.': 'A pear.',
+/** The recorded answers of the history scene, by the text of the user. Each new answer is the next one. */
+const HISTORY_ANSWERS: Record<string, string[]> = {
+  'Name a color.': ['Blue.', 'Green.', 'Red.', 'Amber.'],
+  'Name a fruit.': ['A pear.'],
 }
-/** The new answers of each regenerate, in order. */
-const REGENERATED = ['Green.', 'Red.', 'Amber.']
 
-function historyScene(): Scene {
-  let regenerated = 0
-  const answerFor = (text: string) => HISTORY_ANSWERS[text.trim()] ?? SCENE_NOTE
+/** Regenerate, the branch navigator and edit. */
+function historyScene(paceMs: number): Scene {
+  const asked = new Map<string, number>()
   return {
     id: 'history',
     name: 'History',
     agents: [{ id: 'helper', name: 'Helper' }],
     prompts: ['Name a color.'],
-    recording: {
-      answer(command, ids) {
-        switch (command.type) {
-          case 'message':
-          case 'edit':
-            return exchange(ids, command.parent, command.text, 'helper', answerFor(command.text))
-          case 'regenerate': {
-            if (command.parent === null) return null
-            const text = REGENERATED[regenerated % REGENERATED.length] ?? 'Blue.'
-            regenerated += 1
-            return [
-              session$('submit', [command.agent]),
-              ...agentAnswer(ids('turn'), command.parent, command.agent, text),
-              session$('agentDone'),
-            ]
-          }
-          default:
-            return null
-        }
-      },
+    agentFor(text, agent) {
+      const answers = HISTORY_ANSWERS[text.trim()] ?? [SCENE_NOTE]
+      const count = asked.get(text.trim()) ?? 0
+      asked.set(text.trim(), count + 1)
+      return answerAgent(agent, answers[count % answers.length] ?? SCENE_NOTE, paceMs)
     },
   }
 }
+
+/** The tool of the approvals scene. The policy `ask` needs an approval. */
+const BOOK_ROOM: Tool = {
+  name: 'book_room',
+  description: 'Books a room.',
+  inputSchema: { type: 'object', properties: { room: { type: 'number' } } },
+  approval: 'ask',
+  run: () => ({ room: 4, held: true }),
+}
+
+/** The form step after the approval. */
+const WHO = {
+  type: 'object',
+  properties: { Name: { type: 'string' }, Day: { type: 'string' } },
+  required: ['Name', 'Day'],
+}
+
+/**
+ * The agent of the approvals scene: a tool call that waits for an approval, then a form step.
+ * `LoopAgent` does not ask for forms (ADR 0158), so the agent uses `AgentTurn` directly.
+ */
+function bookerAgent(text: string): Agent {
+  return {
+    name: 'booker',
+    run: (input, options) =>
+      runAgentTurn(input, options ?? {}, { tools: [BOOK_ROOM] }, async function* (turn) {
+        if (text.trim() !== 'Book a room.') {
+          yield* turn.text(SCENE_NOTE)
+          return
+        }
+        yield* turn.text('I can book room 4. ')
+        yield* turn.toolCall('c1', 'book_room', { room: 4 }, { local: true })
+        const results = yield* turn.runTools()
+        if (results.some(part => part.type === 'tool-result' && part.isError === true)) {
+          yield* turn.text('I did not book the room.')
+          return
+        }
+        const form = yield* turn.askForm('who', 'Who is the room for, and on what day?', WHO)
+        yield* turn.text(
+          form.submitted
+            ? `Room 4 is yours, ${String(form.values['Name'])}, on ${String(form.values['Day'])}.`
+            : 'I did not book the room.',
+        )
+      }),
+  }
+}
+
+/** A tool call that waits for an approval, then a form step. */
+const approvals: Scene = {
+  id: 'approvals',
+  name: 'Approvals',
+  agents: [{ id: 'booker', name: 'Booker' }],
+  prompts: ['Book a room.'],
+  agentFor: text => bookerAgent(text),
+}
+
+// ---- the gen-UI scene on RecordedConnection ----
 
 /** The ui part of the forecast: a Joinery card with a table, as a Marquetry spec. */
 const FORECAST: MessagePart = {
@@ -233,7 +303,7 @@ const FORECAST: MessagePart = {
   },
 }
 
-/** A gen-UI part in the answer. */
+/** A gen-UI part in the answer. A core agent cannot give a `ui` part, so this scene plays a recording. */
 const ui: Scene = {
   id: 'ui',
   name: 'Generative UI',
@@ -259,131 +329,7 @@ const ui: Scene = {
   },
 }
 
-function approval(
-  id: string,
-  turnId: string,
-  kind: string,
-  prompt: string,
-  options: string[] | null,
-  toolCall: string | null,
-): Frame {
-  return {
-    resource: {
-      type: 'approval',
-      id,
-      attributes: { kind, prompt, options, state: 'pending', answer: null },
-      relationships: {
-        turn: { data: { type: 'turn', id: turnId } },
-        toolCall: { data: toolCall === null ? null : { type: 'tool-call', id: toolCall } },
-      },
-    },
-  }
-}
-
-function answered(id: string, answer: JsonValue): Frame {
-  return { resource: { type: 'approval', id, attributes: { state: 'answered', answer } } }
-}
-
-function toolCall(id: string, turnId: string, attributes: Record<string, unknown>): Frame {
-  return {
-    resource: {
-      type: 'tool-call',
-      id,
-      attributes,
-      relationships: { turn: { data: { type: 'turn', id: turnId } } },
-    },
-  }
-}
-
-/** A tool call that waits for an approval, then a form step. */
-function approvalsScene(): Scene {
-  /** The ids of the turn that waits, of its tool call, and of the two human steps. */
-  let open: { turn: string; call: string; approval: string; form: string } | null = null
-  const end = (turnId: string, text: string): Frame[] => [
-    delta(turnId, text),
-    turn$(turnId, 'finish'),
-    message(turnId, 'assistant', [{ type: 'text', text: `I can book room 4. ${text}` }]),
-    session$('agentDone'),
-  ]
-  return {
-    id: 'approvals',
-    name: 'Approvals',
-    agents: [{ id: 'booker', name: 'Booker' }],
-    prompts: ['Book a room.'],
-    recording: {
-      answer(command, ids) {
-        if (command.type === 'message') {
-          if (command.text.trim() !== 'Book a room.' || open !== null) {
-            return exchange(ids, command.parent, command.text, 'booker', SCENE_NOTE)
-          }
-          const user = ids('turn')
-          const agent = ids('turn')
-          open = { turn: agent, call: ids('call'), approval: ids('approval'), form: ids('form') }
-          return [
-            ...userTurn(user, command.parent, command.text),
-            session$('submit', ['booker']),
-            turn(agent, user, 'booker', 'agent'),
-            turn$(agent, 'stream'),
-            delta(agent, 'I can book room 4. '),
-            turn$(agent, 'requestTool', open.call),
-            toolCall(open.call, agent, {
-              name: 'book_room',
-              arguments: { room: 4 },
-              state: 'proposed',
-            }),
-            approval(open.approval, agent, 'approval', 'Run book_room?', null, open.call),
-            toolCall$(open.call, 'requestApproval'),
-            turn$(agent, 'requestHuman', 'approval'),
-          ]
-        }
-        if (command.type !== 'answer' || open === null) return null
-        const step = open
-        if (command.approval === step.approval && command.answer === 'deny') {
-          open = null
-          return [
-            answered(step.approval, 'deny'),
-            toolCall$(step.call, 'deny', 'user'),
-            turn$(step.turn, 'answerHuman'),
-            turn$(step.turn, 'receiveToolResult', step.call),
-            ...end(step.turn, 'I did not book the room.'),
-          ]
-        }
-        if (command.approval === step.approval) {
-          return [
-            answered(step.approval, command.answer),
-            toolCall$(step.call, 'approve'),
-            turn$(step.turn, 'answerHuman'),
-            toolCall(step.call, step.turn, { result: { room: 4, held: true } }),
-            toolCall$(step.call, 'succeed'),
-            turn$(step.turn, 'receiveToolResult', step.call),
-            approval(
-              step.form,
-              step.turn,
-              'form',
-              'Who is the room for, and on what day?',
-              ['Name', 'Day'],
-              null,
-            ),
-            turn$(step.turn, 'requestHuman', 'form'),
-          ]
-        }
-        if (command.approval !== step.form) return null
-        open = null
-        const values = command.answer as Record<string, JsonValue>
-        return [
-          answered(step.form, command.answer),
-          turn$(step.turn, 'answerHuman'),
-          ...end(
-            step.turn,
-            `Room 4 is yours, ${String(values['Name'])}, on ${String(values['Day'])}.`,
-          ),
-        ]
-      },
-    },
-  }
-}
-
-/** The recorded scenes, in the order of the menu. Each call gives new scenes. */
-export function recordedScenes(): Scene[] {
-  return [agents, historyScene(), ui, approvalsScene()]
+/** The scenes, in the order of the menu. Each call gives new scenes. `paceMs` is the wait before each recorded chunk. */
+export function recordedScenes(paceMs: number): Scene[] {
+  return [agentsScene(paceMs), historyScene(paceMs), ui, approvals]
 }

@@ -6,7 +6,8 @@ each machine. It is a v2 Ember addon on Joinery and Switchyard.
 
 ## Use
 
-Put a trace between the connection and the session, then give both to `<Inspector>`:
+Give the session to `<Inspector>`. A trace between the connection and the session is optional.
+It adds the events, and a latency that counts the time before the turn starts:
 
 ```gts
 import Component from '@glimmer/component'
@@ -35,7 +36,8 @@ export default class Debug extends Component<{ Args: { connection: ChatConnectio
 }
 ```
 
-With no trace, the inspector shows all the values except the times and the events.
+With no trace, the inspector shows all the values and the times, but not the events. The times
+then come from the session (ADR 0144).
 
 ## What it shows
 

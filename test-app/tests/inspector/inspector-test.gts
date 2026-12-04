@@ -367,7 +367,7 @@ module('Inspector | Inspector', function (hooks) {
     })
     await inspector.showEvents()
     await inspector.events.note.should.equal(
-      'The inspector has no trace. Give it a trace to see the events and the times.',
+      'The inspector has no trace. Give it a trace to see the events.',
     )
   })
 

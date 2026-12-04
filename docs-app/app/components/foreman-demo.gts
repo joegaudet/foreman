@@ -3,8 +3,9 @@
 // network and no key. The visitor can select a live source and give a key, or sign in with
 // OpenRouter. The key stays in the memory of the page. The voice button uses the speech
 // recognition of the browser, and the livery menu applies each example livery. The scene menu
-// plays recorded sessions of multi-agent turns, history operations, a gen-UI part and an
-// approval with a form step (ADR 0180).
+// shows multi-agent turns, history operations, a gen-UI part and an approval with a form step
+// (ADR 0180). The scenes run on `LocalConnection` too, except the gen-UI scene, which plays a
+// recorded session (ADR 0184).
 // The demo uses the Joinery components, so it loads their tokens and style sheet.
 import '@ember-joinery/ember/tokens.css'
 import '@ember-joinery/ember/joinery.css'
@@ -119,12 +120,13 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
   readonly connection: LocalConnection
   readonly session: ChatSession
   readonly voice: VoiceSession | null
-  readonly scenes: readonly Scene[] = recordedScenes()
+  readonly scenes: readonly Scene[]
   /** The sessions of the recorded scenes. A scene starts when the visitor selects it. */
   readonly #sceneSessions = new Map<SceneId, SceneSession>()
 
   constructor(owner: Owner, args: ForemanDemoSignature['Args']) {
     super(owner, args)
+    this.scenes = recordedScenes(args.paceMs ?? PACE_MS)
     this.connection = new LocalConnection({
       session: 'demo',
       agent: AGENT,
@@ -157,11 +159,19 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
   sceneSession(scene: Scene): SceneSession {
     let entry = this.#sceneSessions.get(scene.id)
     if (entry === undefined) {
-      const connection = new RecordedConnection({
-        session: SCENE_SESSION,
-        recording: scene.recording,
-        paceMs: this.args.paceMs ?? PACE_MS,
-      })
+      const connection =
+        scene.recording === undefined
+          ? new LocalConnection({
+              session: SCENE_SESSION,
+              agent: scene.agents[0]?.id ?? AGENT,
+              user: 'visitor',
+              agentFor: scene.agentFor,
+            })
+          : new RecordedConnection({
+              session: SCENE_SESSION,
+              recording: scene.recording,
+              paceMs: this.args.paceMs ?? PACE_MS,
+            })
       const session = ChatSession.for(this, {
         id: SCENE_SESSION,
         user: { id: 'visitor', name: 'Visitor' },
@@ -169,6 +179,7 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
         agents: scene.agents,
         ...(scene.selected !== undefined && { selected: scene.selected }),
       })
+      if (scene.mode !== undefined) void session.setMode(scene.mode)
       entry = { scene, session }
       this.#sceneSessions.set(scene.id, entry)
     }
@@ -432,8 +443,11 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
                   <c.AgentPicker />
                 {{/if}}
                 <c.Thread />
-                {{#if session.commandError}}
-                  <p class='foreman-demo-error' role='alert'>{{session.commandError}}</p>
+                {{#if c.streamError}}
+                  <p class='foreman-demo-error' role='alert'>{{c.streamError.message}}</p>
+                {{/if}}
+                {{#if c.commandError}}
+                  <p class='foreman-demo-error' role='alert'>{{c.commandError}}</p>
                 {{/if}}
                 <c.TurnBar />
                 <c.Composer>
