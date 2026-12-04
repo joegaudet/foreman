@@ -8,3 +8,7 @@
   input continues in the next turn of its context.
 - [ADR 0153](../adr/0153-acp-sessions-kept-open.md): an ACP session stays open between
   turns; stop, an error and `close()` end it.
+- [ADR 0154](../adr/0154-foreman-tools-in-the-agent-sdks.md): Foreman tools in the Claude Agent
+  SDK, the AI SDK and the OpenAI Agents SDK, through a tool bridge.
+- [ADR 0155](../adr/0155-langgraph-foreman-tools.md): Foreman tools in a LangGraph graph, as
+  tools that the graph gives back; `onDisconnect: 'cancel'`.

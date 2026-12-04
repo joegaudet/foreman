@@ -2,17 +2,27 @@
 // tools and its own permission rules (`options.permissionMode`, `options.canUseTool`). The
 // adapter gives the turn the text, each tool call and its result, the usage and the cost.
 // Subagent messages (with a `parent_tool_use_id`) are not part of the turn.
-import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  McpSdkServerConfigWithInstance,
+  Options,
+  SDKMessage,
+} from '@anthropic-ai/claude-agent-sdk'
 import { runAgentTurn } from '@foreman-ts/core'
 import type {
   Agent,
   AgentEvent,
   AgentTurn,
   RunOptions,
+  Tool,
   TurnInput,
   TurnResult,
 } from '@foreman-ts/core'
+import { ToolBridge } from './bridge'
 import { isRecord, promptOf, resultText, toJsonObject } from './shared'
+
+/** The name of the SDK MCP server of the Foreman tools. Claude sees `mcp__foreman__<tool>`. */
+export const FOREMAN_MCP_SERVER = 'foreman'
+const PREFIX = `mcp__${FOREMAN_MCP_SERVER}__`
 
 /** The `query` function of @anthropic-ai/claude-agent-sdk. */
 export type ClaudeQuery = (params: {
@@ -26,6 +36,45 @@ export interface ClaudeAgentConfig {
   query?: ClaudeQuery
   /** The options of each query: model, system prompt, tools, permissions, working folder. */
   options?: Options
+  /**
+   * The Foreman tools. Claude gets them from an in-process SDK MCP server, and they run here
+   * with the approval policy (ADR 0154). Needs @modelcontextprotocol/sdk.
+   */
+  tools?: readonly Tool[]
+}
+
+/**
+ * The SDK MCP server of the Foreman tools of the turn. A call runs through the bridge, with
+ * the id of the `tool_use` block of the same tool that came first.
+ */
+async function foremanServer(
+  bridge: ToolBridge,
+  pending: Map<string, string[]>,
+): Promise<McpSdkServerConfigWithInstance> {
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js')
+  const { CallToolRequestSchema, ListToolsRequestSchema } =
+    await import('@modelcontextprotocol/sdk/types.js')
+  const instance = new McpServer(
+    { name: FOREMAN_MCP_SERVER, version: '1.0.0' },
+    { capabilities: { tools: {} } },
+  )
+  const definitions = bridge.turn.definitions
+  instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: definitions.map(tool => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: { ...tool.inputSchema, type: 'object' as const },
+    })),
+  }))
+  instance.server.setRequestHandler(CallToolRequestSchema, async request => {
+    const name = request.params.name
+    const args = request.params.arguments ?? {}
+    // shortcut: the id comes from the order of the tool_use blocks; a new id when none came.
+    const id = pending.get(name)?.shift()
+    const outcome = await bridge.call(name, toJsonObject(args), id)
+    return { content: [{ type: 'text' as const, text: outcome.text }], isError: !outcome.ok }
+  })
+  return { type: 'sdk', name: FOREMAN_MCP_SERVER, instance }
 }
 
 async function loadQuery(): Promise<ClaudeQuery> {
@@ -59,72 +108,93 @@ export class ClaudeAgent implements Agent {
 
   run(input: TurnInput, options: RunOptions = {}): AsyncGenerator<AgentEvent, TurnResult> {
     const config = this.config
-    return runAgentTurn(input, options, {}, async function* (turn: AgentTurn) {
+    const tools = { tools: config.tools ?? [] }
+    return runAgentTurn(input, options, tools, async function* (turn: AgentTurn) {
       const query = config.query ?? (await loadQuery())
       const abortController = new AbortController()
       const onAbort = () => abortController.abort()
       turn.signal.addEventListener('abort', onAbort, { once: true })
+      const bridge = new ToolBridge(turn)
+      /** The ids of the `tool_use` blocks of each Foreman tool that did not run yet. */
+      const pending = new Map<string, string[]>()
+      const queryOptions: Options = {
+        ...config.options,
+        abortController,
+        includePartialMessages: true,
+      }
+      const names = turn.definitions.map(tool => `${PREFIX}${tool.name}`)
+      if (names.length > 0) {
+        queryOptions.mcpServers = {
+          ...config.options?.mcpServers,
+          [FOREMAN_MCP_SERVER]: await foremanServer(bridge, pending),
+        }
+        // Foreman decides each call with its own approval policy, so Claude does not ask.
+        queryOptions.allowedTools = [...(config.options?.allowedTools ?? []), ...names]
+      }
       /** The ids of the messages that came as stream events. */
       const streamed = new Set<string>()
       let current: string | null = null
-      try {
-        const messages = query({
-          prompt: promptOf(input.history),
-          options: { ...config.options, abortController, includePartialMessages: true },
-        })
-        for await (const message of messages) {
-          if ('parent_tool_use_id' in message && message.parent_tool_use_id) continue
-          switch (message.type) {
-            case 'stream_event': {
-              const event = message.event
-              if (event.type === 'message_start') current = event.message.id
-              if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-                if (current !== null) streamed.add(current)
-                yield* turn.text(event.delta.text)
+      function* handle(message: SDKMessage): Generator<AgentEvent> {
+        if ('parent_tool_use_id' in message && message.parent_tool_use_id) return
+        switch (message.type) {
+          case 'stream_event': {
+            const event = message.event
+            if (event.type === 'message_start') current = event.message.id
+            if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+              if (current !== null) streamed.add(current)
+              yield* turn.text(event.delta.text)
+            }
+            break
+          }
+          case 'assistant': {
+            const id = message.message.id
+            for (const block of message.message.content) {
+              if (block.type === 'text' && !streamed.has(id)) yield* turn.text(block.text)
+              if (block.type !== 'tool_use') continue
+              const local = block.name.startsWith(PREFIX) ? block.name.slice(PREFIX.length) : null
+              if (local !== null && turn.isLocalTool(local)) {
+                pending.set(local, [...(pending.get(local) ?? []), block.id])
+                continue
               }
-              break
+              yield* turn.toolCall(
+                block.id,
+                block.name,
+                isRecord(block.input) ? toJsonObject(block.input) : {},
+              )
             }
-            case 'assistant': {
-              const id = message.message.id
-              for (const block of message.message.content) {
-                if (block.type === 'text' && !streamed.has(id)) yield* turn.text(block.text)
-                if (block.type === 'tool_use')
-                  yield* turn.toolCall(
-                    block.id,
-                    block.name,
-                    isRecord(block.input) ? toJsonObject(block.input) : {},
-                  )
-              }
-              break
-            }
-            case 'user': {
-              const content = message.message.content
-              if (typeof content === 'string') break
-              for (const block of content)
-                if (block.type === 'tool_result') {
-                  const text = resultText(block.content)
-                  yield* turn.toolResult(
-                    block.tool_use_id,
-                    block.is_error ? { ok: false, error: text } : { ok: true, value: text },
-                  )
-                }
-              break
-            }
-            case 'result': {
-              const usage = usageOf(message.usage)
-              if (usage) yield* turn.usage(usage, message.total_cost_usd)
-              if (message.subtype !== 'success' || message.is_error) {
-                const errors = 'errors' in message ? message.errors : []
-                throw new Error(
-                  errors.length > 0
-                    ? errors.join(' ')
-                    : `The Claude agent stopped: ${message.subtype}.`,
+            break
+          }
+          case 'user': {
+            const content = message.message.content
+            if (typeof content === 'string') break
+            for (const block of content)
+              if (block.type === 'tool_result') {
+                const text = resultText(block.content)
+                yield* turn.toolResult(
+                  block.tool_use_id,
+                  block.is_error ? { ok: false, error: text } : { ok: true, value: text },
                 )
               }
-              break
+            break
+          }
+          case 'result': {
+            const usage = usageOf(message.usage)
+            if (usage) yield* turn.usage(usage, message.total_cost_usd)
+            if (message.subtype !== 'success' || message.is_error) {
+              const errors = 'errors' in message ? message.errors : []
+              throw new Error(
+                errors.length > 0
+                  ? errors.join(' ')
+                  : `The Claude agent stopped: ${message.subtype}.`,
+              )
             }
+            break
           }
         }
+      }
+      try {
+        const messages = query({ prompt: promptOf(input.history), options: queryOptions })
+        yield* bridge.merge(messages, handle)
       } finally {
         turn.signal.removeEventListener('abort', onAbort)
       }

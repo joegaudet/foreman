@@ -36,6 +36,28 @@ const openai = new OpenAIAgentsAgent({
 Each SDK runs its own tools. The turn gets each tool call and its result as events, and the
 tool-call machine goes to `succeeded` or `failed`. The SDKs keep their own permission rules.
 
+## Foreman tools
+
+Give `tools` (Foreman `Tool` objects, for example the tools of the registry) to an adapter, and
+the SDK agent can call them. Each call runs here, through the tool router of the turn: the
+argument check, the approval policy and the `approve` function of the run (ADR 0154, ADR 0155).
+
+| Adapter             | How the SDK gets the Foreman tools                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `AiSdkAgent`        | `agent: tools => new ToolLoopAgent({ model, tools })`: a tool set for each turn.               |
+| `OpenAIAgentsAgent` | `agent.clone({ tools: [...agent.tools, ...foremanTools] })` for each turn.                     |
+| `ClaudeAgent`       | An in-process SDK MCP server `foreman` (`mcp__foreman__<tool>`), in `allowedTools`.            |
+| `LangGraphAgent`    | `input.tools` of the run. The graph ends its run at a Foreman call; a new run gets the result. |
+
+The Claude adapter needs `@modelcontextprotocol/sdk` (a peer dependency of the Claude Agent
+SDK). A LangGraph graph must bind `input.tools` to its model and route a call of one of them to
+the end of the run, not to its own tool node. `maxRuns` (default 8) limits the runs of a turn.
+
+**Stop.** The signal of the turn aborts the SDK: the `AbortController` of `query`, the
+`abortSignal` of the AI SDK, the `signal` of the runner, and the stream of a LangGraph run with
+`onDisconnect: 'cancel'`, so the server stops the run. A stop while a Foreman tool waits for an
+approval cancels the turn at once.
+
 - **Claude Agent SDK.** `query` runs with `includePartialMessages` and an `AbortController`
   that the signal aborts. The stream events give the text. The tool use and tool result blocks
   give the calls. The result gives the usage and the cost (`total_cost_usd`). An error result

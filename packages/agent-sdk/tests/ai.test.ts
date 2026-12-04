@@ -4,7 +4,7 @@ import { MockLanguageModelV4, convertArrayToReadableStream } from 'ai/test'
 import type { ProviderMessage } from '@foreman-ts/protocol'
 import type { AgentEvent, TurnResult } from '@foreman-ts/core'
 import type { ContractContext, ContractSubject } from '@foreman-ts/core/contract'
-import { CONTRACT, agentContract } from '@foreman-ts/core/contract'
+import { CONTRACT, agentContract, contractTool } from '@foreman-ts/core/contract'
 import { AiSdkAgent, toModelMessages } from '../src/ai.ts'
 
 type MockOptions = ConstructorParameters<typeof MockLanguageModelV4>[0]
@@ -132,9 +132,71 @@ const user = (text: string): ProviderMessage => ({
   content: [{ type: 'text', text }],
 })
 
+/** An AI SDK agent that gets the Foreman tools of the scenario from the adapter. */
+function foremanSubject(context: ContractContext): ContractSubject {
+  const mock =
+    context.scenario === 'approval'
+      ? new MockLanguageModelV4({
+          doStream: [stream(callParts), stream(textParts(CONTRACT.deniedText))],
+        })
+      : model(context)
+  const agent = new AiSdkAgent({
+    name: 'ai',
+    agent: tools => new ToolLoopAgent({ model: mock, tools }),
+    tools: context.tools,
+  })
+  return { agent, received: () => promptTexts(mock) }
+}
+
 describe('AiSdkAgent', () => {
   describe('the agent contract suite', () => {
     for (const c of agentContract({ create: subject })) it(c.name, c.run)
+  })
+
+  describe('the agent contract suite, with Foreman tools', () => {
+    for (const c of agentContract({
+      create: foremanSubject,
+      scenarios: ['text', 'tool', 'approval', 'cancel'],
+    }))
+      it(c.name, c.run)
+  })
+
+  it('runs a Foreman tool through the tool router, and the model gets its result', async () => {
+    const mock = new MockLanguageModelV4({
+      doStream: [stream(callParts), stream(textParts('Done.'))],
+    })
+    const ran: unknown[] = []
+    const agent = new AiSdkAgent({
+      name: 'ai',
+      agent: tools => new ToolLoopAgent({ model: mock, tools }),
+      tools: [{ ...contractTool(), run: args => (ran.push(args), 'From Foreman.') }],
+    })
+    const { events } = await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
+    expect(ran).toEqual([CONTRACT.toolArguments])
+    expect(events.filter(e => e.type === 'tool-call')).toHaveLength(1)
+    const second = JSON.stringify(mock.doStreamCalls[1].prompt)
+    expect(second).toContain('From Foreman.')
+  })
+
+  it('stops the SDK agent when the turn stops during an approval', async () => {
+    const mock = new MockLanguageModelV4({
+      doStream: [stream(callParts), stream(textParts('Never.'))],
+    })
+    const agent = new AiSdkAgent({
+      name: 'ai',
+      agent: tools => new ToolLoopAgent({ model: mock, tools }),
+      tools: [contractTool('ask')],
+    })
+    const controller = new AbortController()
+    const { result } = await collect(
+      agent.run(
+        { turnId: 't1', history: [user('Hi')] },
+        { signal: controller.signal, approve: () => new Promise(() => controller.abort()) },
+      ),
+    )
+    expect(result.state).toBe('cancelled')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(mock.doStreamCalls).toHaveLength(1)
   })
 
   it('gives the usage of each step', async () => {
