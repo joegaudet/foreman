@@ -6,12 +6,12 @@ hooks, webhook tools and client tools. It uses Hono and `@hono/node-server`. It 
 conformance suite (`pnpm conformance`).
 
 ```ts
-import { createForemanServer, listen, Vault } from '@foreman-ts/server'
+import { createForemanServer, listen, loopAgents, Vault } from '@foreman-ts/server'
 
 const server = createForemanServer({
   authenticate: async token => users.findByToken(token), // { id, apiKey? } or null
   authorize: async (principal, action, resource) => can(principal, action, resource),
-  runTurn: run => turnRunner.run(run), // the turn runner of @foreman-ts/core
+  agents: loopAgents({ vault, createProvider }), // the turn runner of @foreman-ts/core
   tools: { add: ({ a, b }) => Number(a) + Number(b) },
   vault: new Vault({ key: hostKey }), // 32 bytes
   webhooks: { allow: ['tools.example.com'], secretRef: 'vault:webhook-secret' },
@@ -51,20 +51,43 @@ A list takes `filter[<relationship>]=<id>`, as `GET /foreman/turns?filter[sessio
 
 ## The run of a turn
 
-`runTurn(run)` is the seam to the turn runner (ADR 0027). The `TurnRun` has the session, the
-turn, the agent, the history, the tools of the agent and an `AbortSignal`. It has three
-methods:
+The `agents` option runs each agent turn on the turn runner of `@foreman-ts/core` (ADR 0027).
+It gives the core `Agent` of an agent resource. `loopAgents` makes a `LoopAgent` with the
+provider of the agent and the secret of its `credentialRef`:
+
+```ts
+import { AnthropicProvider } from '@foreman-ts/provider-anthropic'
+
+const server = createForemanServer({
+  authenticate,
+  vault,
+  agents: loopAgents({
+    vault,
+    createProvider: ({ provider, secret }) => new AnthropicProvider({ apiKey: secret ?? '' }),
+    config: () => ({ budgets: [new Budget({ maxSteps: 20 })] }),
+  }),
+})
+```
+
+The core drives the turn machine and the tool-call machines. The runtime keeps each state in
+the resources and sends each machine event to the clients. The tools of the agent come from
+the registry: each one runs in the server (`tools`), at a webhook, or in a client over
+Dovetail. An `ask` tool makes an approval resource, and the turn waits for its answer. The
+messages of the core become message resources (the tool results are `tool` messages). The
+model gets the text of the user and assistant messages of the earlier turns.
+
+`runTurn(run)` is the lower seam, for a runner that is not a core `Agent`. The `TurnRun` has
+the session, the turn, the agent, the history, the tools of the agent and an `AbortSignal`,
+and three methods:
 
 - `text(delta)`: streams text into the assistant message (a `token.delta` event).
-- `callTool({ name, arguments })`: the tool router. The approval policy of the tool chooses
-  `run` (auto), `requestApproval` (ask) or `deny` (deny). Then the tool runs in the server
-  (`tools`), at a webhook (a signed POST), or in a client over Dovetail (`client` and
-  `bridge`). It gives `{ ok, result }` or `{ ok: false, error }`.
+- `callTool({ name, arguments })`: the tool router of the server. The approval policy of the
+  tool chooses `run` (auto), `requestApproval` (ask) or `deny` (deny). It gives `{ ok, result }`
+  or `{ ok: false, error }`.
 - `addUsage(usage, costUsd)`: adds token counts and cost to the turn.
 
-The server sends each machine event (session, turn and tool call) to the clients. The run ends
-with `finish` and a `run-done` notification, with `fail` and an `error` notification, or with
-`cancel` after `runtime.stop(sessionId)`.
+The run ends with `finish` and a `run-done` notification, with `fail` and an `error`
+notification, or with `cancel` after `runtime.stop(sessionId)`.
 
 ## The Dovetail bridge
 

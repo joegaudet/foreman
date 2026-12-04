@@ -39,6 +39,7 @@
   "dependencies": {
     "@dovetail-ts/protocol": "^1.0.0",
     "@dovetail-ts/server": "^1.0.0",
+    "@foreman-ts/core": "workspace:*",
     "@foreman-ts/machines": "workspace:*",
     "@foreman-ts/protocol": "workspace:*",
     "@foreman-ts/registry": "workspace:*",

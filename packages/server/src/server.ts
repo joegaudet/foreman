@@ -16,6 +16,7 @@ import { RateLimiter } from './rate-limit'
 import type { RateLimiterOptions } from './rate-limit'
 import { SessionRuntime } from './runtime'
 import type { RunTurn, ServerTool } from './runtime'
+import type { AgentFactory } from './core'
 import type { WebhookSettings } from './webhook'
 import { dispatchHooks } from './hooks'
 import type { Vault } from './vault'
@@ -32,7 +33,12 @@ export interface ForemanServerOptions {
   store?: RecordStore
   /** The rate limiter, or its options. */
   rateLimits?: RateLimiter | RateLimiterOptions
-  /** Runs an agent turn (ADR 0027). Without it, each agent turn fails. */
+  /**
+   * Gives the core Agent of an agent resource (ADR 0027), as `loopAgents(...)`. It comes before
+   * `runTurn`.
+   */
+  agents?: AgentFactory
+  /** Runs an agent turn with no core Agent (ADR 0027). Without it and `agents`, each agent turn fails. */
   runTurn?: RunTurn
   /** The tools that run in the server process, by name. */
   tools?: Record<string, ServerTool>
@@ -85,6 +91,7 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
   const runtime = new SessionRuntime({
     registry,
     bridge,
+    ...(options.agents === undefined ? {} : { agents: options.agents }),
     ...(options.runTurn === undefined ? {} : { runTurn: options.runTurn }),
     ...(options.tools === undefined ? {} : { tools: options.tools }),
     ...(options.vault === undefined ? {} : { vault: options.vault }),

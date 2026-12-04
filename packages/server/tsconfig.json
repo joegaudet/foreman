@@ -8,5 +8,10 @@
     "emitDeclarationOnly": true
   },
   "include": ["src"],
-  "references": [{ "path": "../protocol" }, { "path": "../machines" }, { "path": "../registry" }]
+  "references": [
+    { "path": "../protocol" },
+    { "path": "../machines" },
+    { "path": "../core" },
+    { "path": "../registry" }
+  ]
 }

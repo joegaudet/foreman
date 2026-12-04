@@ -13,10 +13,17 @@ starts an agent turn or answers an approval.
 - **The order of the checks.** Each request goes through the version, the token, the rate
   limit, the media type and the `authorize` hook, in this order. `GET /foreman/version` needs
   no token. A path with no route gets a JSON:API 404.
-- **The seam.** `runTurn(run)` is an option of the server. The `TurnRun` has the session, the
+- **The core.** The `agents` option gives the core `Agent` of an agent resource. The runtime
+  gives the agent the tools of the registry (each `run` goes to the server, a webhook or a
+  client), the history (the text of the user and assistant messages), the turn machine and an
+  `approve` hook on the approval resources. The core drives the turn and tool-call machines;
+  the runtime keeps each state in the resources and sends each event over Dovetail. The id of
+  a tool-call resource is `<turn>-<provider call id>`. `loopAgents` makes a `LoopAgent` with the
+  provider of the agent and the secret of its `credentialRef`.
+- **The seam.** `runTurn(run)` is the lower seam, for a runner that is not a core `Agent`. The `TurnRun` has the session, the
   turn, the agent, the history, the tools and an `AbortSignal`, and the methods `text`,
-  `callTool` and `addUsage`. Core fills the seam with its turn runner. The tests fill it with
-  `FakeProvider`. The server does not have a copy of the turn runner.
+  `callTool` and `addUsage`. The tests fill it with `FakeProvider`. The server does not have a
+  copy of the turn runner.
 - **The server owns the machines.** The runtime keeps one session machine, one turn machine
   for each run and one tool-call machine for each call. It sends each event to the machine,
   keeps the new state in the resource, and sends the event to the clients.
@@ -38,5 +45,6 @@ starts an agent turn or answers an approval.
 
 ## Consequences
 
-When core lands, its turn runner fills `runTurn`. A stop route and a restore of the machines
+The tool messages are in the store, but the model gets only the text of the earlier turns; a
+part type for tool results needs a change to the protocol. A stop route and a restore of the machines
 from the store need a change to the protocol and to the store.
