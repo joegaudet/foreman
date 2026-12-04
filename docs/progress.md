@@ -2,16 +2,16 @@
 
 The cloud coordinator updates this file. See `docs/remote.md`.
 
-LOCK: wave 4 since 2026-12-04T06:08:50Z
+LOCK: none
 
-| Wave | Milestones | Status  | Merge SHA | Gate counts                                                                                                                                                                                            | Notes                                                                                                                  |
-| ---- | ---------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| 1    | M0         | done    | e9bd24a   | format pass; build 4/4; lint 0 problems; typecheck 0 errors; unit 100/100 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 75/75                           | Branch `wave1/m0` at 6ce1d8c. ADRs 0012 to 0014.                                                                       |
-| 2    | M1–M3      | done    | 01ccc0d   | format pass; build 16/16; lint 0 problems; typecheck 0 errors; unit 597/597 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90 (15 on the Node server) | Branches `wave2/core` 0b0c08e, `wave2/skills` 36cd472, `wave2/server` 923bf09. Last commit eb66f19. ADRs 0015 to 0029. |
-| 3    | M4–M6      | done    | c086f64   | format pass; build 19/19; lint 0 problems; typecheck 0 errors; unit 767/767 + scripts 17/17; ember 96/96; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90                       | Scaffold abeb5b8. Branches `wave3/chat` 76db1e0, `wave3/voice` 9040f35, `wave3/livery` f81d865. ADRs 0030 to 0040.     |
-| 4    | M7–M9      | pending |           |                                                                                                                                                                                                        |                                                                                                                        |
-| 5    | M10        | pending |           |                                                                                                                                                                                                        |                                                                                                                        |
-| 6    | M11–M12    | pending |           |                                                                                                                                                                                                        |                                                                                                                        |
+| Wave | Milestones | Status  | Merge SHA | Gate counts                                                                                                                                                                                                                         | Notes                                                                                                                  |
+| ---- | ---------- | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 1    | M0         | done    | e9bd24a   | format pass; build 4/4; lint 0 problems; typecheck 0 errors; unit 100/100 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 75/75                                                        | Branch `wave1/m0` at 6ce1d8c. ADRs 0012 to 0014.                                                                       |
+| 2    | M1–M3      | done    | 01ccc0d   | format pass; build 16/16; lint 0 problems; typecheck 0 errors; unit 597/597 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90 (15 on the Node server)                              | Branches `wave2/core` 0b0c08e, `wave2/skills` 36cd472, `wave2/server` 923bf09. Last commit eb66f19. ADRs 0015 to 0029. |
+| 3    | M4–M6      | done    | c086f64   | format pass; build 19/19; lint 0 problems; typecheck 0 errors; unit 767/767 + scripts 17/17; ember 96/96; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90                                                    | Scaffold abeb5b8. Branches `wave3/chat` 76db1e0, `wave3/voice` 9040f35, `wave3/livery` f81d865. ADRs 0030 to 0040.     |
+| 4    | M7–M9      | done    | 0581edb   | format pass; build 24/24; lint 0 problems; typecheck 0 errors; unit 957/957 + scripts 17/17; ember 96/96; guide 14/14; ruby 42 + 100 + 20 runs, 0 failures; python 43/43 + 132/132; conformance 90/90 + Rails 15/15 + FastAPI 15/15 | Scaffold 57f8926. Branches `wave4/adapters` 6891675, `wave4/polyglot` 2756299, `wave4/cli` 91f95c5. ADRs 0041 to 0059. |
+| 5    | M10        | pending |           |                                                                                                                                                                                                                                     |                                                                                                                        |
+| 6    | M11–M12    | pending |           |                                                                                                                                                                                                                                     |                                                                                                                        |
 
 ## Open items for the maintainer
 
@@ -70,3 +70,41 @@ LOCK: wave 4 since 2026-12-04T06:08:50Z
   `Foreman/Workbench`). The wave 6 stories audit can make them the same.
 - Wave 3: `Livery`, `Launcher` and the indicator story write inline styles. A host with a strict
   CSP must allow them. Ember shows a warning for a bound `style` in one voice story.
+- Wave 4: the cloud machine had Node 22 again. The coordinator installed Node 24.11.1 and pnpm
+  10.28.0 in `/opt/node24`.
+- Wave 4: the coordinator added the scaffold first (57f8926): empty `agent-ag-ui`, `agent-a2a`,
+  `agent-sdk`, `agent-acp`, `provider-webllm` and `cli` packages. CI now installs the gems
+  (`bundle install --gemfile ruby/foreman-*/Gemfile`) and `python/foreman-fastapi[test]` before
+  the gate, and `scripts/gate.test.mjs` allows these install steps.
+- Wave 4: the recordings of AG-UI, A2A, the Claude Agent SDK, LangGraph and WebLLM are written
+  from the documented formats. For A2A, AG-UI and LangGraph the real SDK client parses them. No
+  real Claude Code, Codex or Gemini CLI, and no GPU, was used. Proposed opt-in scripts, not
+  added: `test:live:ag-ui`, `test:live:a2a`, `test:live:agent-sdk`, `test:live:acp`,
+  `test:live:webllm`.
+- Wave 4: the adapters agent asks to add `@foreman-ts/core` and `@foreman-ts/test-support` to
+  `packages/agent-mcp`, for an `McpAgent` (a remote agent over MCP) that runs the contract suite.
+  The coordinator did not add them, because no code uses them yet. Please agree or refuse.
+- Wave 4: the adapters agent added `AgentTurn` and `runAgentTurn` to `@foreman-ts/core`, outside
+  its brief, because all adapters need the same turn logic (ADR 0041).
+- Wave 4: not done in M7: Foreman tools given to the agent SDKs, ACP sessions kept open between
+  turns, AG-UI interrupts, A2A `input-required` tasks in the next turn, MCP elicitation for
+  approvals, and tool-call repair for WebLLM.
+- Wave 4: not done in M8: no agent loop in Ruby or Python (`run_turn` is a host hook), no
+  machines (no busy-session 409), no stop, webhook tools, hooks, vault, budgets or OTel. An
+  approval answer does not resume a tool call. The Python Dovetail server has no notifications
+  and is single-process. Lists filter in code, with no SQL filters or pages.
+- Wave 4: the gems take `dovetail` and `dovetail-rails` from `.vendor/src/dovetail/ruby/`, so
+  `scripts/vendor-link.mjs` must keep that checkout. The Gemfile.lock files say
+  `BUNDLED WITH 4.0.18`; CI downloads that bundler at install time. `pnpm preflight` does not
+  check bundler or the FastAPI package yet.
+- Wave 4: the CLI asks for `@dovetail-ts/core` and `@dovetail-ts/transport-sse` (to replace its
+  own small SSE client and get reconnect), `ink` and `react` (a richer chat UI), and `ws` (the
+  same request as wave 2). The coordinator did not add them. Please agree or refuse.
+- Wave 4: the workbench plugin shape (ADR 0058, `apiVersion: 1`) is a proposal, because the
+  workbench CLI is not in this repo. Wave 6 must agree it. A `whoami` route would remove the
+  `--user` flag of `foreman chat`. Chat has no stop and shows text only.
+- Wave 4: TDD was not complete. The contract suite and the AI SDK adapter were written before
+  their tests ran (the agent then broke the AI SDK code on purpose and saw 4 tests fail). The CLI
+  agent wrote `parseSseText` and `DovetailLink` with their tests in one step, and has no test of
+  `bin.ts`. The Rails and FastAPI conformance runs passed at their first run (the agent changed a
+  bucket capacity and saw 2 failures on each). `EngineMigrationTest` never failed.

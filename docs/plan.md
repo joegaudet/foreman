@@ -406,3 +406,22 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   schemas and a small checker in Ajv order. Ruby and Python runners run the conformance cases in
   process against the Rails engine and the FastAPI app. CI installs the gems and the FastAPI
   package before the gate.
+- 2026-12-04, M7 (ADR 0041): the agent contract suite and `ScriptedAgent` are in the subpath
+  `@foreman-ts/core/contract`, not in `@foreman-ts/test-support`, because test-support cannot
+  depend on core. Core exports `AgentTurn` and `runAgentTurn`, which give the turn events of an
+  agent adapter. An adapter runs only the scenarios that its protocol can give (A2A and plain
+  stdio have no tool calls).
+- 2026-12-04, M7 (ADRs 0042, 0043): AG-UI runs Foreman tools as frontend tools and starts a new
+  run with their results. A2A sends the last user message, and the remote side keeps the
+  conversation of `contextId`.
+- 2026-12-04, M7 (ADR 0044): `@foreman-ts/agent-sdk` has the subpaths `claude`, `ai`,
+  `langgraph` and `openai-agents`. Each adapter takes the SDK object by injection, and the SDKs
+  stay optional peers. The SDKs run their own tools; Foreman tools are not given to them yet.
+- 2026-12-04, M7 (ADR 0045): a CLI agent starts for each turn and gets the earlier history as a
+  transcript. An ACP permission request goes to the `approve` function of the run.
+- 2026-12-04, M7 (ADR 0046): `WebLLMProvider` takes an engine or a loader from the app. It has no
+  tool-call repair.
+- 2026-12-04, M7 (ADR 0047): `agentMcpServer` serves a Foreman agent as one MCP tool, on a
+  structural agent type, because `@foreman-ts/agent-mcp` does not depend on core.
+- 2026-12-04, M7: the recordings of AG-UI, A2A, the Claude Agent SDK, LangGraph and WebLLM are
+  written from the documented formats. They do not come from live services.
