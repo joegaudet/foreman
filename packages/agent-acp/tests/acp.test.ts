@@ -122,12 +122,13 @@ describe('AcpAgent', () => {
     ))
       if (event.type === 'text-delta') controller.abort()
     await expect.poll(() => stderr, { timeout: 5000 }).toContain('stdin closed')
-    const next = agent.run(
+    const second = new AbortController()
+    for await (const event of agent.run(
       { turnId: 't2', history: [user('Hi')] },
-      { signal: AbortSignal.timeout(1000) },
-    )
-    await collect(next)
-    expect(stderr.match(/session cwd=/g)).toHaveLength(2)
+      { signal: second.signal },
+    ))
+      if (event.type === 'text-delta') second.abort()
+    await expect.poll(() => stderr.match(/session cwd=/g)?.length, { timeout: 5000 }).toBe(2)
     await agent.close()
   })
 
