@@ -1,0 +1,131 @@
+import { module, test } from 'qunit'
+import { setupRenderingTest } from 'ember-qunit'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { Thread } from '@foreman-ts/ember'
+import { ThreadHarness } from '@foreman-ts/test-support'
+import { setupSession } from './setup.ts'
+import type { Setup } from './setup.ts'
+
+module('Chat | Thread', function (hooks) {
+  setupRenderingTest(hooks)
+  let s: Setup
+  hooks.beforeEach(function () {
+    s = setupSession()
+  })
+  hooks.afterEach(function () {
+    s.session.stop()
+  })
+
+  test('shows a note when the session has no turn', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    const thread = new ThreadHarness(ember())
+    await thread.state.should.equal('idle')
+    await thread.turnCount.should.equal(0)
+    await thread.empty.should.equal('No messages yet.')
+  })
+
+  test('shows the turns of the store feed, with the author and the persona', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.userTurn({ id: 'u1', by: 'ana', text: 'Make a plan.' })
+    await s.fake.agentTurn({ id: 'a1', by: 'planner', parent: 'u1', text: 'Here is the plan.' })
+    const thread = new ThreadHarness(ember())
+    await thread.turnCount.should.equal(2)
+    await thread.authors.should.eql(['Ana', 'Ada the planner'])
+    await thread.bodies.should.eql(['Make a plan.', 'Here is the plan.'])
+    await thread.turns.nth(0).authorKind.should.equal('user')
+    await thread.turns.nth(1).authorKind.should.equal('agent')
+    await thread.turns.nth(1).accent.should.equal('rgb(37, 99, 235)')
+    await thread.turns.nth(1).state.should.equal('done')
+  })
+
+  test('streams the text of an agent turn, and shows the state of the turn machine', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.userTurn({ id: 'u1', by: 'ana', text: 'Hello' })
+    await s.fake.agentTurn({ id: 'a1', by: 'coder', parent: 'u1', state: 'pending' })
+    const turn = new ThreadHarness(ember()).turns.nth(1)
+    await turn.state.should.equal('pending')
+    await turn.status.should.equal('Waiting')
+    await s.fake.session$('submit', ['coder'])
+    await s.fake.turn$('a1', 'stream')
+    await s.fake.emit({ type: 'token.delta', turn: 'a1', message: 'a1-m', text: 'Hi ' })
+    await turn.state.should.equal('streaming')
+    await turn.status.should.equal('Writing')
+    await turn.body.should.equal('Hi')
+    await s.fake.emit({ type: 'token.delta', turn: 'a1', message: 'a1-m', text: 'there.' })
+    await turn.body.should.equal('Hi there.')
+    await s.fake.turn$('a1', 'finish')
+    await turn.state.should.equal('done')
+    await turn.status.should.equal('Done')
+  })
+
+  test('renders text as Marquetry markdown', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.agentTurn({
+      id: 'a1',
+      by: 'coder',
+      text: '# Plan\n\nUse **Ember** and [Joinery](https://joegaudet.com).\n\n- one\n- two\n\n```ts\nlet x = 1\n```\n',
+    })
+    const markdown = new ThreadHarness(ember()).turns.nth(0).markdown
+    // The list items have their own paragraph blocks.
+    await markdown.blocks.should.eql([
+      'heading',
+      'paragraph',
+      'list',
+      'paragraph',
+      'paragraph',
+      'code',
+    ])
+    await markdown.strong.should.eql(['Ember'])
+    await markdown.links.should.eql(['Joinery'])
+    await markdown.code.should.eql(['let x = 1'])
+  })
+
+  test('renders a gen-UI part with the Marquetry renderer', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.agentTurn({
+      id: 'a1',
+      by: 'coder',
+      text: 'The result:',
+      parts: [
+        {
+          type: 'ui',
+          spec: {
+            root: 'main',
+            elements: { main: { type: 'Badge', props: { text: 'Ready' } } },
+          },
+        },
+      ],
+    })
+    const turn = new ThreadHarness(ember()).turns.nth(0)
+    await turn.uiParts.should.equal(1)
+    await turn.body.should.include('Ready')
+  })
+
+  test('shows the failure, the cost and the tokens of a turn', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.agentTurn({ id: 'a1', by: 'coder', state: 'pending', costUsd: 0.0042 })
+    await s.fake.turn$('a1', 'fail', 'The budget is exceeded: maxSteps.')
+    const turn = new ThreadHarness(ember()).turns.nth(0)
+    await turn.state.should.equal('error')
+    await turn.status.should.equal('Failed')
+    await turn.error.should.equal('The budget is exceeded: maxSteps.')
+    await turn.cost.should.equal('$0.0042, 0 in, 0 out')
+  })
+
+  test('refuses an event that is not valid, and shows nothing of it', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.emitRaw({ v: 1, session: 's1', seq: 0, at: 'x', type: 'token.delta' })
+    await s.fake.emitRaw(
+      '{"v":1,"session":"other","seq":1,"at":"x","type":"error","code":"c","message":"m"}',
+    )
+    await new ThreadHarness(ember()).turnCount.should.equal(0)
+  })
+})

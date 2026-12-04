@@ -1,0 +1,257 @@
+/* The styles of the Foreman chat. They use only the Joinery tokens, so a Joinery theme and a
+   livery change them. */
+
+.foreman-chat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
+  gap: 1rem;
+  color: var(--foreground);
+  background: var(--background);
+}
+
+.foreman-chat-main,
+.foreman-chat-side {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-width: 0;
+}
+
+@media (width < 48rem) {
+  .foreman-chat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.foreman-thread {
+  display: grid;
+  gap: 0.75rem;
+  color: var(--foreground);
+  background: var(--background);
+}
+
+.foreman-thread-turns {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foreman-turn {
+  border-inline-start: 3px solid var(--foreman-accent, transparent);
+  padding-inline-start: 0.5rem;
+}
+
+.foreman-turn-author {
+  font-weight: 600;
+}
+
+.foreman-turn-body {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.foreman-muted {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.foreman-error {
+  margin: 0;
+  color: var(--foreground);
+  border-inline-start: 3px solid var(--destructive);
+  padding-inline-start: 0.5rem;
+  font-size: 0.875rem;
+}
+
+/* Markdown */
+
+.foreman-markdown {
+  display: grid;
+  gap: 0.5rem;
+  line-height: 1.6;
+}
+
+.foreman-p,
+.foreman-heading {
+  margin: 0;
+}
+
+.foreman-heading {
+  font-weight: 600;
+}
+
+.foreman-heading-1 {
+  font-size: 1.5rem;
+}
+
+.foreman-heading-2 {
+  font-size: 1.25rem;
+}
+
+.foreman-heading-3 {
+  font-size: 1.125rem;
+}
+
+.foreman-list {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.foreman-quote {
+  margin: 0;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.foreman-rule {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.foreman-code {
+  margin: 0;
+  padding: 0.75rem;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--foreground);
+  font-family: ui-monospace, monospace;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.foreman-inline-code {
+  padding: 0.1rem 0.3rem;
+  border-radius: calc(var(--radius) / 2);
+  background: var(--muted);
+  font-family: ui-monospace, monospace;
+  font-size: 0.875em;
+}
+
+.foreman-link,
+.foreman-file {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+.foreman-image {
+  max-width: 100%;
+}
+
+.foreman-table {
+  border-collapse: collapse;
+}
+
+.foreman-table th,
+.foreman-table td {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+}
+
+/* Tool calls and human steps */
+
+.foreman-tool-call,
+.foreman-approval {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.foreman-tool-call-header,
+.foreman-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.foreman-tool-name {
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
+
+.foreman-tool-details summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+
+.foreman-approval-prompt {
+  margin: 0;
+  font-weight: 500;
+}
+
+.foreman-approval-form {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+/* Composer, turn bar, panels */
+
+.foreman-composer,
+.foreman-turn-bar,
+.foreman-panel {
+  display: grid;
+  gap: 0.5rem;
+  color: var(--foreground);
+  background: var(--background);
+}
+
+.foreman-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.foreman-row-end {
+  justify-content: flex-end;
+}
+
+.foreman-plain-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foreman-panel-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.foreman-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.foreman-attach {
+  cursor: pointer;
+  font-size: 0.875rem;
+  text-decoration: underline;
+}
+
+.foreman-turn-bar-holder {
+  margin: 0;
+  font-size: 0.875rem;
+}
