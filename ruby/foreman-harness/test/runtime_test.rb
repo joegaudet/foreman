@@ -148,6 +148,32 @@ class RuntimeTest < Minitest::Test
     assert_equal({ "x" => 1 }, posted.first[1]["arguments"])
   end
 
+  # ADR 0105: the pairing rule of modelHistory. A stopped turn left a call with no result.
+  def test_the_history_leaves_out_a_call_with_no_result_and_unsigned_thinking
+    provider = ListProvider.new
+    runtime(provider)
+    agent = create("agent", { "name" => "pairing", "kind" => "loop", "model" => "m" })
+    session = create("session", { "mode" => "strict" })
+    old = create("turn", { "author" => "agent", "authorId" => agent["id"], "state" => "cancelled" },
+                 { "session" => ref("session", session["id"]) })
+    call = create("tool-call", { "name" => "slow", "arguments" => {}, "state" => "cancelled" },
+                  { "turn" => ref("turn", old["id"]) })
+    create("message", { "role" => "assistant",
+                        "parts" => [{ "type" => "thinking", "text" => "hm", "signature" => nil },
+                                    { "type" => "text", "text" => "Let me look." },
+                                    { "type" => "tool-call", "toolCall" => call["id"] }] },
+           { "turn" => ref("turn", old["id"]) })
+    create("message", { "role" => "assistant", "parts" => [{ "type" => "thinking", "text" => "only", "signature" => nil }] },
+           { "turn" => ref("turn", old["id"]) })
+    create("message", { "role" => "tool",
+                        "parts" => [{ "type" => "tool-result", "toolCall" => "gone", "result" => 1, "error" => nil }] },
+           { "turn" => ref("turn", old["id"]) })
+    turn = create("turn", { "author" => "agent", "authorId" => agent["id"] }, { "session" => ref("session", session["id"]) })
+    @runtime.start(turn, session["id"], [agent["id"]])
+    assert_equal [{ "role" => "assistant", "parts" => [{ "type" => "text", "text" => "Let me look." }] }],
+                 provider.requests.first["messages"]
+  end
+
   def wait_for
     100.times do
       value = yield
