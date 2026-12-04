@@ -20,6 +20,7 @@ import type {
   ParseError,
   PresenceMember,
   SessionEvent,
+  SessionSkills,
   SessionState,
   ToolCallState,
   TurnMode,
@@ -280,6 +281,12 @@ export class ChatSession {
   @tracked draft = ''
   /** The message of the last command that the server refused, or null. */
   @tracked commandError: string | null = null
+  /** The skill names that the session turns on and off for itself (`session.skills`). */
+  @tracked sessionSkills: SessionSkills = { enabled: [], disabled: [] }
+  /** The token totals of the session (`session.usage`), or null before the server gives them. */
+  @tracked usage: Usage | null = null
+  /** The cost of the session in US dollars (`session.costUsd`), or null. */
+  @tracked costUsd: number | null = null
 
   readonly #connection: ChatConnection
   readonly #tools: Record<string, ClientTool>
@@ -496,6 +503,9 @@ export class ChatSession {
           this.machine.mode = a['mode'] as TurnMode
         }
         if (typeof a['state'] === 'string') restore(this.machine, a['state'])
+        if (isObject(a['skills'])) this.#applySkills(a['skills'])
+        if (isObject(a['usage'])) this.usage = a['usage'] as unknown as Usage
+        if (typeof a['costUsd'] === 'number') this.costUsd = a['costUsd']
         return
       case 'turn': {
         const turn = this.#turn(id)
@@ -550,6 +560,20 @@ export class ChatSession {
     const resources = [...(Array.isArray(data) ? data : [data]), ...included]
     const rank = (raw: unknown) => (isObject(raw) && raw['type'] === 'turn' ? 0 : 1)
     for (const raw of [...resources].sort((a, b) => rank(a) - rank(b))) this.upsert(raw)
+  }
+
+  /** Reads `session.skills`, and turns each skill of the lists on or off. A pinned skill stays on. */
+  #applySkills(value: Record<string, unknown>): void {
+    const names = (list: unknown) =>
+      Array.isArray(list) ? list.filter(name => typeof name === 'string') : []
+    const lists = { enabled: names(value['enabled']), disabled: names(value['disabled']) }
+    this.sessionSkills = lists
+    this.skills = this.skills.map(skill => {
+      if (skill.pinned) return skill
+      if (lists.enabled.includes(skill.name)) return { ...skill, enabled: true }
+      if (lists.disabled.includes(skill.name)) return { ...skill, enabled: false }
+      return skill
+    })
   }
 
   /** Calls `listener` for each notification. Returns a function that stops it. */
@@ -665,6 +689,7 @@ export class ChatSession {
         text,
         parent: turn.parentId,
         agents: agentsFor(this.mode, this.selected),
+        mode: this.mode,
       })
       return
     }
@@ -682,13 +707,26 @@ export class ChatSession {
       text,
       parent: this.lastTurn?.id ?? null,
       agents: agentsFor(this.mode, this.selected),
+      mode: this.mode,
       attachments,
     })
   }
 
-  /** Stops the agents that hold the turn. */
+  /**
+   * Stops the agents that hold the turn. The command names the agent turn that runs: the turn
+   * of the holder that has not ended. A multi-agent turn has more turns that wait, so the last
+   * turn is not always the one that runs.
+   */
   stopAgents(): Promise<void> {
-    return this.#command({ type: 'stop' })
+    const ended = ['done', 'error', 'cancelled']
+    const open = this.turns.filter(turn => turn.author === 'agent' && !ended.includes(turn.state))
+    const running =
+      open.find(turn => turn.authorId === this.holder && turn.state !== 'pending') ??
+      open.find(turn => turn.authorId === this.holder) ??
+      open[0]
+    return this.#command(
+      running === undefined ? { type: 'stop' } : { type: 'stop', turn: running.id },
+    )
   }
 
   /** Asks the agent of an agent turn for a new answer: a new branch. */
@@ -743,12 +781,20 @@ export class ChatSession {
   async toggleSkill(id: string, enabled: boolean): Promise<void> {
     const skill = this.skills.find(candidate => candidate.id === id)
     if (skill === undefined || skill.pinned) return
-    const before = this.skills
+    const before = { skills: this.skills, sessionSkills: this.sessionSkills }
+    const without = (list: string[]) => list.filter(name => name !== skill.name)
+    const { enabled: on, disabled: off } = this.sessionSkills
+    this.sessionSkills = enabled
+      ? { enabled: [...without(on), skill.name], disabled: without(off) }
+      : { enabled: without(on), disabled: [...without(off), skill.name] }
     this.skills = this.skills.map(candidate =>
       candidate.id === id ? { ...candidate, enabled } : candidate,
     )
-    await this.#command({ type: 'skill', skill: id, enabled })
+    await this.#command({ type: 'skill', skill: id, enabled, skills: this.sessionSkills })
     // A refused change rolls back.
-    if (this.commandError !== null) this.skills = before
+    if (this.commandError !== null) {
+      this.skills = before.skills
+      this.sessionSkills = before.sessionSkills
+    }
   }
 }

@@ -516,6 +516,19 @@ export class ConnectionHarness extends ForemanHarness {
     return this.connection.sent.map(command => command.type)
   }
 
+  /**
+   * The names of the attachments of the last message that have their bytes, so the connection
+   * can upload them.
+   */
+  async uploads(): Promise<string[]> {
+    const last = [...this.connection.sent].reverse().find(command => command.type === 'message')
+    const attachments = (last as { attachments?: unknown } | undefined)?.attachments
+    if (!Array.isArray(attachments)) return []
+    return attachments.flatMap((file: { name?: unknown; file?: unknown }) =>
+      file.file instanceof Blob && typeof file.name === 'string' ? [file.name] : [],
+    )
+  }
+
   /** True while a session is connected. */
   async isConnected(): Promise<boolean> {
     return this.connection.connected

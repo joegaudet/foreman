@@ -63,7 +63,10 @@ module('Chat | AgentPicker', function (hooks) {
     await picker.order.should.equal('Next answers: Planner, Critic, Coder.')
     await new ComposerHarness(ember()).write('Review this.')
     await s.server.lastCommand.should.include({ type: 'message', text: 'Review this.' })
-    await s.server.lastCommand.should.deep.include({ agents: ['planner', 'critic', 'coder'] })
+    await s.server.lastCommand.should.deep.include({
+      agents: ['planner', 'critic', 'coder'],
+      mode: 'round-robin',
+    })
   })
 
   test('sends a message to the moderator only in the moderator mode', async function () {

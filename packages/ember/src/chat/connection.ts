@@ -2,13 +2,18 @@
 // events and the resources of the store feed, and sends the commands of the user. The
 // Dovetail connection (dovetail.ts) is the real one. `FakeChatConnection` of
 // @foreman-ts/test-support is the one of the tests and the stories.
-import type { JsonValue, TurnMode } from '@foreman-ts/protocol'
+import type { JsonValue, SessionSkills, TurnMode } from '@foreman-ts/protocol'
 
 /** A file that the user attaches to a message. */
 export interface ChatAttachment {
   name: string
   mediaType: string
   url: string
+  /**
+   * The bytes of the file. When it is set, the connection uploads them first (an `attachment`
+   * resource and its content), and the message gets the URL of the server (ADR 0140).
+   */
+  file?: Blob
 }
 
 /** A command of the user. The connection sends it to the server. */
@@ -19,20 +24,32 @@ export type ChatCommand =
       text: string
       parent: string | null
       agents: string[]
+      /** The turn mode. With two agents or more, the server makes one turn for each agent. */
+      mode?: TurnMode
       attachments: ChatAttachment[]
     }
   /** A new version of the user turn `turn`: a new branch at the parent of the turn. */
-  | { type: 'edit'; turn: string; text: string; parent: string | null; agents: string[] }
+  | {
+      type: 'edit'
+      turn: string
+      text: string
+      parent: string | null
+      agents: string[]
+      mode?: TurnMode
+    }
   /** A new answer of `agent` for the agent turn `turn`: a new branch at its parent. */
   | { type: 'regenerate'; turn: string; parent: string | null; agent: string }
-  /** Stops the agents that hold the turn. */
-  | { type: 'stop' }
+  /** Stops the agents that hold the turn. `turn` is the agent turn that runs, if one runs. */
+  | { type: 'stop'; turn?: string }
   /** The answer of a human-in-the-loop step. */
   | { type: 'answer'; approval: string; answer: JsonValue }
   /** A new turn mode for the session. */
   | { type: 'mode'; mode: TurnMode }
-  /** Turns a skill on or off for the session. */
-  | { type: 'skill'; skill: string; enabled: boolean }
+  /**
+   * Turns the skill with the id `skill` on or off for the session. `skills` is the new value of
+   * `session.skills`: the names that the session turns on and off (ADR 0141).
+   */
+  | { type: 'skill'; skill: string; enabled: boolean; skills: SessionSkills }
   /** The result of a tool that ran in this client (a `tool.result` event, ADR 0026). */
   | ({ type: 'tool-result'; toolCall: string } & (
       { ok: true; result: JsonValue } | { ok: false; error: { message: string } }

@@ -14,8 +14,8 @@
 // This file uses only the shape of the SyncClient, so the package needs no dependency on
 // @dovetail-ts/core.
 import { API_BASE, MEDIA_TYPE, PROTOCOL_VERSION, VERSION_HEADER } from '@foreman-ts/protocol'
-import type { JsonValue } from '@foreman-ts/protocol'
-import type { ChatCommand, ChatConnection, ChatSink } from './connection.ts'
+import type { JsonValue, TurnMode } from '@foreman-ts/protocol'
+import type { ChatAttachment, ChatCommand, ChatConnection, ChatSink } from './connection.ts'
 
 /** A JSON:API document of the store feed. */
 export interface FeedDocument {
@@ -213,7 +213,14 @@ class ForemanConnection implements ChatConnection {
       case 'edit': {
         const parts: JsonValue[] = [{ type: 'text', text: command.text }]
         if (command.type === 'message') {
-          for (const file of command.attachments) parts.push({ type: 'file', ...file })
+          for (const file of command.attachments) {
+            parts.push({
+              type: 'file',
+              name: file.name,
+              mediaType: file.mediaType,
+              url: file.file === undefined ? file.url : await this.#upload(file, file.file),
+            })
+          }
         }
         const turn = await this.#create(
           'turn',
@@ -224,12 +231,11 @@ class ForemanConnection implements ChatConnection {
           },
         )
         await this.#create('message', { role: 'user', parts }, { turn: ref('turn', turn) })
-        const [agent] = command.agents
-        if (agent !== undefined) await this.#agentTurn(agent, turn)
+        if (command.agents.length > 0) await this.#agentTurn(command.agents, turn, command.mode)
         return
       }
       case 'regenerate':
-        await this.#agentTurn(command.agent, command.parent)
+        await this.#agentTurn([command.agent], command.parent)
         return
       case 'answer':
         await this.#patch('approval', command.approval, { answer: command.answer })
@@ -238,10 +244,14 @@ class ForemanConnection implements ChatConnection {
         await this.#patch('session', session, { mode: command.mode })
         return
       case 'skill':
-        await this.#patch('skill', command.skill, { enabled: command.enabled })
+        await this.#patch('session', session, {
+          skills: { enabled: command.skills.enabled, disabled: command.skills.disabled },
+        })
         return
       case 'stop':
-        throw new Error('The protocol has no HTTP route to stop a turn yet (ADR 0027).')
+        if (command.turn === undefined) throw new Error('No agent turn runs, so nothing stops.')
+        await this.#request('POST', `${API_BASE}/turns/${encodeURIComponent(command.turn)}/stop`)
+        return
       case 'tool-result': {
         const { type: _type, ...result } = command
         const event = {
@@ -262,15 +272,38 @@ class ForemanConnection implements ChatConnection {
     }
   }
 
-  #agentTurn(agent: string, parent: string | null): Promise<string> {
-    return this.#create(
-      'turn',
-      { author: 'agent', authorId: agent },
-      {
-        session: ref('session', this.#options.session),
-        parent: { data: parent === null ? null : { type: 'turn', id: parent } },
-      },
+  /**
+   * POST of an agent turn. With two agents or more, it is one multi-agent turn: the `agents`
+   * relationship in order and the `mode` (ADR 0101). The first agent is the author.
+   */
+  #agentTurn(agents: string[], parent: string | null, mode?: TurnMode): Promise<string> {
+    const [first = ''] = agents
+    const relationships: Record<string, unknown> = {
+      session: ref('session', this.#options.session),
+      parent: { data: parent === null ? null : { type: 'turn', id: parent } },
+    }
+    const attributes: Record<string, JsonValue> = { author: 'agent', authorId: first }
+    if (agents.length > 1) {
+      relationships['agents'] = { data: agents.map(id => ({ type: 'agent', id })) }
+      if (mode !== undefined) attributes['mode'] = mode
+    }
+    return this.#create('turn', attributes, relationships)
+  }
+
+  /** Makes an `attachment` resource, sends its bytes, and resolves with its URL. */
+  async #upload(attachment: ChatAttachment, file: Blob): Promise<string> {
+    const id = await this.#create(
+      'attachment',
+      { name: attachment.name, mediaType: attachment.mediaType },
+      { session: ref('session', this.#options.session) },
     )
+    const path = `${API_BASE}/attachments/${encodeURIComponent(id)}/content`
+    const document = await this.#request('POST', path, file, attachment.mediaType)
+    const data = isObject(document) ? document['data'] : undefined
+    const attributes = isObject(data) ? data['attributes'] : undefined
+    const url = isObject(attributes) ? attributes['url'] : undefined
+    if (typeof url !== 'string') throw new Error(`The server gave no URL for ${attachment.name}.`)
+    return url
   }
 
   /** POST of a resource. Resolves with the id that the server gave. */
@@ -294,21 +327,33 @@ class ForemanConnection implements ChatConnection {
     })
   }
 
-  async #request(method: string, path: string, body: unknown): Promise<unknown> {
+  /**
+   * Sends a request. A JSON:API body goes as JSON text. With `mediaType`, the body is a file
+   * that goes as it is, with that media type. With no body, the request has no body.
+   */
+  async #request(
+    method: string,
+    path: string,
+    body?: unknown,
+    mediaType?: string,
+  ): Promise<unknown> {
     const { baseUrl = '', getToken } = this.#options
     const fetch = this.#options.fetch ?? globalThis.fetch.bind(globalThis)
     const headers: Record<string, string> = {
-      'Content-Type': MEDIA_TYPE,
       Accept: MEDIA_TYPE,
       [VERSION_HEADER]: String(PROTOCOL_VERSION),
     }
+    const init: RequestInit = { method, headers }
+    if (mediaType !== undefined && body instanceof Blob) {
+      headers['Content-Type'] = mediaType
+      init.body = body
+    } else if (body !== undefined) {
+      headers['Content-Type'] = MEDIA_TYPE
+      init.body = JSON.stringify(body)
+    }
     const token = await getToken?.()
     if (token !== undefined) headers['Authorization'] = `Bearer ${token}`
-    const response = await fetch(`${baseUrl}${path}`, {
-      method,
-      headers,
-      body: JSON.stringify(body),
-    })
+    const response = await fetch(`${baseUrl}${path}`, init)
     const text = await response.text()
     const document: unknown = text === '' ? null : JSON.parse(text)
     if (!response.ok) throw new Error(errorText(document, response.status))
