@@ -87,6 +87,7 @@ export function devModuleOptions(value: unknown, path: string): DevModuleOptions
       allow,
       secretRef: webhooks['secretRef'],
       allowHttp: webhooks['allowHttp'] === true,
+      allowPrivate: webhooks['allowPrivate'] === true,
       ...(typeof timeoutMs === 'number' ? { timeoutMs } : {}),
     }
   }

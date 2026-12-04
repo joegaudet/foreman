@@ -195,3 +195,14 @@ describe('foreman dev', () => {
     expect(await done).toBe(0)
   })
 })
+
+describe('devModuleOptions', () => {
+  it('passes allowPrivate to the webhook settings, so a local webhook works in foreman dev', async () => {
+    const { devModuleOptions } = await import('../src/dev.ts')
+    const options = devModuleOptions(
+      { webhooks: { allow: ['localhost'], secretRef: 'env:HOOK', allowPrivate: true } },
+      'foreman.dev.ts',
+    )
+    expect(options.webhooks?.allowPrivate).toBe(true)
+  })
+})
