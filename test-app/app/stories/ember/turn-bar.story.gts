@@ -7,6 +7,7 @@ import { ThreadHarness, TurnBarHarness } from 'test-app/tests/chat/story-support
 import type { PlayContext } from '@jig-ts/harnessed'
 import { demo, script, transitionsDone } from './chat-fixtures.ts'
 import type { Demo } from './chat-fixtures.ts'
+import Canvas from '../support/canvas.gts'
 
 export class TurnBarDemo extends Component {
   demo: Demo
@@ -23,17 +24,15 @@ export class TurnBarDemo extends Component {
   }
 
   <template>
-    <div
-      style="display: grid; gap: 1rem; padding: 1rem; background: var(--background); color: var(--foreground)"
-    >
+    <Canvas>
       <Thread @session={{this.demo.session}} />
       <TurnBar @session={{this.demo.session}} />
-    </div>
+    </Canvas>
   </template>
 }
 
 export const story = {
-  name: 'Chat/TurnBar',
+  name: 'Ember/TurnBar/Branches',
   harness: TurnBarHarness,
   play: async ({ env }: PlayContext<TurnBarHarness>) => {
     const bar = new TurnBarHarness(env)

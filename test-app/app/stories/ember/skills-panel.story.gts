@@ -7,6 +7,7 @@ import { SkillsPanelHarness } from 'test-app/tests/chat/story-support'
 import type { PlayContext } from '@jig-ts/harnessed'
 import { demo, transitionsDone } from './chat-fixtures.ts'
 import type { Demo } from './chat-fixtures.ts'
+import Canvas from '../support/canvas.gts'
 
 export class SkillsPanelDemo extends Component {
   demo: Demo
@@ -17,14 +18,14 @@ export class SkillsPanelDemo extends Component {
   }
 
   <template>
-    <div style="padding: 1rem; background: var(--background); color: var(--foreground)">
+    <Canvas>
       <SkillsPanel @session={{this.demo.session}} />
-    </div>
+    </Canvas>
   </template>
 }
 
 export const story = {
-  name: 'Chat/SkillsPanel',
+  name: 'Ember/SkillsPanel/Pinned and triggered',
   harness: SkillsPanelHarness,
   play: async ({ env }: PlayContext<SkillsPanelHarness>) => {
     const panel = new SkillsPanelHarness(env)

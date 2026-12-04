@@ -1,4 +1,4 @@
-// The harness of the voice stories (app/stories/ember and app/stories/voice). It finds the host
+// The harness of the voice stories (app/stories/ember). It finds the host
 // of ForemanHarness, `data-test-foreman`, and reaches the voice components in it.
 import { role, testId } from '@harnessed-ts/core'
 import {

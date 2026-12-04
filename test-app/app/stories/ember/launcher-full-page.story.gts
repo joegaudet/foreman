@@ -3,8 +3,8 @@ import { Launcher, Livery } from '@foreman-ts/ember'
 import { exampleLiveries } from '@foreman-ts/livery'
 import { LauncherHarness } from 'test-app/tests/livery/harnesses'
 import type { PlayContext } from '@jig-ts/harnessed'
-import Frame from '../livery/frame.gts'
-import SampleChat from '../livery/sample-chat.gts'
+import Frame from '../support/frame.gts'
+import SampleChat from '../support/sample-chat.gts'
 
 const livery = exampleLiveries['full-page']
 

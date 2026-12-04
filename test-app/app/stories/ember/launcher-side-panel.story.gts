@@ -4,8 +4,8 @@ import { Launcher, Livery } from '@foreman-ts/ember'
 import { exampleLiveries } from '@foreman-ts/livery'
 import { LauncherHarness } from 'test-app/tests/livery/harnesses'
 import type { PlayContext } from '@jig-ts/harnessed'
-import Frame from '../livery/frame.gts'
-import SampleChat from '../livery/sample-chat.gts'
+import Frame from '../support/frame.gts'
+import SampleChat from '../support/sample-chat.gts'
 
 const livery = exampleLiveries['side-panel']
 
@@ -29,7 +29,7 @@ export const story = {
 export const template = <template>
   <Livery @livery={{livery}} as |l|>
     <Frame>
-      <p style="margin: 1rem">The page of the host. The help panel opens at the side.</p>
+      <p class="story-spaced">The page of the host. The help panel opens at the side.</p>
       <Launcher @options={{l.launcher}}>
         <SampleChat @persona={{l.persona}} />
       </Launcher>
