@@ -22,7 +22,9 @@ Four open items of wave 7b:
   `options`, and no `toolCall`. A PATCH with a JSON object as `answer` gives
   `{ submitted: true, values }` to the agent. Any other answer gives `{ submitted: false }`. A
   stop of the turn rejects the wait. Only the process that runs the turn resumes a form,
-  because `tool.resume` has no field for the values (a `shortcut:` comment marks it).
+  because `tool.resume` has no field for the values (a `shortcut:` comment marks it). When no
+  run of the process waits for the form (after a restart), the turn fails with the restart
+  message of ADR 0124, and the session goes idle.
 - **The resume after a restart in Ruby and Python.** When no run of the process waits for an
   approval, `Runtime#resume` (Ruby) and `Runtime.resume` (Python) do what ADR 0124 does in
   Node: the turn fires `answerHuman`, the tool call runs (or is denied), its result goes to a

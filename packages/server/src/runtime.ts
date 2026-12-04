@@ -1180,11 +1180,32 @@ export class SessionRuntime {
     const sessionId = turn?.relationships?.session?.data?.id
     if (sessionId !== undefined) this.#publish(answered, sessionId)
     const submitted = typeof answer === 'object' && answer !== null && !Array.isArray(answer)
-    this.#forms.get(approval.id)?.(
-      submitted ? { submitted: true, values: answer } : { submitted: false },
-    )
+    const resolve = this.#forms.get(approval.id)
     this.#forms.delete(approval.id)
+    if (resolve !== undefined)
+      resolve(submitted ? { submitted: true, values: answer } : { submitted: false })
+    else if (sessionId !== undefined && turn !== null) await this.#endOrphan(sessionId, turn)
     return answered
+  }
+
+  /**
+   * Ends a turn that no run of this process runs, as after a restart: the form answer cannot go
+   * back to the agent. The turn fails and the session goes idle (ADR 0109, as ADR 0124).
+   */
+  async #endOrphan(sessionId: string, turn: RecordOf<'turn'>): Promise<void> {
+    const snapshot = await this.#snapshot('turn', turn.id)
+    if (snapshot === null) return
+    const machine = restoreMachine('turn', snapshot)
+    const target = (event: TurnEventName): MachineTarget => ({
+      machine: 'turn',
+      id: turn.id,
+      event,
+    })
+    if (machine.can.answerHuman)
+      await this.#machineEvent(sessionId, target('answerHuman'), machine, [])
+    if (machine.can.fail) await this.#machineEvent(sessionId, target('fail'), machine, [RESTARTED])
+    const session = await this.machineOf(sessionId)
+    if (session.can.stopAgents) await this.#sessionEvent(sessionId, 'stop', [])
   }
 
   /** Runs a tool where it runs: the server, a webhook, or a client (ADR 0008). */

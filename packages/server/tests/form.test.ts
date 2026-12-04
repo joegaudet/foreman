@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest'
 import { runAgentTurn } from '@foreman-ts/core'
 import type { Agent, FormAnswer } from '@foreman-ts/core'
+import { MemoryRecordStore } from '@foreman-ts/registry'
+import { MemorySnapshotStore } from '../src/index.ts'
 import { idOf, send, testServer } from './helpers.ts'
 
 interface Approval {
@@ -27,8 +29,11 @@ function formAgent(answers: FormAnswer[]): Agent {
   }
 }
 
-async function start(answers: FormAnswer[]) {
-  const server = testServer({ agents: () => formAgent(answers) })
+async function start(
+  answers: FormAnswer[],
+  stores: { store?: MemoryRecordStore; snapshots?: MemorySnapshotStore } = {},
+) {
+  const server = testServer({ ...stores, agents: () => formAgent(answers) })
   const agent = idOf(
     await send(server, 'POST', '/foreman/agents', {
       body: { data: { type: 'agent', attributes: { name: 'Planner', kind: 'loop', config: {} } } },
@@ -56,7 +61,7 @@ async function start(answers: FormAnswer[]) {
     const listed = (await send(server, 'GET', '/foreman/approvals')).body as { data?: Approval[] }
     approvals = listed.data ?? []
   }
-  return { server, turn, approval: approvals[0] }
+  return { server, turn, session, approval: approvals[0] }
 }
 
 async function answer(server: ReturnType<typeof testServer>, id: string, value: unknown) {
@@ -92,5 +97,20 @@ describe('the form human step', () => {
     await answer(server, approval?.id ?? '', null)
     await server.runtime.settled(turn)
     expect(answers).toEqual([{ submitted: false }])
+  })
+
+  it('ends the turn and frees the session when a form is answered after a restart', async () => {
+    const store = new MemoryRecordStore()
+    const snapshots = new MemorySnapshotStore()
+    const { server: first, turn, session, approval } = await start([], { store, snapshots })
+    first.close()
+    const second = testServer({ store, snapshots })
+    expect((await answer(second, approval?.id ?? '', { city: 'Paris' })).status).toBe(200)
+    const ended = await send(second, 'GET', `/foreman/turns/${turn}`)
+    expect(ended.body).toMatchObject({
+      data: { attributes: { state: 'error', endedAt: expect.any(String) } },
+    })
+    const idle = await send(second, 'GET', `/foreman/sessions/${session}`)
+    expect(idle.body).toMatchObject({ data: { attributes: { state: 'idle' } } })
   })
 })
