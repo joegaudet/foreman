@@ -45,9 +45,12 @@ async function agentTurnIn(server: TestServer, session: string, agent: string) {
   await server.runtime.settled(turn)
 }
 
-async function setup(config: Record<string, unknown> = {}) {
+async function setup(
+  config: Record<string, unknown> = {},
+  answers = [FakeProvider.text('Hello, Ada.'), FakeProvider.text('Ada.')],
+) {
   const memory = new InMemoryMemoryStore({ embedder: new HashEmbedder() })
-  const provider = new FakeProvider([FakeProvider.text('Hello, Ada.'), FakeProvider.text('Ada.')])
+  const provider = new FakeProvider(answers)
   const server = testServer({
     memory,
     agents: (agent, { tools }) =>
@@ -86,5 +89,27 @@ describe('memory in the server', () => {
     await userTurn(server, session, 'My name is Ada.')
     await agentTurnIn(server, session, agent)
     expect(await memory.search('Ada', { scope: { session } })).toEqual([])
+  })
+
+  it('gives the agent the recall and remember tools in the scope of the session and user', async () => {
+    const { memory, provider, server, agent, session } = await setup({}, [
+      FakeProvider.toolCall('remember', { text: 'Ada likes tea.' }),
+      FakeProvider.text('Noted.'),
+    ])
+    await userTurn(server, session, 'I like tea.')
+    await agentTurnIn(server, session, agent)
+    expect(provider.requests[0]?.tools?.map(tool => tool.name)).toEqual(
+      expect.arrayContaining(['recall', 'remember']),
+    )
+    const hits = await memory.search('tea', { scope: { session, user: 'alice' } })
+    expect(hits.map(hit => hit.memory.text)).toContain('Ada likes tea.')
+  })
+
+  it('gives no memory tools to an agent with config.memory false', async () => {
+    const { provider, server, agent, session } = await setup({ memory: false })
+    await userTurn(server, session, 'Hi.')
+    await agentTurnIn(server, session, agent)
+    const names = provider.requests[0]?.tools?.map(tool => tool.name) ?? []
+    expect(names.filter(name => name === 'recall' || name === 'remember')).toEqual([])
   })
 })

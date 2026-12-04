@@ -45,6 +45,7 @@
     "@foreman-ts/memory": "workspace:*",
     "@foreman-ts/protocol": "workspace:*",
     "@foreman-ts/registry": "workspace:*",
+    "@foreman-ts/skills": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "@opentelemetry/api": "^1.10.0",
     "@switchyard-ts/core": "^0.6.0",
@@ -53,7 +54,6 @@
   },
   "devDependencies": {
     "@dovetail-ts/test-support": "^1.0.0",
-    "@foreman-ts/skills": "workspace:*",
     "@foreman-ts/store-http": "workspace:*",
     "@foreman-ts/test-support": "workspace:*",
     "@opentelemetry/sdk-trace": "^3.1.2",

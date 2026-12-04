@@ -2,7 +2,7 @@
 // process. The requests go to the `fetch` of the server (the Hono app), with no port and no
 // network. The setup has the three tokens of the server under test (README.md).
 import { describe, expect, it } from 'vitest'
-import { CONFORMANCE_TOOLS, conformanceTurn, createForemanServer } from '../../server/src/index.ts'
+import { conformanceAgents, createForemanServer } from '../../server/src/index.ts'
 import type { Principal } from '../../server/src/index.ts'
 import { DEFAULT_TOKENS, casesFor, runCase } from '../src/index.ts'
 import type { FetchLike } from '../src/index.ts'
@@ -26,8 +26,7 @@ function serverUnderTest() {
           : { registryWrites: { capacity: 1e9, refillPerSecond: 1e9 } },
     },
     // The scripted agents of `config.conformance` (README.md).
-    runTurn: conformanceTurn,
-    tools: { ...CONFORMANCE_TOOLS },
+    agents: conformanceAgents,
   })
   const fetch: FetchLike = (url, init) => server.fetch(new Request(url, init))
   return { server, fetch }

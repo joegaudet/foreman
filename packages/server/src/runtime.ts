@@ -7,7 +7,7 @@
 // with FakeProvider.
 import { SessionMachine, ToolCallMachine, TurnMachine, restoreMachine } from '@foreman-ts/machines'
 import type { MachineSnapshot } from '@switchyard-ts/core'
-import { withMemory } from '@foreman-ts/memory'
+import { recallTool, rememberTool, withMemory } from '@foreman-ts/memory'
 import type { MemoryStore } from '@foreman-ts/memory'
 import { SESSION_STATES, TOOL_CALL_STATES, TURN_STATES } from '@foreman-ts/protocol'
 import type {
@@ -25,12 +25,19 @@ import type {
 } from '@foreman-ts/protocol'
 import { ResourceError } from '@foreman-ts/registry'
 import type { AnyRecord, RecordOf, Registry, Resources } from '@foreman-ts/registry'
-import { GEN_AI, GEN_AI_OPERATIONS, MODEL_PRICES, costOf, priceOf } from '@foreman-ts/core'
+import {
+  GEN_AI,
+  GEN_AI_OPERATIONS,
+  MODEL_PRICES,
+  costOf,
+  modelHistory,
+  priceOf,
+  storedMessage,
+} from '@foreman-ts/core'
 import type { AgentEvent, PriceTable, Tool, TokenUsage, TurnTracer } from '@foreman-ts/core'
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
 import type { Link, Span, SpanContext, Tracer } from '@opentelemetry/api'
 import type { ClientToolResult, DovetailBridge } from './bridge'
-import { messageOf, providerHistory } from './core'
 import type { AgentFactory } from './core'
 import type { CostTracker } from './costs'
 import { defaultTracer, otelAttributes, turnTracer } from './telemetry'
@@ -728,20 +735,14 @@ export class SessionRuntime {
           return result.result
         },
       }))
-      const made = await agents(record, { tools, session, registry: this.#options.registry })
-      const memory = this.#options.memory
       // Memory is on when the host gives a store, unless the agent has `config.memory: false`.
-      const agent =
-        memory === undefined || record.attributes.config['memory'] === false
-          ? made
-          : withMemory(made, {
-              store: memory,
-              scope: {
-                session: sessionId,
-                ...(context.user === null ? {} : { user: context.user }),
-              },
-            })
-      const history = providerHistory(await this.#history(sessionId, turn.id))
+      const store = record.attributes.config['memory'] === false ? undefined : this.#options.memory
+      const scope = { session: sessionId, ...(context.user === null ? {} : { user: context.user }) }
+      if (store !== undefined)
+        tools.push(recallTool({ store, scope }), rememberTool({ store, scope }))
+      const made = await agents(record, { tools, session, registry: this.#options.registry })
+      const agent = store === undefined ? made : withMemory(made, { store, scope })
+      const history = await this.#modelHistory(sessionId, turn.id)
       const events = agent.run(
         { turnId: turn.id, history },
         {
@@ -858,7 +859,7 @@ export class SessionRuntime {
         return
       }
       case 'message': {
-        const { role, parts } = messageOf(event.message, callId)
+        const { role, parts } = storedMessage(event.message, callId)
         await this.#putMessage(sessionId, turn.id, event.id, role, parts)
         return
       }
@@ -917,6 +918,23 @@ export class SessionRuntime {
       history.push(...messages)
     }
     return history
+  }
+
+  /**
+   * The history of the session for a model (ADR 0113): the messages of the earlier turns, with
+   * the tool calls from the store, so a turn after a restart sees them too.
+   */
+  async #modelHistory(sessionId: string, turnId: string) {
+    const messages = await this.#history(sessionId, turnId)
+    const calls = new Map<string, RecordOf<'tool-call'>>()
+    for (const id of new Set(messages.map(message => message.relationships?.turn?.data?.id)))
+      if (id !== undefined)
+        for (const call of await this.#resources.list('tool-call', { turn: id }))
+          calls.set(call.id, call)
+    return modelHistory(
+      messages.map(message => message.attributes),
+      id => calls.get(id)?.attributes,
+    )
   }
 
   async #toolsOf(agent: RecordOf<'agent'>): Promise<RecordOf<'tool'>[]> {
