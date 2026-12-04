@@ -19,6 +19,7 @@ import type {
 } from '@foreman-ts/protocol'
 import { isAbortError } from '@foreman-ts/core'
 import type { Provider, StreamOptions } from '@foreman-ts/core'
+import { TextToolCallScanner, repairArguments } from '@foreman-ts/provider-openai'
 
 /** The part of a WebLLM engine (`MLCEngine`, `WebWorkerMLCEngine`) that the provider uses. */
 export interface WebLLMEngine {
@@ -34,6 +35,11 @@ export interface WebLLMProviderConfig {
   /** The engine, or a function that loads it (for example with `CreateMLCEngine`). */
   engine: WebLLMEngine | (() => Promise<WebLLMEngine>)
   name?: string
+  /**
+   * Repair the tool calls of open models (ADR 0019): almost-JSON arguments, and calls that the
+   * model wrote in its text. The default is true when the request has tools.
+   */
+  repairToolCalls?: boolean
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -134,6 +140,16 @@ function abortError(): Error {
   return error
 }
 
+function strictArguments(text: string): JsonObject | undefined {
+  let value: unknown
+  try {
+    value = text.trim() === '' ? {} : JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  return isRecord(value) ? toJsonObject(value) : undefined
+}
+
 interface OpenCall {
   id: string
   name: string
@@ -168,6 +184,10 @@ export class WebLLMProvider implements Provider {
     const onAbort = () => engine?.interruptGenerate()
     signal?.addEventListener('abort', onAbort, { once: true })
     const calls = new Map<number, OpenCall>()
+    const repair = this.#config.repairToolCalls !== false && (request.tools?.length ?? 0) > 0
+    const scanner = repair
+      ? new TextToolCallScanner(new Set(request.tools?.map(t => t.name)))
+      : null
     let finish: FinishReason | null = null
     try {
       engine = await this.engine()
@@ -182,7 +202,8 @@ export class WebLLMProvider implements Provider {
           }
         for (const choice of chunk.choices) {
           const delta = choice.delta
-          if (delta.content) yield { type: 'text-delta', text: delta.content }
+          const text = delta.content && scanner ? scanner.push(delta.content) : delta.content
+          if (text) yield { type: 'text-delta', text }
           for (const call of delta.tool_calls ?? []) {
             const open = calls.get(call.index) ?? { id: '', name: '', args: '' }
             if (call.id) open.id = call.id
@@ -204,14 +225,11 @@ export class WebLLMProvider implements Provider {
     } finally {
       signal?.removeEventListener('abort', onAbort)
     }
+    const ended = scanner?.end() ?? { text: '', calls: [] }
+    if (ended.text) yield { type: 'text-delta', text: ended.text }
     for (const call of calls.values()) {
-      let args: unknown
-      try {
-        args = call.args.trim() === '' ? {} : JSON.parse(call.args)
-      } catch {
-        args = null
-      }
-      if (!isRecord(args)) {
+      const args = repair ? repairArguments(call.args) : strictArguments(call.args)
+      if (!args) {
         yield {
           type: 'error',
           message: `The model gave arguments for ${call.name} that are not a JSON object.`,
@@ -223,9 +241,11 @@ export class WebLLMProvider implements Provider {
         type: 'tool-call',
         id: call.id || newToolCallId(),
         name: call.name,
-        arguments: toJsonObject(args),
+        arguments: args,
       }
     }
-    yield { type: 'finish', reason: calls.size > 0 ? 'tool-use' : (finish ?? 'stop') }
+    for (const call of ended.calls) yield { type: 'tool-call', id: newToolCallId(), ...call }
+    const count = calls.size + ended.calls.length
+    yield { type: 'finish', reason: count > 0 ? 'tool-use' : (finish ?? 'stop') }
   }
 }

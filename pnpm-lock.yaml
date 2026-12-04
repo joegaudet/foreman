@@ -949,6 +949,9 @@ importers:
       '@foreman-ts/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@foreman-ts/provider-openai':
+        specifier: workspace:*
+        version: link:../provider-openai
     devDependencies:
       '@foreman-ts/test-support':
         specifier: workspace:*
