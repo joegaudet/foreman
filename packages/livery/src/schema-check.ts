@@ -1,7 +1,8 @@
 // A small check of a value against a JSON Schema. It knows only the keywords that the livery
 // schema uses (SCHEMA_KEYWORDS). A unit test fails when the schema uses another keyword. The
-// package has no JSON Schema library, because it depends only on @foreman-ts/protocol
-// (ADR 0040).
+// browser runs this check, so it does not use Ajv: Ajv compiles code with `new Function`, and a
+// strict Content Security Policy refuses that. A unit test checks that Ajv gives the same
+// answers (ADR 0145).
 import type { JsonSchema } from '@foreman-ts/protocol'
 
 /** One problem of a value: a JSON pointer to it, and what is wrong with it. */

@@ -1,6 +1,7 @@
 // The livery model (ADR 0006): the types of a livery file, and the checks against the livery
 // JSON Schema. The schema is in @foreman-ts/protocol (ADR 0013). This package re-exports it.
 import { INDICATOR_PRESETS, LAUNCHER_MODES, liverySchema } from '@foreman-ts/protocol'
+import { parse as parseYaml } from 'yaml'
 import { checkSchema } from './schema-check'
 import type { Issue } from './schema-check'
 
@@ -162,21 +163,21 @@ export function validateLivery(value: unknown): LiveryValidation {
 }
 
 /**
- * Reads a livery from JSON text and checks it. YAML is not read yet: it needs a dependency
- * that this package does not have (ADR 0040).
+ * Reads a livery from YAML or JSON text and checks it. JSON is YAML 1.2, so one parser reads
+ * both (ADR 0145).
  */
 export function parseLivery(text: string): LiveryValidation {
   let value: unknown
   try {
-    value = JSON.parse(text)
+    value = parseYaml(text)
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    return { ok: false, issues: [{ path: '', message: `is not valid JSON: ${reason}` }] }
+    const reason = error instanceof Error ? error.message.split('\n')[0] : String(error)
+    return { ok: false, issues: [{ path: '', message: `is not valid YAML or JSON: ${reason}` }] }
   }
   return validateLivery(value)
 }
 
-/** The livery of JSON text or of a value. It throws `InvalidLiveryError` when it is not valid. */
+/** The livery of YAML or JSON text, or of a value. It throws `InvalidLiveryError` when it is not valid. */
 export function toLivery(input: unknown): Livery {
   const result = typeof input === 'string' ? parseLivery(input) : validateLivery(input)
   if (!result.ok) throw new InvalidLiveryError(result.issues)

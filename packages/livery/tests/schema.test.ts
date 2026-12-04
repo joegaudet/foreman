@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { Ajv2020 } from 'ajv/dist/2020.js'
 import { liverySchema as protocolSchema } from '@foreman-ts/protocol'
 import {
   InvalidLiveryError,
   SCHEMA_KEYWORDS,
+  defaultLivery,
+  exampleLiveries,
   liverySchema,
   parseLivery,
   toLivery,
@@ -157,12 +160,71 @@ describe('parseLivery', () => {
     expect(parseLivery(JSON.stringify(minimal()))).toEqual({ ok: true, livery: minimal() })
   })
 
-  it('reports JSON that does not parse', () => {
+  it('reads a livery from YAML text', () => {
+    const yaml = [
+      'name: test',
+      'tokens:',
+      '  light: { primary: "#000000" }',
+      '  dark:',
+      '    primary: "#ffffff"',
+      'launcher:',
+      '  mode: bubble',
+      '',
+    ].join('\n')
+    expect(parseLivery(yaml)).toEqual({ ok: true, livery: minimal() })
+    expect(toLivery(yaml)).toEqual(minimal())
+  })
+
+  it('checks a YAML livery against the schema', () => {
+    const result = parseLivery('name: test\nlauncher:\n  mode: popup\n')
+    expect(result.ok ? [] : result.issues.map(issue => issue.path)).toEqual([
+      '/tokens',
+      '/launcher/mode',
+    ])
+  })
+
+  it('reports text that does not parse', () => {
     const result = parseLivery('{ name: ')
     expect(result.ok).toBe(false)
     expect(result.ok ? [] : result.issues.map(issue => issue.path)).toEqual([''])
-    expect(result.ok ? '' : result.issues[0]?.message).toMatch(/^is not valid JSON/)
+    expect(result.ok ? '' : result.issues[0]?.message).toMatch(/^is not valid YAML or JSON/)
   })
+
+  it('refuses YAML text that is not one object', () => {
+    expect(parseLivery('- a\n- b\n')).toEqual({
+      ok: false,
+      issues: [{ path: '', message: 'must be an object' }],
+    })
+  })
+})
+
+describe('the small schema check and Ajv', () => {
+  // The browser check has no Ajv, because Ajv compiles code with `new Function` and a strict
+  // CSP refuses that (ADR 0145). This test keeps the two checks the same.
+  const ajv = new Ajv2020({ allErrors: true, strict: false })
+  ajv.addFormat('uri-reference', /^\S*$/)
+  const check = ajv.compile(liverySchema)
+  const samples: [string, unknown][] = [
+    ['the default livery', defaultLivery],
+    ...Object.entries(exampleLiveries),
+    ['a minimal livery', minimal()],
+    ['no tokens', { name: 'x', launcher: { mode: 'bubble' } }],
+    ['a bad mode', { ...minimal(), launcher: { mode: 'popup' } }],
+    ['an unknown field', { ...minimal(), extra: true }],
+    ['an empty name', { ...minimal(), name: '' }],
+    ['a logo with white space', { ...minimal(), launcher: { mode: 'inline', logo: 'a b' } }],
+    [
+      'a persona with a bad indicator',
+      { ...minimal(), personas: [{ agent: 'a', name: 'A', indicator: 'cube' }] },
+    ],
+  ]
+
+  for (const [name, value] of samples) {
+    it(`gives the same answer as Ajv for ${name}`, () => {
+      const ours = issuesOf(value).filter(issue => !/must not contain/.test(issue.message))
+      expect(ours.length === 0).toBe(check(value))
+    })
+  }
 })
 
 describe('toLivery', () => {
