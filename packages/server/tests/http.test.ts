@@ -58,6 +58,41 @@ describe('the JSON:API of the Node server', () => {
     })
   })
 
+  it('gives a list in pages, with the filters in the next link (ADR 0132, ADR 0196)', async () => {
+    const server = testServer()
+    for (const name of ['a', 'b', 'c'])
+      await send(server, 'POST', '/foreman/tools', { body: tool(name) })
+    const names = (sent: { body: unknown }) =>
+      (sent.body as { data: { attributes: { name: string } }[] }).data.map(r => r.attributes.name)
+    const first = await send(server, 'GET', '/foreman/tools?page%5Bsize%5D=2')
+    expect(first.status).toBe(200)
+    expect(names(first)).toEqual(['a', 'b'])
+    const next = (first.body as { links: { next: string } }).links.next
+    expect(next).toMatch(/^\/foreman\/tools\?page%5Bsize%5D=2&page%5Bafter%5D=/)
+    const second = await send(server, 'GET', next)
+    expect(names(second)).toEqual(['c'])
+    expect(second.body).not.toHaveProperty('links')
+    expect(names(await send(server, 'GET', '/foreman/tools?page%5Bafter%5D=unknown'))).toEqual([])
+    expect(names(await send(server, 'GET', '/foreman/tools'))).toEqual(['a', 'b', 'c'])
+  })
+
+  it('refuses a page size that is not valid, with the parameter', async () => {
+    const server = testServer()
+    for (const size of ['0', '1001', 'x', '1.5']) {
+      const sent = await send(server, 'GET', `/foreman/tools?page%5Bsize%5D=${size}`)
+      expect(sent.status).toBe(400)
+      expect(sent.body).toMatchObject({
+        errors: [
+          {
+            code: 'bad-request',
+            detail: 'page[size] must be a whole number from 1 to 1000.',
+            source: { parameter: 'page[size]' },
+          },
+        ],
+      })
+    }
+  })
+
   it('filters a list by a relationship', async () => {
     const server = testServer()
     const one = idOf(await send(server, 'POST', '/foreman/sessions', { body: session }))

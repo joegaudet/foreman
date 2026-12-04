@@ -120,6 +120,29 @@ function filterOf(url: string): RelationshipFilter {
   return filter
 }
 
+/** The largest page of a list (ADR 0132). A list with no `page[size]` has each resource. */
+const MAX_PAGE_SIZE = 1000
+
+/**
+ * A page of `records` in the order of the store, with the rules of Ruby and Python (ADR 0196):
+ * the records after the id `after` (none when no record has it), at most `size` of them, and the
+ * cursor of the next page when more records exist.
+ */
+function pageOf<T extends { id: string }>(
+  records: T[],
+  after: string | null,
+  size: number | null,
+): { records: T[]; next: string | null } {
+  let rest = records
+  if (after !== null) {
+    const at = records.findIndex(record => record.id === after)
+    rest = at === -1 ? [] : records.slice(at + 1)
+  }
+  if (size === null || rest.length <= size) return { records: rest, next: null }
+  const page = rest.slice(0, size)
+  return { records: page, next: page[page.length - 1]?.id ?? null }
+}
+
 /** The id of a to-one relationship of a JSON:API body, or undefined. */
 function relatedId(body: unknown, name: string): string | undefined {
   if (!isObject(body) || !isObject(body['data'])) return undefined
@@ -446,8 +469,30 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
 
     app.get(collection, async c => {
       if (!(await allowed(c, 'list'))) return forbidden(c)
-      const records: StoredRecord[] = await resources.list(type, filterOf(c.req.url))
-      return jsonApi(c, { data: records.map(present) })
+      const url = new URL(c.req.url)
+      const size = url.searchParams.get('page[size]')
+      if (size !== null && !(/^\d+$/.test(size) && +size >= 1 && +size <= MAX_PAGE_SIZE))
+        return problem(
+          c,
+          'bad-request',
+          `page[size] must be a whole number from 1 to ${MAX_PAGE_SIZE}.`,
+          { parameter: 'page[size]' },
+        )
+      // shortcut: the page is cut from the full list of the store; a store query can do it in SQL.
+      const all: StoredRecord[] = await resources.list(type, filterOf(c.req.url))
+      const { records, next } = pageOf(
+        all,
+        url.searchParams.get('page[after]'),
+        size === null ? null : Number(size),
+      )
+      if (next === null) return jsonApi(c, { data: records.map(present) })
+      const params = new URLSearchParams(url.searchParams)
+      params.delete('page[after]')
+      params.append('page[after]', next)
+      return jsonApi(c, {
+        data: records.map(present),
+        links: { next: `${collection}?${params.toString()}` },
+      })
     })
 
     app.post(collection, async c => {

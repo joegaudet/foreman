@@ -1,6 +1,7 @@
 # 0132: SQL filters and pages for lists
 
-Status: accepted, 2026-12-04. Wave 7b (polyglot).
+Status: accepted, 2026-12-04. Wave 7b (polyglot). Amended by ADR 0196: the Node server has
+the page parameters too.
 
 ## Context
 

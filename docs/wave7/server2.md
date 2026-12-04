@@ -10,6 +10,8 @@
   the conformance case `list-page-size`, and `session` in the webhook body of Ruby and Python.
 - [ADR 0195](../adr/0195-agent-lifetime-per-session.md): one agent for each session in the Node
   server (`perSession`, `close()`), for `AcpAgent` with `keepSession`.
+- [ADR 0196](../adr/0196-page-parameters-in-the-node-server.md): `page[size]`, `page[after]`
+  and `links.next` in the Node server; `list-page-size` is not pending for Node.
 - ADR 0123 and ADR 0131 have an "Amended by" note. The README of `foreman-rails` names the
   `CreateForemanLinks` migration and the list pages.
 
@@ -20,4 +22,4 @@
 - `docs-app/tests/guide/agents/mcp.node.mts` says that `@foreman-ts/agent-mcp` loads the stdio
   transport. That is true now only for the Node entry (ADR 0192). The `docs` scope can change
   the comment, and `agents/mcp.md` can name `@foreman-ts/agent-mcp/node`.
-- `docs/wave7/node.md` still names `conformanceTurn` (see the note in ADR 0123).
+- `docs/wave7/node.md` has a note that ADR 0103 replaced `conformanceTurn`.

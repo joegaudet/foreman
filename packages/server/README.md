@@ -34,7 +34,11 @@ through these steps, in order:
 5. `authorize(principal, action, resource)`: the action is `list`, `read`, `create`, `update`
    or `delete`. A refusal gives 403.
 
-A list takes `filter[<relationship>]=<id>`, as `GET /foreman/turns?filter[session]=s1`.
+A list takes `filter[<relationship>]=<id>`, as `GET /foreman/turns?filter[session]=s1`. It
+also takes `page[size]` (1 to 1000; else 400 `bad-request` with the source
+`{ "parameter": "page[size]" }`) and `page[after]` (the id of the last record of the page
+before). When more records exist, the answer has `links.next`, with the filters and the page
+parameters. A list with no page parameters has each resource (ADR 0132, ADR 0196).
 
 ### Sessions and turns
 
