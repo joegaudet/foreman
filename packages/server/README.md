@@ -118,7 +118,7 @@ and these methods:
 The run ends with `finish` and a `run-done` notification, with `fail` and an `error`
 notification, or with `cancel` after `runtime.stop(sessionId)` or a stop of the turn.
 
-`conformanceAgents` runs the scripted agents of the conformance suite (ADR 0102): give it as
+`conformanceAgents` runs the scripted agents of the conformance suite (ADR 0103): give it as
 `agents` to serve `pnpm test:live:conformance`.
 
 ## Cost tracking
