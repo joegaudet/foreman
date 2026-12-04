@@ -38,7 +38,10 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc --build --force && tsup"
+    "build": "tsc --build --force && tsup",
+    "test:live:voice": "vitest run --config vitest.config.ts tests/live/deepgram.live.ts",
+    "test:live:voice-realtime": "vitest run --config vitest.config.ts tests/live/realtime.live.ts",
+    "test:live:voice-local": "vitest run --config vitest.config.ts tests/live/transformers.live.ts"
   },
   "dependencies": {
     "@foreman-ts/machines": "workspace:*",

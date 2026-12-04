@@ -136,4 +136,13 @@ describe('deepgramLive', () => {
     microphone.amplitude.set(0.4)
     expect(session.amplitude.level()).toBe(0.4)
   })
+  it('stops the microphone and the KeepAlive when the server closes the socket', async () => {
+    const { socket, microphone, session } = await open({ keepAliveMs: 3000 })
+    socket.receive(RECORDED_DEEPGRAM_STREAM[2])
+    socket.close()
+    expect(microphone.stopped).toBe(true)
+    vi.advanceTimersByTime(9000)
+    expect(socket.sent).toEqual([])
+    await expect(session.stop()).resolves.toBe(RECORDED_PHRASE)
+  })
 })
