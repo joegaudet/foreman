@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 
-from . import telemetry
+from . import schema, telemetry
 from .machines import SessionMachine, ToolCallMachine, TurnMachine
 from .providers import ProviderError
 from .resources import NO_USAGE
@@ -493,6 +493,14 @@ class Runtime:
         tool-result part for the model."""
         self._fire(run, "turn", turn_id, turn_id, session_id, "requestTool", call["id"])
         run.pending.append(call["id"])
+        # The check comes before the approval, so nobody approves a call that cannot run.
+        invalid = tool and schema.tool_arguments_problem(use["name"], tool["attributes"].get("inputSchema"), use["arguments"])
+        if invalid:
+            self._fire(run, "tool-call", call["id"], turn_id, session_id, "run")
+            self._fire(run, "tool-call", call["id"], turn_id, session_id, "fail", invalid)
+            run.pending.remove(call["id"])
+            self._fire(run, "turn", turn_id, turn_id, session_id, "receiveToolResult", call["id"])
+            return {"type": "tool-result", "toolCall": use["id"], "result": None, "error": invalid}
         policy = tool["attributes"]["approval"] if tool else "deny"
         approved, reason = policy == "auto", None if tool else f"The agent has no tool {use['name']}."
         if policy == "ask":
@@ -565,7 +573,8 @@ class Runtime:
         if execution == "webhook":
             if self._webhooks is None:
                 raise RuntimeError("This server has no webhook client.")
-            return self._webhooks.call(tool["attributes"]["webhookUrl"], request)
+            # The body of the Node server: the client tool request, and the session.
+            return self._webhooks.call(tool["attributes"]["webhookUrl"], {"session": session_id, **request})
         if execution == "client":
             answer = self.bridge.request_client_tool(session_id, request, timeout=self._client_tool_timeout)
             if not answer["ok"]:

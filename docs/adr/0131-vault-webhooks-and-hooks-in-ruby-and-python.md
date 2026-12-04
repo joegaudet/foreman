@@ -1,6 +1,7 @@
 # 0131: The vault, webhooks and hooks in Ruby and Python
 
-Status: accepted, 2026-12-04. Wave 7b (polyglot).
+Status: accepted, 2026-12-04. Wave 7b (polyglot). Amended by ADR 0194: a webhook tool gets
+`{ session, turn, toolCall, name, arguments }`, as in the Node server.
 
 ## Context
 

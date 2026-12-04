@@ -1,6 +1,8 @@
 # 0123: The scripted conformance agents of the Node server
 
-Status: accepted, 2026-12-04. Wave 7b, node.
+Status: accepted, 2026-12-04. Wave 7b, node. Amended by ADR 0103: `conformanceTurn` and
+`CONFORMANCE_TOOLS` are not exported any more. The conformance setup uses `conformanceAgents`
+(an `AgentFactory`) through the `agents` seam. `TurnRun.thinking` stays.
 
 ## Context
 

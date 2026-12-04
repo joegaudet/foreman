@@ -1,5 +1,5 @@
 {
-  "node": [],
+  "node": ["list-page-size"],
   "rails": [],
   "fastapi": []
 }

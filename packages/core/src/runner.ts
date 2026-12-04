@@ -169,6 +169,14 @@ export interface LoopAgentConfig {
 export interface Agent {
   readonly name: string
   run(input: TurnInput, options?: RunOptions): AsyncIterable<AgentEvent>
+  /**
+   * True when the agent keeps state for one conversation between turns (ADR 0195), as an
+   * `AcpAgent` with `keepSession`. A host then uses one agent for each session, and calls
+   * `close()` when the session ends.
+   */
+  readonly perSession?: boolean
+  /** Frees what the agent holds (a process, a connection). The host calls it at the end. */
+  close?(): void | Promise<void>
 }
 
 const DEFAULT_RETRY: RetryOptions = { maxRetries: 2, baseDelayMs: 1000, maxDelayMs: 30_000 }

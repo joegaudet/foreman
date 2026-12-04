@@ -146,6 +146,22 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual("denied", states["no"][0])
         self.assertEqual("done", self.get("turn", body["data"]["id"])["attributes"]["state"])
 
+    def test_bad_arguments_fail_the_call_before_the_approval(self):
+        runs = []
+        self.setup([use("find", arguments={"q": 7}), TEXT], tools={"find": runs.append})
+        schema = {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}
+        tool = self.make("tool", {"name": "find", "approval": "ask", "inputSchema": schema})
+        _, _, _, _, body = self.agent_turn([tool["id"]])
+        self.wait()
+        error = "The arguments of the tool find are not valid: /q must be string. Correct the arguments and call the tool again."
+        [call] = self.listed("tool-calls", turn=body["data"]["id"])
+        self.assertEqual(("failed", error), (call["attributes"]["state"], call["attributes"]["error"]))
+        self.assertEqual([], runs)
+        self.assertEqual([], self.listed("approvals", turn=body["data"]["id"]))
+        last = self.provider.requests[1]["messages"][-1]
+        self.assertEqual({"type": "tool-result", "toolCall": "u1", "result": None, "error": error}, last["parts"][0])
+        self.assertEqual("done", self.get("turn", body["data"]["id"])["attributes"]["state"])
+
     def answer(self, turn_id, approve):
         for _ in range(500):
             approvals = self.listed("approvals", turn=turn_id)
@@ -365,12 +381,16 @@ class RuntimeTest(unittest.TestCase):
         self.foreman.bridge.request_client_tool = lambda session_id, call, timeout: {"ok": True, "result": "seen"}
         hook = self.make("tool", {"name": "hook", "approval": "auto", "execution": "webhook", "webhookUrl": "https://h.test/x"})
         browser = self.make("tool", {"name": "browser", "approval": "auto", "execution": "client"})
-        _, _, _, _, body = self.agent_turn([hook["id"], browser["id"]])
+        session, _, _, _, body = self.agent_turn([hook["id"], browser["id"]])
         self.wait()
-        results = {c["attributes"]["name"]: c["attributes"]["result"] for c in self.listed("tool-calls", turn=body["data"]["id"])}
+        listed = self.listed("tool-calls", turn=body["data"]["id"])
+        results = {c["attributes"]["name"]: c["attributes"]["result"] for c in listed}
         self.assertEqual({"hook": {"rows": 2}, "browser": "seen"}, results)
         self.assertEqual("https://h.test/x", calls[0][0])
-        self.assertEqual({"name": "hook", "arguments": {}}, {k: calls[0][1][k] for k in ("name", "arguments")})
+        # The body of the Node server (ADR 0194).
+        hook_call = next(c["id"] for c in listed if c["attributes"]["name"] == "hook")
+        expected = {"session": session["id"], "turn": body["data"]["id"], "toolCall": hook_call, "name": "hook", "arguments": {}}
+        self.assertEqual(expected, calls[0][1])
 
 
 class RoutesTest(unittest.TestCase):

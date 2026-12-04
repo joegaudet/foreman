@@ -265,7 +265,7 @@ class Api:
         page = dict(params)
         size, after = page.get("page[size]"), page.get("page[after]")
         if size is not None and not (size.isdigit() and 1 <= int(size) <= MAX_PAGE_SIZE):
-            return _problem("bad-request", f"page[size] must be 1 to {MAX_PAGE_SIZE}.", {"parameter": "page[size]"})
+            return _problem("bad-request", f"page[size] must be a whole number from 1 to {MAX_PAGE_SIZE}.", {"parameter": "page[size]"})
         records, next_id = self.resources.page(type_, filter, after, None if size is None else int(size))
         body = {"data": [_present(r) for r in records]}
         if next_id is not None:

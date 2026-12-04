@@ -95,7 +95,13 @@ export function fakeRunner(provider: FakeProvider, maxSteps = 5): RunTurn {
 export async function agentTurn(
   server: TestServer,
   options: {
-    tools?: { name: string; execution?: string; approval?: string; webhookUrl?: string }[]
+    tools?: {
+      name: string
+      execution?: string
+      approval?: string
+      webhookUrl?: string
+      inputSchema?: Record<string, unknown>
+    }[]
     /** An agent that exists. Without it, the helper makes one. */
     agent?: string
   } = {},

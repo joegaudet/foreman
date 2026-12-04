@@ -54,6 +54,7 @@
   },
   "devDependencies": {
     "@dovetail-ts/test-support": "^1.0.0",
+    "@foreman-ts/agent-acp": "workspace:*",
     "@foreman-ts/store-http": "workspace:*",
     "@foreman-ts/test-support": "workspace:*",
     "@opentelemetry/sdk-trace": "^3.1.2",

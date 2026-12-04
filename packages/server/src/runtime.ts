@@ -29,12 +29,14 @@ import {
   GEN_AI,
   GEN_AI_OPERATIONS,
   MODEL_PRICES,
+  checkToolArguments,
   costOf,
   modelHistory,
   priceOf,
   storedMessage,
 } from '@foreman-ts/core'
 import type {
+  Agent,
   AgentEvent,
   FormAnswer,
   FormRequest,
@@ -172,6 +174,8 @@ export class SessionRuntime {
   readonly #options: RuntimeOptions
   readonly #resources: Resources
   readonly #live = new Map<string, Live>()
+  /** The agents with `perSession`, by session and agent id (ADR 0195). */
+  readonly #sessionAgents = new Map<string, Map<string, Agent>>()
   readonly #loading = new Map<string, Promise<Live>>()
   readonly #snapshots: SnapshotStore
   readonly #approvals = new Map<string, (approved: boolean, reason?: string) => void>()
@@ -250,6 +254,7 @@ export class SessionRuntime {
     for (const turn of live.turns.values()) turn.abort.abort()
     await Promise.allSettled([...live.turns.values()].map(turn => turn.done))
     this.#live.delete(sessionId)
+    await this.closeAgents(sessionId)
     await this.#snapshots.delete(`session:${sessionId}`)
     this.#options.costs?.forgetSession(sessionId)
   }
@@ -714,6 +719,45 @@ export class SessionRuntime {
     }
   }
 
+  /**
+   * The core Agent of an agent resource. An agent with `perSession` stays for the next turns of
+   * the session, and `closed` or `closeAgents` closes it (ADR 0195). The tools of the first turn
+   * stay with it.
+   */
+  async #agentOf(
+    agents: AgentFactory,
+    record: RecordOf<'agent'>,
+    sessionId: string,
+    context: Parameters<AgentFactory>[1],
+  ): Promise<Agent> {
+    // shortcut: a kept agent does not see a change of its resource; the session must end first.
+    const kept = this.#sessionAgents.get(sessionId)?.get(record.id)
+    if (kept !== undefined) return kept
+    const made = await agents(record, context)
+    if (made.perSession === true) {
+      const own = this.#sessionAgents.get(sessionId) ?? new Map<string, Agent>()
+      own.set(record.id, made)
+      this.#sessionAgents.set(sessionId, own)
+    }
+    return made
+  }
+
+  /** Closes the kept agents of a session, or of every session. Errors go to `onError`. */
+  async closeAgents(sessionId?: string): Promise<void> {
+    const ids = sessionId === undefined ? [...this.#sessionAgents.keys()] : [sessionId]
+    const agents = ids.flatMap(id => [...(this.#sessionAgents.get(id)?.values() ?? [])])
+    for (const id of ids) this.#sessionAgents.delete(id)
+    await Promise.all(
+      agents.map(async agent => {
+        try {
+          await agent.close?.()
+        } catch (error) {
+          this.#options.onError?.(error)
+        }
+      }),
+    )
+  }
+
   /** Runs an agent turn on the core Agent of the agent (ADR 0027). */
   async #runAgent(agents: AgentFactory, context: RunContext): Promise<void> {
     const { sessionId, turn, agent: record, machine, signal } = context
@@ -750,7 +794,11 @@ export class SessionRuntime {
       const scope = { session: sessionId, ...(context.user === null ? {} : { user: context.user }) }
       if (store !== undefined)
         tools.push(...memoryTools(tools, store, scope, error => this.#options.onError?.(error)))
-      const made = await agents(record, { tools, session, registry: this.#options.registry })
+      const made = await this.#agentOf(agents, record, sessionId, {
+        tools,
+        session,
+        registry: this.#options.registry,
+      })
       const agent = store === undefined ? made : withMemory(made, { store, scope })
       const history = await this.#modelHistory(sessionId, turn.id)
       const events = agent.run(
@@ -1009,39 +1057,47 @@ export class SessionRuntime {
           denied: true,
         }
       } else {
-        const policy = tool.attributes.approval
-        let approved = policy === 'auto'
-        let reason = 'The approval policy of the tool denies it.'
-        if (policy === 'ask') {
-          await callEvent('requestApproval')
-          const answer = await this.#askApproval(sessionId, turnId, id, tool, turnMachine, signal)
-          approved = answer.approved
-          reason = answer.reason ?? reason
-          if (approved) await callEvent('approve')
-        } else if (approved) await callEvent('run')
-        if (!approved) {
-          await callEvent('deny', [reason])
-          outcome = { toolCall: id, ok: false, error: reason, denied: true }
+        // The check comes before the approval, so nobody approves a call that cannot run.
+        const invalid = checkToolArguments(call.name, tool.attributes.inputSchema, call.arguments)
+        if (invalid !== null) {
+          await callEvent('run')
+          await callEvent('fail', [invalid])
+          outcome = { toolCall: id, ok: false, error: invalid }
         } else {
-          const span = context.tracer.startSpan(`${GEN_AI_OPERATIONS.executeTool} ${call.name}`, {
-            kind: 'internal',
-            attributes: {
-              [GEN_AI.operationName]: GEN_AI_OPERATIONS.executeTool,
-              [GEN_AI.toolName]: call.name,
-              [GEN_AI.toolCallId]: id,
-              [GEN_AI.toolType]: 'function',
-              'foreman.tool.execution': tool.attributes.execution,
-            },
-          })
-          const result = await this.#execute(sessionId, turnId, id, tool, call, signal)
-          if (!result.ok) span.fail(result.error.message)
-          span.end()
-          if (result.ok) {
-            await callEvent('succeed')
-            outcome = { toolCall: id, ok: true, result: result.result }
+          const policy = tool.attributes.approval
+          let approved = policy === 'auto'
+          let reason = 'The approval policy of the tool denies it.'
+          if (policy === 'ask') {
+            await callEvent('requestApproval')
+            const answer = await this.#askApproval(sessionId, turnId, id, tool, turnMachine, signal)
+            approved = answer.approved
+            reason = answer.reason ?? reason
+            if (approved) await callEvent('approve')
+          } else if (approved) await callEvent('run')
+          if (!approved) {
+            await callEvent('deny', [reason])
+            outcome = { toolCall: id, ok: false, error: reason, denied: true }
           } else {
-            await callEvent('fail', [result.error.message])
-            outcome = { toolCall: id, ok: false, error: result.error.message }
+            const span = context.tracer.startSpan(`${GEN_AI_OPERATIONS.executeTool} ${call.name}`, {
+              kind: 'internal',
+              attributes: {
+                [GEN_AI.operationName]: GEN_AI_OPERATIONS.executeTool,
+                [GEN_AI.toolName]: call.name,
+                [GEN_AI.toolCallId]: id,
+                [GEN_AI.toolType]: 'function',
+                'foreman.tool.execution': tool.attributes.execution,
+              },
+            })
+            const result = await this.#execute(sessionId, turnId, id, tool, call, signal)
+            if (!result.ok) span.fail(result.error.message)
+            span.end()
+            if (result.ok) {
+              await callEvent('succeed')
+              outcome = { toolCall: id, ok: true, result: result.result }
+            } else {
+              await callEvent('fail', [result.error.message])
+              outcome = { toolCall: id, ok: false, error: result.error.message }
+            }
           }
         }
       }

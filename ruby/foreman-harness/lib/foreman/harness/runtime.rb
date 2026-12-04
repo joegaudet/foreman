@@ -425,7 +425,14 @@ module Foreman
         id = call["id"]
         fire(session_id, "turn", turn["id"], turn_machine, "requestTool", id)
         machine = Machines::ToolCall.new
-        if approved?(session_id, turn, turn_machine, tool, call, machine, cancel)
+        # The check comes before the approval, so nobody approves a call that cannot run.
+        invalid = tool && Schema.tool_arguments_problem(use["name"], tool["attributes"]["inputSchema"], use["arguments"])
+        if invalid
+          fire(session_id, "tool-call", id, machine, "run")
+          fire(session_id, "tool-call", id, machine, "fail", invalid, extra: { "result" => nil, "error" => invalid })
+          result = nil
+          error = invalid
+        elsif approved?(session_id, turn, turn_machine, tool, call, machine, cancel)
           fire(session_id, "tool-call", id, machine, "run") if machine.state == "proposed"
           result, error = execute(session_id, turn, tool, call)
           fire(session_id, "tool-call", id, machine, error ? "fail" : "succeed", *[error].compact,
@@ -495,7 +502,8 @@ module Foreman
             return [nil, "The server has no webhook client."] if @webhooks.nil?
 
             [@webhooks.call(tool["attributes"]["webhookUrl"],
-                            { "toolCall" => call["id"], "turn" => turn["id"], "name" => name, "arguments" => arguments }), nil]
+                            { "session" => session_id, "turn" => turn["id"], "toolCall" => call["id"], "name" => name,
+                              "arguments" => arguments }), nil]
           else client_tool(session_id, turn, call)
           end
         end

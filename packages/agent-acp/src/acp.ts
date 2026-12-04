@@ -150,6 +150,11 @@ export class AcpAgent implements Agent {
     this.config = config
   }
 
+  /** With `keepSession`, a host keeps one agent for each Foreman session (ADR 0195). */
+  get perSession(): boolean {
+    return this.config.keepSession === true
+  }
+
   /** Stops the process and its session. The next turn starts a new one. */
   close(): void {
     const live = this.#live
