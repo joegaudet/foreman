@@ -145,6 +145,10 @@ each join (`join`) and each write (`send`). (ADR 0026.)
   checks it with `parseEvent` (from the client), and refuses an event that is not a
   `tool.result` of the session of the room, or that no tool call waits for.
 
+Presence (ADR 0126): the server sends a `presence` event when a user joins or leaves the room
+of a session. A `leave`, a close, or no frame for `presenceTimeoutMs` (default 60 s, two
+heartbeats of the Dovetail client) takes a connection out.
+
 `listen` makes a `ws` server for the WebSocket route, and closes it at `close()`. To use your
 own, give it: `listen(server, { websocket: new WebSocketServer({ noServer: true }) })`.
 

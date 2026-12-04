@@ -60,6 +60,8 @@ export interface ForemanServerOptions {
   clock?: () => Date
   /** Makes the id of a new resource. Default: a random UUID. */
   ids?: () => string
+  /** A connection with no frame for this time leaves its sessions (ADR 0126). Default 60 s. */
+  presenceTimeoutMs?: number
   /** Options of the Dovetail server: `limits`, `clock`, `notifications`, `docs`. */
   dovetail?: BridgeOptions['dovetail']
   /**
@@ -119,12 +121,16 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
     authenticate: options.authenticate,
     authorize,
     sessionExists: async id => (await resources.get('session', id)) !== null,
+    holderOf: async (id: string): Promise<string | null> => (await runtime.machineOf(id)).holder,
+    ...(options.presenceTimeoutMs === undefined
+      ? {}
+      : { presenceTimeoutMs: options.presenceTimeoutMs }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.dovetail === undefined ? {} : { dovetail: options.dovetail }),
   })
   const tracer = options.tracer ?? defaultTracer()
   const costs = options.costs ?? new CostTracker()
-  const runtime = new SessionRuntime({
+  const runtime: SessionRuntime = new SessionRuntime({
     registry,
     bridge,
     tracer,

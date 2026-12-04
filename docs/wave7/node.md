@@ -13,3 +13,6 @@
 - ADR 0125: with the `memory` option, the server wraps each core Agent with `withMemory`, scope
   `{ session, user }`; `config.memory: false` turns it off. New dependency
   `@foreman-ts/memory` (workspace).
+- ADR 0126: the bridge watches the frames of each Dovetail connection; a join ack, a leave, a
+  close and a heartbeat timeout (default 60 s) change the members, and the server sends
+  `presence`.
