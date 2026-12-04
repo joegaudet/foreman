@@ -28,6 +28,21 @@ export class DemoHarness extends ForemanHarness {
     await this.elementBy(role('button', { name: prompt })).click()
   }
 
+  /** The scene of the demo: `chat`, `agents`, `history`, `ui` or `approvals`. */
+  scene(): Promise<string | null> {
+    return this.self.attribute('data-scene')
+  }
+
+  /** Selects a scene by its name. */
+  async chooseScene(name: string): Promise<void> {
+    await this.elementBy(label('Scene')).selectOption(name)
+  }
+
+  /** True when the page shows the menu of the answer sources. */
+  async hasSources(): Promise<boolean> {
+    return !(await this.elementBy(label('Answers')).isAbsent())
+  }
+
   /** Selects a livery by its name. */
   async chooseLivery(name: string): Promise<void> {
     await this.elementBy(label('Livery')).selectOption(name)

@@ -2,7 +2,9 @@
 // `LocalConnection`. By default, `ReplayProvider` plays recorded answers, so the demo needs no
 // network and no key. The visitor can select a live source and give a key, or sign in with
 // OpenRouter. The key stays in the memory of the page. The voice button uses the speech
-// recognition of the browser, and the livery menu applies each example livery.
+// recognition of the browser, and the livery menu applies each example livery. The scene menu
+// plays recorded sessions of multi-agent turns, history operations, a gen-UI part and an
+// approval with a form step (ADR 0180).
 // The demo uses the Joinery components, so it loads their tokens and style sheet.
 import '@ember-joinery/ember/tokens.css'
 import '@ember-joinery/ember/joinery.css'
@@ -45,6 +47,9 @@ import {
   demoWeather,
   recordingFor,
 } from '../demo/recordings.ts'
+import { RecordedConnection } from '../demo/recorded-connection.ts'
+import { SCENE_SESSION, recordedScenes } from '../demo/scenes.ts'
+import type { Scene, SceneId } from '../demo/scenes.ts'
 
 /** The id of the agent of the demo. The persona of the livery gives its name. */
 const AGENT = 'demo-agent'
@@ -96,8 +101,15 @@ function stored(key: string): string | null {
   }
 }
 
+/** A recorded scene with its session. */
+interface SceneSession {
+  scene: Scene
+  session: ChatSession
+}
+
 export default class ForemanDemo extends Component<ForemanDemoSignature> {
   @tracked liveryName = defaultLivery.name
+  @tracked sceneId: SceneId = 'chat'
   @tracked source: DemoSource = 'replay'
   /** The key of the visitor. It stays in this object, and goes only to the provider. */
   @tracked apiKey = ''
@@ -107,6 +119,9 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
   readonly connection: LocalConnection
   readonly session: ChatSession
   readonly voice: VoiceSession | null
+  readonly scenes: readonly Scene[] = recordedScenes()
+  /** The sessions of the recorded scenes. A scene starts when the visitor selects it. */
+  readonly #sceneSessions = new Map<SceneId, SceneSession>()
 
   constructor(owner: Owner, args: ForemanDemoSignature['Args']) {
     super(owner, args)
@@ -135,6 +150,44 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
     void this.finishSignIn()
   }
 
+  /** The scene and the session of a recorded scene, or null in the chat scene. */
+  @tracked recorded: SceneSession | null = null
+
+  /** The session of a recorded scene. It starts the first time the visitor selects it. */
+  sceneSession(scene: Scene): SceneSession {
+    let entry = this.#sceneSessions.get(scene.id)
+    if (entry === undefined) {
+      const connection = new RecordedConnection({
+        session: SCENE_SESSION,
+        recording: scene.recording,
+        paceMs: this.args.paceMs ?? PACE_MS,
+      })
+      const session = ChatSession.for(this, {
+        id: SCENE_SESSION,
+        user: { id: 'visitor', name: 'Visitor' },
+        connection,
+        agents: scene.agents,
+        ...(scene.selected !== undefined && { selected: scene.selected }),
+      })
+      entry = { scene, session }
+      this.#sceneSessions.set(scene.id, entry)
+    }
+    return entry
+  }
+
+  /** The session that the chat shows: one list, so the chat renders again for a new scene. */
+  get shown(): ChatSession[] {
+    return [this.recorded?.session ?? this.session]
+  }
+
+  get isChatScene(): boolean {
+    return this.sceneId === 'chat'
+  }
+
+  get isAgentsScene(): boolean {
+    return this.sceneId === 'agents'
+  }
+
   get livery(): LiveryFile {
     return LIVERIES.find(livery => livery.name === this.liveryName) ?? defaultLivery
   }
@@ -147,12 +200,16 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
     return LIVE_SOURCES
   }
 
-  get prompts() {
-    return DEMO_PROMPTS
+  get prompts(): readonly string[] {
+    return this.recorded?.scene.prompts ?? DEMO_PROMPTS.map(entry => entry.prompt)
+  }
+
+  get activeSession(): ChatSession {
+    return this.recorded?.session ?? this.session
   }
 
   get isLive(): boolean {
-    return this.source !== 'replay'
+    return this.isChatScene && this.source !== 'replay'
   }
 
   get isOpenRouter(): boolean {
@@ -169,6 +226,7 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
 
   /** Where the answers come from, in one line. */
   get status(): string {
+    if (!this.isChatScene) return 'Replay: a recorded session. No network and no key.'
     if (!this.isLive) return 'Replay: recorded answers. No network and no key.'
     const name = sourceName(this.source)
     if (!this.hasKey) {
@@ -224,7 +282,13 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
   }
 
   ask = (prompt: string): void => {
-    void this.session.send(prompt)
+    void this.activeSession.send(prompt)
+  }
+
+  chooseScene = (id: string): void => {
+    const scene = this.scenes.find(candidate => candidate.id === id)
+    this.recorded = scene === undefined ? null : this.sceneSession(scene)
+    this.sceneId = scene?.id ?? 'chat'
   }
 
   chooseLivery = (name: string): void => {
@@ -277,9 +341,29 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
   }
 
   <template>
-    <div class='foreman-demo' data-test-foreman-demo data-mode={{this.source}} ...attributes>
+    <div
+      class='foreman-demo'
+      data-test-foreman-demo
+      data-mode={{this.source}}
+      data-scene={{this.sceneId}}
+      ...attributes
+    >
       <Toaster />
       <div class='foreman-demo-controls'>
+        <label class='foreman-demo-field'>
+          <span>Scene</span>
+          <NativeSelect
+            @size='sm'
+            @value={{this.sceneId}}
+            @onValueChange={{this.chooseScene}}
+            as |s|
+          >
+            <s.Option @value='chat'>Chat</s.Option>
+            {{#each this.scenes as |scene|}}
+              <s.Option @value={{scene.id}}>{{scene.name}}</s.Option>
+            {{/each}}
+          </NativeSelect>
+        </label>
         <label class='foreman-demo-field'>
           <span>Livery</span>
           <NativeSelect
@@ -293,20 +377,22 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
             {{/each}}
           </NativeSelect>
         </label>
-        <label class='foreman-demo-field'>
-          <span>Answers</span>
-          <NativeSelect
-            @size='sm'
-            @value={{this.source}}
-            @onValueChange={{this.chooseSource}}
-            as |s|
-          >
-            <s.Option @value='replay'>Replay</s.Option>
-            {{#each this.sources as |entry|}}
-              <s.Option @value={{entry.source}}>{{entry.name}}</s.Option>
-            {{/each}}
-          </NativeSelect>
-        </label>
+        {{#if this.isChatScene}}
+          <label class='foreman-demo-field'>
+            <span>Answers</span>
+            <NativeSelect
+              @size='sm'
+              @value={{this.source}}
+              @onValueChange={{this.chooseSource}}
+              as |s|
+            >
+              <s.Option @value='replay'>Replay</s.Option>
+              {{#each this.sources as |entry|}}
+                <s.Option @value={{entry.source}}>{{entry.name}}</s.Option>
+              {{/each}}
+            </NativeSelect>
+          </label>
+        {{/if}}
         {{#if this.isLive}}
           <label class='foreman-demo-field'>
             <span>API key</span>
@@ -339,34 +425,41 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
 
       <Livery @livery={{this.livery}} class='foreman-demo-livery' as |l|>
         <Launcher @options={{l.launcher}} @mode='inline' @header={{l.persona.name}}>
-          <Chat @session={{this.session}} as |c|>
-            <div class='foreman-chat-main'>
-              <c.Thread />
-              {{#if this.session.commandError}}
-                <p class='foreman-demo-error' role='alert'>{{this.session.commandError}}</p>
-              {{/if}}
-              <c.TurnBar />
-              <c.Composer>
-                <:actions>
-                  {{#if this.voice}}
-                    <VoiceButton @session={{this.voice}} @mode='toggle' />
-                  {{/if}}
-                </:actions>
-              </c.Composer>
-            </div>
-          </Chat>
+          {{#each this.shown key='@identity' as |session|}}
+            <Chat @session={{session}} as |c|>
+              <div class='foreman-chat-main'>
+                {{#if this.isAgentsScene}}
+                  <c.AgentPicker />
+                {{/if}}
+                <c.Thread />
+                {{#if session.commandError}}
+                  <p class='foreman-demo-error' role='alert'>{{session.commandError}}</p>
+                {{/if}}
+                <c.TurnBar />
+                <c.Composer>
+                  <:actions>
+                    {{#if this.isChatScene}}
+                      {{#if this.voice}}
+                        <VoiceButton @session={{this.voice}} @mode='toggle' />
+                      {{/if}}
+                    {{/if}}
+                  </:actions>
+                </c.Composer>
+              </div>
+            </Chat>
+          {{/each}}
         </Launcher>
       </Livery>
 
       <div class='foreman-demo-prompts' aria-label='Recorded prompts' role='group'>
-        {{#each this.prompts as |entry|}}
+        {{#each this.prompts as |prompt|}}
           <Button
             @variant='secondary'
             @size='sm'
-            disabled={{this.session.agentsHoldTurn}}
+            disabled={{this.activeSession.agentsHoldTurn}}
             data-test-demo-prompt
-            {{on 'click' (fn this.ask entry.prompt)}}
-          >{{entry.prompt}}</Button>
+            {{on 'click' (fn this.ask prompt)}}
+          >{{prompt}}</Button>
         {{/each}}
       </div>
       {{#unless this.voice}}
