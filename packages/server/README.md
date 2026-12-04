@@ -91,6 +91,47 @@ and three methods:
 The run ends with `finish` and a `run-done` notification, with `fail` and an `error`
 notification, or with `cancel` after `runtime.stop(sessionId)`.
 
+## Cost tracking
+
+The server adds the usage and the cost of each model request to the turn resource (`usage`
+and `costUsd`) and to `server.costs`, a `CostTracker` (ADR 0066). It has the totals of each
+session, user, agent and turn, and of the server:
+
+```ts
+server.costs.session(sessionId) // { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd, requests }
+server.costs.user(principal.id) // the principal that started the agent turns
+server.costs.agent(agentId)
+server.costs.total()
+```
+
+The totals stay in memory. Give your own tracker with `onCost` to keep each entry in your
+database: `createForemanServer({ costs: new CostTracker({ onCost: entry => save(entry) }) })`.
+The delete of a session forgets its session and turn totals; the user and agent totals stay.
+
+A `LoopAgent` gets the cost from its `price`, or from `MODEL_PRICES` of `@foreman-ts/core`. In
+the `runTurn` seam, `addUsage(usage)` with no cost uses the `prices` option of the server
+(default `MODEL_PRICES`) and the `model` of the agent resource.
+
+## OpenTelemetry
+
+The server makes spans with `@opentelemetry/api` (ADR 0065). Give `tracer`, or register an
+OpenTelemetry SDK: the default is the global tracer `@foreman-ts/server`, which does nothing
+with no SDK.
+
+- `<method> <route>` (kind `server`), for each request of the JSON:API, as
+  `GET /foreman/sessions/{id}`: `http.request.method`, `http.route`, `url.path`,
+  `http.response.status_code`, `foreman.resource.type`, and `error.type` for a 5xx answer.
+- `invoke_agent <agent>` (kind `internal`), for each agent turn: `gen_ai.operation.name`,
+  `gen_ai.agent.name`, `gen_ai.agent.id`, `gen_ai.conversation.id` (the session),
+  `gen_ai.request.model`, `foreman.turn.id`, and at the end `foreman.turn.state`, the token
+  totals (`gen_ai.usage.*`) and `foreman.cost_usd`. A failed turn has the status `ERROR`.
+- `chat <model>` and `execute_tool <tool>`, children of `invoke_agent`: the core turn runner
+  makes them (see the README of `@foreman-ts/core`), with `gen_ai.conversation.id`. In the
+  `runTurn` seam, the server makes the `execute_tool` span, with `foreman.tool.execution`.
+
+The run of a turn goes on after the answer to `POST /foreman/turns`, so `invoke_agent` is the
+root of its own trace.
+
 ## The Dovetail bridge
 
 The Dovetail routes are under `/foreman/dovetail` (`/ws` and `/sse`). A client sends the same

@@ -29,6 +29,7 @@ class Foreman:
     """The server of Foreman for a FastAPI app.
 
     `authenticate`, `authorize`, `run_turn`, `on_answer` and `on_error` are the hooks of Api.
+    `tracer` is an OpenTelemetry tracer for the spans of the API (ADR 0065).
     `store` is a record store (default: memory), or give `resources`. `clock` and `ids` are the
     time and the ids of new resources, for tests. `dovetail` gives more options to the
     DovetailServer, as `limits`.
@@ -50,6 +51,7 @@ class Foreman:
         clock=None,
         ids=None,
         dovetail=None,
+        tracer=None,
     ):
         self.authenticate = authenticate
         self.authorize = authorize or (lambda *_: True)
@@ -69,6 +71,7 @@ class Foreman:
             on_answer=on_answer,
             on_error=on_error,
             bridge=self.bridge,
+            tracer=tracer,
         )
         self.router = self._routes()
 

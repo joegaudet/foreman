@@ -8,6 +8,7 @@ require_relative "harness/schema"
 require_relative "harness/resources"
 require_relative "harness/memory_store"
 require_relative "harness/rate_limiter"
+require_relative "harness/telemetry"
 require_relative "harness/api"
 require_relative "harness/bridge"
 

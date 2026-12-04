@@ -6,6 +6,8 @@ import type { WebSocketServerLike } from '@hono/node-server'
 import { dovetailRoutes } from '@dovetail-ts/server'
 import type { DovetailServer } from '@dovetail-ts/server'
 import { Hono } from 'hono'
+import type { Tracer } from '@opentelemetry/api'
+import type { PriceTable } from '@foreman-ts/core'
 import { Registry } from '@foreman-ts/registry'
 import type { RecordStore, Resources } from '@foreman-ts/registry'
 import type { Authenticate, Authorize, Principal } from './auth'
@@ -19,6 +21,8 @@ import type { RunTurn, ServerTool } from './runtime'
 import type { AgentFactory } from './core'
 import type { WebhookSettings } from './webhook'
 import { dispatchHooks } from './hooks'
+import { CostTracker } from './costs'
+import { defaultTracer } from './telemetry'
 import type { Vault } from './vault'
 
 /** The path of the Dovetail routes in the app. */
@@ -53,6 +57,18 @@ export interface ForemanServerOptions {
   ids?: () => string
   /** Options of the Dovetail server: `limits`, `clock`, `notifications`, `docs`. */
   dovetail?: BridgeOptions['dovetail']
+  /**
+   * The OpenTelemetry tracer of the GenAI and HTTP spans (ADR 0065). Default: the tracer of the
+   * global API, which is a no-op until the host registers an SDK.
+   */
+  tracer?: Tracer
+  /** The cost totals of the sessions, users and agents (ADR 0066). Default: a new tracker. */
+  costs?: CostTracker
+  /**
+   * The price table for the `runTurn` seam, when a run gives usage with no cost. Default:
+   * `MODEL_PRICES` of `@foreman-ts/core`. A `LoopAgent` takes its own `price`.
+   */
+  prices?: PriceTable
   /** Gets each error that the server does not send to a client. */
   onError?(error: unknown): void
 }
@@ -67,6 +83,8 @@ export interface ForemanServer {
   runtime: SessionRuntime
   bridge: DovetailBridge
   dovetail: DovetailServer<Principal>
+  /** The token and cost totals of the agent turns (ADR 0066). */
+  costs: CostTracker
   /** Closes each Dovetail connection. */
   close(): void
 }
@@ -88,9 +106,14 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.dovetail === undefined ? {} : { dovetail: options.dovetail }),
   })
+  const tracer = options.tracer ?? defaultTracer()
+  const costs = options.costs ?? new CostTracker()
   const runtime = new SessionRuntime({
     registry,
     bridge,
+    tracer,
+    costs,
+    ...(options.prices === undefined ? {} : { prices: options.prices }),
     ...(options.agents === undefined ? {} : { agents: options.agents }),
     ...(options.runTurn === undefined ? {} : { runTurn: options.runTurn }),
     ...(options.tools === undefined ? {} : { tools: options.tools }),
@@ -127,6 +150,7 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
       authenticate: options.authenticate,
       authorize,
       limiter,
+      tracer,
       ...(options.onError === undefined ? {} : { onError: options.onError }),
     }),
   )
@@ -141,6 +165,7 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
     runtime,
     bridge,
     dovetail: bridge.dovetail,
+    costs,
     close: () => bridge.close(),
   }
 }

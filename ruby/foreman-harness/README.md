@@ -31,6 +31,23 @@ map("/foreman") { run api }
 The other hooks of `Api`: `run_turn(turn, session_id)` starts an agent turn (with no hook, an
 agent turn fails), `on_answer(approval, approved)` and `on_error(error)`.
 
+## OpenTelemetry
+
+Give `tracer:` to `Api.new` (ADR 0065). The tracer has the shape of the OpenTelemetry API:
+`in_span(name, attributes:, kind:) { |span| ... }`. `OpenTelemetry.tracer_provider.tracer(
+"foreman-harness")` of the `opentelemetry-api` gem is one, but the gem does not depend on it.
+With no tracer, the API makes no span.
+
+- `<method> <route>` (kind `:server`), for each request, as `GET /foreman/sessions/{id}`:
+  `http.request.method`, `http.route`, `url.path`, `http.response.status_code`,
+  `foreman.resource.type`, and `error.type` for a 5xx answer.
+- `invoke_agent <agent>` (kind `:internal`), for each call of the `run_turn` hook:
+  `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.agent.id`, `gen_ai.conversation.id`,
+  `gen_ai.request.model`, `foreman.turn.id`, and `foreman.turn.state` after the hook. An
+  error of the hook puts its class in `error.type`. The span ends when the hook returns: a hook
+  that runs the turn in the background makes its own spans for the model and the tools, with
+  the same attribute names as the Node server.
+
 ## Dovetail
 
 Dovetail is not on rubygems.org yet. The Gemfile takes it from `.vendor/src/dovetail`, so run

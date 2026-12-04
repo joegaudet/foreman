@@ -20,8 +20,11 @@ import { ResourceError, checkWrite, isRegistryKind } from '@foreman-ts/registry'
 import type { RelationshipFilter, Resources } from '@foreman-ts/registry'
 import { bearerToken } from './auth'
 import type { Action, Authenticate, Authorize, Principal } from './auth'
+import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
+import type { Tracer } from '@opentelemetry/api'
 import type { RateLimiter } from './rate-limit'
 import type { SessionRuntime } from './runtime'
+import { defaultTracer } from './telemetry'
 
 export interface HttpOptions {
   resources: Resources
@@ -29,6 +32,8 @@ export interface HttpOptions {
   authenticate: Authenticate
   authorize: Authorize
   limiter: RateLimiter
+  /** The tracer of the span of each request. Default: the global tracer. */
+  tracer?: Tracer
   onError?(error: unknown): void
 }
 
@@ -167,7 +172,7 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
           }
           const turn = await resources.create('turn', body)
           if (turn.attributes.author === 'agent') {
-            await runtime.startAgentTurn(turn, sessionId)
+            await runtime.startAgentTurn(turn, sessionId, principal.id)
             return resources.find('turn', turn.id)
           }
           return resources.patch('turn', turn.id, { state: 'done' })
@@ -260,6 +265,32 @@ export const notFound = (c: Context) =>
 export function foremanRoutes(options: HttpOptions): Hono<Env> {
   const app = new Hono<Env>()
   const { resources, authenticate, authorize, limiter } = options
+  const tracer = options.tracer ?? defaultTracer()
+
+  // One server span for each request (ADR 0065), with the HTTP semantic conventions.
+  app.use('/foreman/*', async (c, next) => {
+    const { route, type } = routeOf(c.req.path)
+    const span = tracer.startSpan(`${c.req.method} ${route}`, {
+      kind: SpanKind.SERVER,
+      attributes: {
+        'http.request.method': c.req.method,
+        'http.route': route,
+        'url.path': c.req.path,
+        ...(type === undefined ? {} : { 'foreman.resource.type': type }),
+      },
+    })
+    try {
+      await next()
+    } finally {
+      const status = c.res.status
+      span.setAttribute('http.response.status_code', status)
+      if (status >= 500) {
+        span.setAttribute('error.type', String(status))
+        span.setStatus({ code: SpanStatusCode.ERROR })
+      }
+      span.end()
+    }
+  })
 
   app.get('/foreman/version', c => c.json({ versions: [...SUPPORTED_VERSIONS] }))
 
@@ -376,6 +407,15 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
   })
 
   return app
+}
+
+/** The route of a path (`/foreman/sessions/{id}`) and its resource type, for the span. */
+function routeOf(path: string): { route: string; type: ResourceType | undefined } {
+  const [, base, plural, id, ...rest] = path.split('/')
+  const type = RESOURCE_TYPES.find(candidate => RESOURCES[candidate].plural === plural)
+  if (base !== 'foreman' || type === undefined || rest.length > 0)
+    return { route: path === '/foreman/version' ? path : '/foreman/*', type: undefined }
+  return { route: `/foreman/${plural}${id === undefined || id === '' ? '' : '/{id}'}`, type }
 }
 
 /** The JSON of the body, or undefined when it is not JSON. */

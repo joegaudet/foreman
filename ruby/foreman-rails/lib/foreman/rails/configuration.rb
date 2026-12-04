@@ -13,10 +13,11 @@ module Foreman
     # - `on_error(error)`: gets each error that the API does not send to the client.
     # - `store`: a record store. Default: the ActiveRecord store.
     # - `clock` and `ids`: the time and the ids of new resources, for tests.
+    # - `tracer`: an OpenTelemetry tracer for the spans of the API (ADR 0065). Default: none.
     # - `install_dovetail`: false to keep the Dovetail hooks of the host. Default: true.
     class Configuration
       attr_accessor :authenticate, :authorize, :policy, :rate_limiter, :run_turn, :on_answer, :on_error,
-                    :store, :clock, :ids, :install_dovetail
+                    :store, :clock, :ids, :install_dovetail, :tracer
 
       def initialize = @install_dovetail = true
 

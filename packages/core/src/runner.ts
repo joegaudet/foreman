@@ -17,6 +17,7 @@ import { TURN_STATES } from '@foreman-ts/protocol'
 import { ToolCallMachine, TurnMachine } from '@foreman-ts/machines'
 import type { Budget, ModelPrice, TokenUsage } from './budget'
 import { costOf } from './budget'
+import { priceOf } from './prices'
 import type { ContextRule, SkillEntry } from './context'
 import { buildRequest } from './context'
 import type { Provider } from './provider'
@@ -25,6 +26,8 @@ import type { Summary, SummaryOptions } from './summary'
 import { compactHistory } from './summary'
 import type { Tool, ToolCallRequest, ToolOutcome } from './tools'
 import { ToolRouter } from './tools'
+import type { TraceSpan, TurnTracer } from './trace'
+import { GEN_AI, GEN_AI_OPERATIONS } from './trace'
 import type { TrimOptions } from './trim'
 
 /** A person decides an `ask` call. */
@@ -102,6 +105,8 @@ export interface RunOptions {
   approve?: Approver
   /** The turn machine to drive. The default is a new one. */
   turn?: TurnMachine
+  /** Gets a span for each request to the model and for each tool run (ADR 0065). */
+  tracer?: TurnTracer
 }
 
 export interface RetryOptions {
@@ -126,8 +131,11 @@ export interface LoopAgentConfig {
   temperature?: number
   /** The budgets to check before each step and to add the usage to: session, user, and more. */
   budgets?: readonly Budget[]
-  /** The price of the model, for the cost of each step. */
-  price?: ModelPrice
+  /**
+   * The price of the model, for the cost of each step. Without it, the runner uses the entry
+   * of the model in `MODEL_PRICES` (ADR 0066). Null turns the cost off.
+   */
+  price?: ModelPrice | null
   /** Rolling summaries of the old turns. */
   summary?: SummaryOptions
   /** Backoff when the provider is rate limited. The default is 2 retries from 1 s to 30 s. */
@@ -400,40 +408,64 @@ export class TurnRunner {
       let output = false
       let retryAfter: number | undefined
       step.error = null
-      for await (const chunk of config.provider.stream(request, { signal: this.#signal })) {
-        switch (chunk.type) {
-          case 'text-delta':
-            if (this.turn.can.stream) yield this.#turnEvent('stream')
-            output = true
-            step.text += chunk.text
-            yield { type: 'text-delta', message: messageId, text: chunk.text }
-            break
-          case 'tool-call': {
-            if (this.turn.can.stream) yield this.#turnEvent('stream')
-            output = true
-            const call = { id: chunk.id, name: chunk.name, arguments: chunk.arguments }
-            step.calls.push(call)
-            yield {
-              type: 'tool-call',
-              toolCall: call.id,
-              name: call.name,
-              arguments: call.arguments,
+      const span = this.#chatSpan()
+      const used = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
+      try {
+        for await (const chunk of config.provider.stream(request, { signal: this.#signal })) {
+          switch (chunk.type) {
+            case 'text-delta':
+              if (this.turn.can.stream) yield this.#turnEvent('stream')
+              output = true
+              step.text += chunk.text
+              yield { type: 'text-delta', message: messageId, text: chunk.text }
+              break
+            case 'tool-call': {
+              if (this.turn.can.stream) yield this.#turnEvent('stream')
+              output = true
+              const call = { id: chunk.id, name: chunk.name, arguments: chunk.arguments }
+              step.calls.push(call)
+              yield {
+                type: 'tool-call',
+                toolCall: call.id,
+                name: call.name,
+                arguments: call.arguments,
+              }
+              break
             }
-            break
+            case 'usage': {
+              const { type: _type, ...usage } = chunk
+              const event = this.#addUsage(usage)
+              used.input += usage.inputTokens
+              used.output += usage.outputTokens
+              used.cacheRead += usage.cacheReadTokens ?? 0
+              used.cacheWrite += usage.cacheWriteTokens ?? 0
+              used.cost += event.costUsd
+              yield event
+              break
+            }
+            case 'finish':
+              step.finish = chunk.reason
+              break
+            case 'error':
+              step.error = chunk.message
+              retryAfter = chunk.retryAfterMs
+              break
           }
-          case 'usage': {
-            const { type: _type, ...usage } = chunk
-            yield this.#addUsage(usage)
-            break
-          }
-          case 'finish':
-            step.finish = chunk.reason
-            break
-          case 'error':
-            step.error = chunk.message
-            retryAfter = chunk.retryAfterMs
-            break
         }
+        if (step.error !== null) span?.fail(step.error)
+      } catch (error) {
+        span?.fail(error instanceof Error ? error.message : String(error))
+        throw error
+      } finally {
+        span?.setAttributes({
+          [GEN_AI.usageInputTokens]: used.input,
+          [GEN_AI.usageOutputTokens]: used.output,
+          [GEN_AI.usageCacheReadTokens]: used.cacheRead,
+          [GEN_AI.usageCacheCreationTokens]: used.cacheWrite,
+          [GEN_AI.costUsd]: used.cost,
+          ...(step.finish === null ? {} : { [GEN_AI.responseFinishReasons]: [step.finish] }),
+        })
+        span?.end()
       }
       if (step.error === null || output || retryAfter === undefined) return
       if (attempt > retry.maxRetries) return
@@ -444,8 +476,58 @@ export class TurnRunner {
     }
   }
 
-  #addUsage(usage: TokenUsage): AgentEvent {
-    const costUsd = this.config.price ? costOf(this.config.price, usage) : 0
+  /** The span of one request to the model, or null with no tracer. */
+  #chatSpan(): TraceSpan | null {
+    const { config } = this
+    const tracer = this.#options.tracer
+    if (tracer === undefined) return null
+    return tracer.startSpan(`${GEN_AI_OPERATIONS.chat} ${config.model}`, {
+      kind: 'client',
+      attributes: {
+        [GEN_AI.operationName]: GEN_AI_OPERATIONS.chat,
+        [GEN_AI.providerName]: config.provider.name,
+        [GEN_AI.requestModel]: config.model,
+        ...(config.maxTokens === undefined ? {} : { [GEN_AI.requestMaxTokens]: config.maxTokens }),
+        ...(config.temperature === undefined
+          ? {}
+          : { [GEN_AI.requestTemperature]: config.temperature }),
+        [GEN_AI.agentName]: config.name,
+      },
+    })
+  }
+
+  /** Runs one tool call of the router inside its span. */
+  async #runTool(call: CallState): Promise<ToolOutcome> {
+    const { request } = call
+    const span =
+      this.#options.tracer?.startSpan(`${GEN_AI_OPERATIONS.executeTool} ${request.name}`, {
+        kind: 'internal',
+        attributes: {
+          [GEN_AI.operationName]: GEN_AI_OPERATIONS.executeTool,
+          [GEN_AI.toolName]: request.name,
+          [GEN_AI.toolCallId]: request.id,
+          [GEN_AI.toolType]: 'function',
+        },
+      }) ?? null
+    try {
+      const outcome = await this.#router.run(request, {
+        toolCallId: request.id,
+        turnId: this.input.turnId,
+        signal: this.#signal,
+      })
+      if (!outcome.ok) span?.fail(outcome.error)
+      return outcome
+    } catch (error) {
+      span?.fail(error instanceof Error ? error.message : String(error))
+      throw error
+    } finally {
+      span?.end()
+    }
+  }
+
+  #addUsage(usage: TokenUsage): AgentEvent & { type: 'usage' } {
+    const price = this.config.price === undefined ? priceOf(this.config.model) : this.config.price
+    const costUsd = price ? costOf(price, usage) : 0
     for (const budget of this.config.budgets ?? []) budget.addUsage(usage, costUsd)
     const total = this.#result.usage
     this.#result.usage = {
@@ -472,15 +554,7 @@ export class TurnRunner {
 
     const running = calls.filter(call => call.outcome === null)
     const outcomes = await untilAborted(
-      Promise.all(
-        running.map(call =>
-          this.#router.run(call.request, {
-            toolCallId: call.request.id,
-            turnId: this.input.turnId,
-            signal: this.#signal,
-          }),
-        ),
-      ),
+      Promise.all(running.map(call => this.#runTool(call))),
       this.#signal,
     )
     for (const [index, call] of running.entries()) call.outcome = outcomes[index]

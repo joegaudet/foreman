@@ -24,9 +24,11 @@ module Foreman
       # - `run_turn(turn, session_id)` starts an agent turn. Without it, an agent turn fails.
       # - `on_answer(approval, approved)` gets each answer of an approval.
       # - `on_error(error)` gets each error that the API does not send to the client.
-      # `bridge` (a Bridge) gets the machine event of an agent turn that fails.
+      # `bridge` (a Bridge) gets the machine event of an agent turn that fails. `tracer` is an
+      # OpenTelemetry tracer (see Telemetry): each request gets a server span, and each run of
+      # `run_turn` gets an `invoke_agent` span.
       def initialize(resources:, authenticate:, authorize: ->(*) { true }, rate_limiter: RateLimiter.new,
-                     run_turn: nil, on_answer: nil, on_error: nil, bridge: nil)
+                     run_turn: nil, on_answer: nil, on_error: nil, bridge: nil, tracer: nil)
         @resources = resources
         @authenticate = authenticate
         @authorize = authorize
@@ -35,11 +37,24 @@ module Foreman
         @on_answer = on_answer
         @on_error = on_error
         @bridge = bridge
+        @tracer = tracer
       end
 
       def call(env)
         path = env["PATH_INFO"].to_s
         method = env["REQUEST_METHOD"]
+        route, type = route_of(path)
+        attributes = { "http.request.method" => method, "http.route" => route,
+                       "url.path" => "#{Protocol::API_BASE}#{path}" }
+        attributes["foreman.resource.type"] = type if type
+        Telemetry.span(@tracer, "#{method} #{route}", :server, attributes) do |span|
+          answer_request(env, method, path).tap { |response| Telemetry.end_http(span, response[0]) }
+        end
+      end
+
+      private
+
+      def answer_request(env, method, path)
         if path == "/version" && method == "GET"
           return answer(200, { "versions" => Protocol::SUPPORTED_VERSIONS }, "application/json; charset=utf-8")
         end
@@ -52,7 +67,17 @@ module Foreman
         answer(500, { "errors" => [{ "status" => "500", "title" => "Internal error" }] })
       end
 
-      private
+      # The route of a path below /foreman (/foreman/sessions/{id}) and its resource type.
+      def route_of(path)
+        return ["#{Protocol::API_BASE}#{path}", nil] if path == "/version"
+
+        segments = path.split("/", -1).drop(1)
+        type = Resources.type_of_plural(segments[0].to_s)
+        return ["#{Protocol::API_BASE}/*", nil] if type.nil? || segments.length > 2
+
+        item = segments.length == 2 && !segments[1].empty?
+        ["#{Protocol::API_BASE}/#{segments[0]}#{item ? '/{id}' : ''}", type]
+      end
 
       def handle(env, method, path)
         versions = Protocol.parse_version_header(env["HTTP_FOREMAN_VERSION"])
@@ -200,9 +225,23 @@ module Foreman
         @resources.patch("turn", turn["id"], { "state" => "error" })
       end
 
+      # Calls the run_turn hook in an `invoke_agent` span. The span ends when the hook returns, so
+      # a hook that runs the turn in the background ends the span early.
       def start_turn(turn, session_id)
-        @run_turn.call(turn, session_id)
-        @resources.find("turn", turn["id"])
+        agent_id = turn["attributes"]["authorId"]
+        agent = @resources.get("agent", agent_id)
+        name = agent ? agent["attributes"]["name"] : agent_id
+        model = agent && agent["attributes"]["model"]
+        attributes = { Telemetry::OPERATION_NAME => Telemetry::INVOKE_AGENT, Telemetry::AGENT_NAME => name,
+                       Telemetry::AGENT_ID => agent_id, Telemetry::CONVERSATION_ID => session_id }
+        attributes[Telemetry::REQUEST_MODEL] = model unless model.nil?
+        attributes[Telemetry::TURN_ID] = turn["id"]
+        Telemetry.span(@tracer, "#{Telemetry::INVOKE_AGENT} #{name}", :internal, attributes) do |span|
+          @run_turn.call(turn, session_id)
+          @resources.find("turn", turn["id"]).tap do |found|
+            span.set_attribute(Telemetry::TURN_STATE, found["attributes"]["state"])
+          end
+        end
       end
 
       def create_message(body, principal)

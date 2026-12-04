@@ -9,7 +9,7 @@ import json
 import re
 from urllib.parse import parse_qsl, unquote
 
-from . import protocol, schema
+from . import protocol, schema, telemetry
 from .events import loads
 from .principal import principal_id
 from .rate_limit import RateLimiter
@@ -54,6 +54,18 @@ def _related_id(body, name):
     return None
 
 
+def _route_of(path):
+    """The route of a path below /foreman (/foreman/sessions/{id}) and its resource type."""
+    if path == "/version":
+        return protocol.API_BASE + path, None
+    segments = path.split("/")[1:]
+    type_ = type_of_plural(segments[0]) if segments else None
+    if type_ is None or len(segments) > 2:
+        return protocol.API_BASE + "/*", None
+    item = len(segments) == 2 and segments[1] != ""
+    return f"{protocol.API_BASE}/{segments[0]}" + ("/{id}" if item else ""), type_
+
+
 def _present(record):
     return {**record, "links": {"self": resource_path(record["type"], record["id"])}}
 
@@ -70,7 +82,9 @@ class Api:
     - `on_answer(approval, approved)` gets each answer of an approval.
     - `on_error(error)` gets each error that the API does not send to the client.
 
-    `bridge` (a Bridge) gets the machine event of an agent turn that fails.
+    `bridge` (a Bridge) gets the machine event of an agent turn that fails. `tracer` is an
+    OpenTelemetry tracer (see telemetry.py): each request gets a server span, and each run of
+    `run_turn` gets an `invoke_agent` span.
     """
 
     def __init__(
@@ -83,8 +97,10 @@ class Api:
         on_answer=None,
         on_error=None,
         bridge=None,
+        tracer=None,
     ):
         self.resources = resources
+        self._tracer = tracer
         self._authenticate = authenticate
         self._authorize = authorize or (lambda *_: True)
         self._limiter = rate_limiter or RateLimiter()
@@ -96,6 +112,16 @@ class Api:
     def handle(self, method, path, query, headers, body):
         """Answers one request. `path` is the path below /foreman, as /sessions/1. `headers` is a
         mapping with lower-case names. `body` is bytes."""
+        route, type_ = _route_of(path)
+        attributes = {"http.request.method": method, "http.route": route, "url.path": protocol.API_BASE + path}
+        if type_ is not None:
+            attributes["foreman.resource.type"] = type_
+        with telemetry.span(self._tracer, f"{method} {route}", "SERVER", attributes) as current:
+            response = self._answer_request(method, path, query, headers, body)
+            telemetry.end_http(current, response.status)
+            return response
+
+    def _answer_request(self, method, path, query, headers, body):
         try:
             if method == "GET" and path == "/version":
                 return Response(200, {"versions": protocol.SUPPORTED_VERSIONS}, "application/json")
@@ -251,12 +277,34 @@ class Api:
         if turn["attributes"]["author"] == "user":
             return self.resources.patch("turn", turn["id"], {"state": "done"})
         if self._run_turn:
-            self._run_turn(turn, session_id)
-            return self.resources.find("turn", turn["id"])
+            return self._start_turn(turn, session_id)
         if self._bridge:
             event = {"type": "machine", "machine": "turn", "id": turn["id"], "event": "fail", "args": [NO_RUNNER]}
             self._bridge.emit(session_id, event)
         return self.resources.patch("turn", turn["id"], {"state": "error"})
+
+    def _start_turn(self, turn, session_id):
+        """Calls the run_turn hook in an `invoke_agent` span. The span ends when the hook returns,
+        so a hook that runs the turn in the background ends the span early."""
+        agent_id = turn["attributes"]["authorId"]
+        agent = self.resources.get("agent", agent_id)
+        name = agent["attributes"]["name"] if agent else agent_id
+        names = telemetry.GEN_AI
+        attributes = {
+            names["operation_name"]: telemetry.INVOKE_AGENT,
+            names["agent_name"]: name,
+            names["agent_id"]: agent_id,
+            names["conversation_id"]: session_id,
+        }
+        model = agent["attributes"].get("model") if agent else None
+        if model is not None:
+            attributes[names["request_model"]] = model
+        attributes[names["turn_id"]] = turn["id"]
+        with telemetry.span(self._tracer, f"{telemetry.INVOKE_AGENT} {name}", "INTERNAL", attributes) as current:
+            self._run_turn(turn, session_id)
+            found = self.resources.find("turn", turn["id"])
+            current.set_attribute(names["turn_state"], found["attributes"]["state"])
+            return found
 
     def _create_message(self, body, principal):
         turn_id = _related_id(body, "turn")
