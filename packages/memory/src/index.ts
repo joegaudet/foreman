@@ -25,7 +25,13 @@ export {
   messageText,
   recallTool,
   rememberMessages,
+  rememberTool,
   withMemory,
   withRecalledMemories,
 } from './agent'
-export type { RecallToolOptions, RememberOptions, WithMemoryOptions } from './agent'
+export type {
+  RecallToolOptions,
+  RememberOptions,
+  RememberToolOptions,
+  WithMemoryOptions,
+} from './agent'

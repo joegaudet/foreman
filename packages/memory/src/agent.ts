@@ -97,6 +97,45 @@ export function recallTool(options: RecallToolOptions): Tool {
   }
 }
 
+export interface RememberToolOptions {
+  store: MemoryStore
+  /** The scope of the new memories. The host sets it: the model cannot change it. */
+  scope: MemoryScope | ((context: ToolContext) => MemoryScope)
+  /** The name of the tool. Default `remember`. */
+  name?: string
+  /** The longest note, in characters. Default 1000. */
+  maxLength?: number
+}
+
+/**
+ * A core tool that writes one note into the memory. The id of the memory is
+ * `<turnId>:<toolCallId>`, so a call that runs again replaces its note.
+ */
+export function rememberTool(options: RememberToolOptions): Tool {
+  return {
+    name: options.name ?? 'remember',
+    description:
+      'Writes a short note into the memory, for later conversations. Write one fact in each note. Do not write secrets.',
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string', minLength: 1, maxLength: options.maxLength ?? 1000 } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    async run(args, context): Promise<JsonValue> {
+      const text = typeof args.text === 'string' ? args.text.trim() : ''
+      if (text === '') throw new Error('remember needs a text.')
+      const scope = typeof options.scope === 'function' ? options.scope(context) : options.scope
+      const id = `${context.turnId}:${context.toolCallId}`
+      await options.store.add(
+        [{ id, text, scope, metadata: { source: 'remember', turn: context.turnId } }],
+        { signal: context.signal },
+      )
+      return { id, saved: true }
+    },
+  }
+}
+
 export interface RememberOptions {
   scope?: MemoryScope
   /** The turn of the messages. With it, the id of each memory is `<turnId>:<index>`. */
