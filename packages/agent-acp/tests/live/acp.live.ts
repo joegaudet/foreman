@@ -9,7 +9,7 @@ if (!command) throw new Error('Set ACP_COMMAND to run the live ACP test.')
 const [bin = '', ...args] = command.split(' ')
 
 it('keeps the session of a live ACP agent between two turns', async () => {
-  const agent = new AcpAgent({ name: 'live', command: bin, args })
+  const agent = new AcpAgent({ name: 'live', command: bin, args, keepSession: true })
   const user = (text: string) => ({
     role: 'user' as const,
     content: [{ type: 'text' as const, text }],

@@ -32,6 +32,12 @@ export interface AcpAgentConfig extends CommandConfig {
   mcpServers?: McpServer[]
   /** The time to wait for the agent to stop after `session/cancel`. The default is 2000 ms. */
   cancelGraceMs?: number
+  /**
+   * Keep the process and the session open between turns (ADR 0153). The default is false: each
+   * turn starts a new process. With true, make one `AcpAgent` for each Foreman session, and call
+   * `close()` when that session ends, so two sessions never share one agent session.
+   */
+  keepSession?: boolean
 }
 
 type Item =
@@ -129,10 +135,10 @@ async function openLive(config: AcpAgentConfig, signal: AbortSignal): Promise<Li
 }
 
 /**
- * A Foreman agent on a CLI agent over ACP. The process and its session stay open between
- * turns. `close()` stops them; a stopped turn or an error stops them too.
- * Shortcut: one session for each agent, and one turn at a time; key sessions by the Foreman
- * session when one agent serves many sessions.
+ * A Foreman agent on a CLI agent over ACP. By default each turn starts the process and stops it
+ * after the turn. With `keepSession`, the process and its session stay open between turns;
+ * `close()`, a stopped turn or an error stops them. One agent has one session and runs one turn
+ * at a time.
  */
 export class AcpAgent implements Agent {
   readonly name: string
@@ -255,7 +261,7 @@ export class AcpAgent implements Agent {
         turn.signal.removeEventListener('abort', stop)
         live.state.queue = null
         // An error can leave the session in a bad state: the next turn starts a new one.
-        if (!ok && !turn.signal.aborted) {
+        if (!turn.signal.aborted && (!ok || !config.keepSession)) {
           keep(null)
           closeLive(live)
         }

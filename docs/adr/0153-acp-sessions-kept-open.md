@@ -1,6 +1,7 @@
 # 0153: ACP sessions stay open between turns
 
-Status: accepted, 2026-12-04. Wave 7, adapters.
+Status: accepted, 2026-12-04. Wave 7, adapters. Amended by ADR 0157: the open session is
+opt-in.
 
 ## Context
 

@@ -14,6 +14,8 @@
   tools that the graph gives back; `onDisconnect: 'cancel'`.
 - [ADR 0156](../adr/0156-ag-ui-interrupts.md): AG-UI interrupts become approvals or go to the
   `interrupt` function, and a new run resumes them; stop calls `abortRun()`.
+- [ADR 0157](../adr/0157-acp-keep-session-is-opt-in.md): the open ACP session is opt-in
+  (`keepSession`).
 
 ## Opt-in live tests
 
@@ -41,6 +43,7 @@ browser test runner for a package.
 
 ## Wiring for the Node server
 
-- Call `close()` of each `AcpAgent` when its Foreman session ends (ADR 0153). One `AcpAgent`
-  serves one session.
+- An `AcpAgent` with `keepSession: true` serves one Foreman session: make one for each
+  session, and call `close()` when the session ends (ADR 0157). The default starts a process
+  for each turn.
 - Give the registry tools to the SDK adapters with `tools` (ADR 0154, ADR 0155).

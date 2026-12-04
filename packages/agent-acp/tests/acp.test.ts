@@ -8,14 +8,21 @@ import { AcpAgent, StdioAgent } from '../src/index.ts'
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url).pathname
 
 /** An ACP agent on the fake CLI agent, for one scenario. */
-const acpAgent = (scenario: string, stderr?: (text: string) => void) =>
+const acpAgent = (
+  scenario: string,
+  stderr?: (text: string) => void,
+  extra: { keepSession?: boolean } = {},
+) =>
   new AcpAgent({
     name: 'fake-acp',
     command: process.execPath,
     args: [fixture('acp-agent.ts'), scenario],
     cwd: tmpdir(),
     ...(stderr ? { stderr } : {}),
+    ...extra,
   })
+
+const keep = { keepSession: true }
 
 const stdioAgent = (scenario: string, extra: { promptArgs?: (prompt: string) => string[] } = {}) =>
   new StdioAgent({
@@ -89,7 +96,7 @@ describe('AcpAgent', () => {
 
   it('keeps the session open between turns, and sends only the new message', async () => {
     let stderr = ''
-    const agent = acpAgent('session', text => (stderr += text))
+    const agent = acpAgent('session', text => (stderr += text), keep)
     const first = await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
     const second = await collect(
       agent.run({
@@ -112,9 +119,33 @@ describe('AcpAgent', () => {
     await expect.poll(() => stderr, { timeout: 5000 }).toContain('stdin closed')
   })
 
+  it('starts a new session for each turn by default, and stops the process after it', async () => {
+    let stderr = ''
+    const agent = acpAgent('session', text => (stderr += text))
+    await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
+    await expect.poll(() => stderr, { timeout: 5000 }).toContain('stdin closed')
+    const second = await collect(
+      agent.run({
+        turnId: 't2',
+        history: [
+          user('Hi'),
+          { role: 'assistant', content: [{ type: 'text', text: 'Prompt 1: Hi' }] },
+          user('Again'),
+        ],
+      }),
+    )
+    expect(stderr.match(/session cwd=/g)).toHaveLength(2)
+    expect(second.result.messages[0].message.content).toEqual([
+      {
+        type: 'text',
+        text: 'Prompt 1: The conversation so far:\n\nUser: Hi\n\nAssistant: Prompt 1: Hi\n\nAgain',
+      },
+    ])
+  })
+
   it('closes the session when the turn stops, and the next turn makes a new one', async () => {
     let stderr = ''
-    const agent = acpAgent('cancel', text => (stderr += text))
+    const agent = acpAgent('cancel', text => (stderr += text), keep)
     const controller = new AbortController()
     for await (const event of agent.run(
       { turnId: 't1', history: [user('Hi')] },
