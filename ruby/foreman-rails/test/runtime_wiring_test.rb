@@ -24,6 +24,7 @@ class RuntimeWiringTest < Minitest::Test
       config.vault = vault
       config.provider_for = nil
       config.webhooks = Foreman::Harness::Webhooks.new(allow: ["hooks.test"], secret: "s",
+                                                       resolver: ->(_) { ["93.184.216.34"] },
                                                        transport: ->(url, _h, body) { posted << [url, JSON.parse(body)] && [200, "{}"] })
     end
     Foreman::Rails.install_dovetail

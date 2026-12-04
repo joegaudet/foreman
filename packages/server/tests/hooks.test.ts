@@ -33,7 +33,12 @@ describe('hooks', () => {
     }
     const server = testServer({
       vault,
-      webhooks: { allow: ['hooks.example.com'], fetch, secretRef: 'vault:webhook-secret' },
+      webhooks: {
+        allow: ['hooks.example.com'],
+        fetch,
+        lookup: async () => ['93.184.216.34'],
+        secretRef: 'vault:webhook-secret',
+      },
       runTurn: fakeRunner(new FakeProvider([FakeProvider.text('Hi')])),
     })
     for (const [name, event, enabled] of [

@@ -34,7 +34,15 @@ import {
   priceOf,
   storedMessage,
 } from '@foreman-ts/core'
-import type { AgentEvent, PriceTable, Tool, TokenUsage, TurnTracer } from '@foreman-ts/core'
+import type {
+  AgentEvent,
+  FormAnswer,
+  FormRequest,
+  PriceTable,
+  Tool,
+  TokenUsage,
+  TurnTracer,
+} from '@foreman-ts/core'
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
 import type { Link, Span, SpanContext, Tracer } from '@opentelemetry/api'
 import type { ClientToolResult, DovetailBridge } from './bridge'
@@ -167,6 +175,7 @@ export class SessionRuntime {
   readonly #loading = new Map<string, Promise<Live>>()
   readonly #snapshots: SnapshotStore
   readonly #approvals = new Map<string, (approved: boolean, reason?: string) => void>()
+  readonly #forms = new Map<string, (answer: FormAnswer) => void>()
 
   constructor(options: RuntimeOptions) {
     this.#options = options
@@ -391,6 +400,7 @@ export class SessionRuntime {
   async answer(approval: RecordOf<'approval'>, answer: JsonValue): Promise<RecordOf<'approval'>> {
     if (approval.attributes.state !== 'pending')
       throw new ResourceError('invalid', 'The approval has an answer.', '/data/attributes/answer')
+    if (approval.attributes.kind === 'form') return this.#answerForm(approval, answer)
     const approved = answer === true || answer === 'approve' || answer === 'approved'
     const reason = approved ? undefined : 'The user denied the tool call.'
     const answered = await this.#resources.patch('approval', approval.id, {
@@ -739,7 +749,7 @@ export class SessionRuntime {
       const store = record.attributes.config['memory'] === false ? undefined : this.#options.memory
       const scope = { session: sessionId, ...(context.user === null ? {} : { user: context.user }) }
       if (store !== undefined)
-        tools.push(recallTool({ store, scope }), rememberTool({ store, scope }))
+        tools.push(...memoryTools(tools, store, scope, error => this.#options.onError?.(error)))
       const made = await agents(record, { tools, session, registry: this.#options.registry })
       const agent = store === undefined ? made : withMemory(made, { store, scope })
       const history = await this.#modelHistory(sessionId, turn.id)
@@ -749,6 +759,7 @@ export class SessionRuntime {
           signal,
           turn: machine,
           tracer: context.tracer,
+          form: (request, formSignal) => this.#waitForForm(sessionId, request, formSignal),
           approve: async (request, approvalSignal) => {
             const answer = await this.#waitForApproval(
               sessionId,
@@ -905,16 +916,34 @@ export class SessionRuntime {
     this.#publish(changed, sessionId)
   }
 
-  /** The messages of the turns before `turnId`, the oldest first. */
+  /**
+   * The messages of the turns before `turnId`, the oldest first. A store can list its records
+   * in any order, and two records can have the same millisecond. So a tie keeps a turn after its
+   * parent, and a message in the order of its core id (`<turn>-m<n>`).
+   */
   async #history(sessionId: string, turnId: string): Promise<RecordOf<'message'>[]> {
-    const turns = (await this.#resources.list('turn', { session: sessionId })).filter(
-      turn => turn.id !== turnId,
+    const all = await this.#resources.list('turn', { session: sessionId })
+    const parents = new Map(all.map(turn => [turn.id, turn.relationships?.parent?.data?.id]))
+    const depth = (id: string | undefined): number => {
+      let count = 0
+      for (let at = parents.get(id ?? ''); at !== undefined && count < all.length; count++)
+        at = parents.get(at)
+      return count
+    }
+    const turns = all.filter(turn => turn.id !== turnId)
+    turns.sort(
+      (a, b) =>
+        a.attributes.createdAt.localeCompare(b.attributes.createdAt) || depth(a.id) - depth(b.id),
     )
-    turns.sort((a, b) => a.attributes.createdAt.localeCompare(b.attributes.createdAt))
     const history: RecordOf<'message'>[] = []
     for (const turn of turns) {
+      const sequence = (message: RecordOf<'message'>) =>
+        Number(/-m(\d+)$/.exec(message.id.slice(turn.id.length))?.[1] ?? 0)
       const messages = await this.#resources.list('message', { turn: turn.id })
-      messages.sort((a, b) => a.attributes.createdAt.localeCompare(b.attributes.createdAt))
+      messages.sort(
+        (a, b) =>
+          a.attributes.createdAt.localeCompare(b.attributes.createdAt) || sequence(a) - sequence(b),
+      )
       history.push(...messages)
     }
     return history
@@ -1104,6 +1133,81 @@ export class SessionRuntime {
     return answer
   }
 
+  /**
+   * Makes the `approval` of the kind `form` of a form request (ADR 0158, ADR 0109), with the
+   * field names as `options`, and waits for the answer of a person. An abort of the turn
+   * rejects.
+   */
+  async #waitForForm(
+    sessionId: string,
+    request: FormRequest,
+    signal: AbortSignal,
+  ): Promise<FormAnswer> {
+    const approval = await this.#resources.insert('approval', {
+      attributes: { kind: 'form', prompt: request.prompt, options: request.fields },
+      relationships: { turn: { data: { type: 'turn', id: request.turnId } } },
+    })
+    this.#publish(approval, sessionId)
+    return new Promise<FormAnswer>((resolve, reject) => {
+      const abort = () => {
+        this.#forms.delete(approval.id)
+        reject(new Cancelled())
+      }
+      if (signal.aborted) return abort()
+      signal.addEventListener('abort', abort, { once: true })
+      this.#forms.set(approval.id, answer => {
+        signal.removeEventListener('abort', abort)
+        resolve(answer)
+      })
+    })
+  }
+
+  /**
+   * Answers a form: a JSON object is the values; any other answer means the person did not
+   * submit. shortcut: only the process that runs the turn resumes it (a form has no
+   * `tool.resume` event); add a session event when forms must work across processes.
+   */
+  async #answerForm(
+    approval: RecordOf<'approval'>,
+    answer: JsonValue,
+  ): Promise<RecordOf<'approval'>> {
+    const answered = await this.#resources.patch('approval', approval.id, {
+      answer,
+      state: 'answered',
+    })
+    const turnId = approval.relationships?.turn?.data?.id
+    const turn = turnId === undefined ? null : await this.#resources.get('turn', turnId)
+    const sessionId = turn?.relationships?.session?.data?.id
+    if (sessionId !== undefined) this.#publish(answered, sessionId)
+    const submitted = typeof answer === 'object' && answer !== null && !Array.isArray(answer)
+    const resolve = this.#forms.get(approval.id)
+    this.#forms.delete(approval.id)
+    if (resolve !== undefined)
+      resolve(submitted ? { submitted: true, values: answer } : { submitted: false })
+    else if (sessionId !== undefined && turn !== null) await this.#endOrphan(sessionId, turn)
+    return answered
+  }
+
+  /**
+   * Ends a turn that no run of this process runs, as after a restart: the form answer cannot go
+   * back to the agent. The turn fails and the session goes idle (ADR 0109, as ADR 0124).
+   */
+  async #endOrphan(sessionId: string, turn: RecordOf<'turn'>): Promise<void> {
+    const snapshot = await this.#snapshot('turn', turn.id)
+    if (snapshot === null) return
+    const machine = restoreMachine('turn', snapshot)
+    const target = (event: TurnEventName): MachineTarget => ({
+      machine: 'turn',
+      id: turn.id,
+      event,
+    })
+    if (machine.can.answerHuman)
+      await this.#machineEvent(sessionId, target('answerHuman'), machine, [])
+    if (machine.can.fail) await this.#machineEvent(sessionId, target('fail'), machine, [RESTARTED])
+    const session = await this.machineOf(sessionId)
+    if (session.can.stopAgents) await this.#sessionEvent(sessionId, 'stop', [])
+  }
+
   /** Runs a tool where it runs: the server, a webhook, or a client (ADR 0008). */
   async #execute(
     sessionId: string,
@@ -1231,6 +1335,25 @@ export class SessionRuntime {
   #publish(record: AnyRecord, sessionId: string): void {
     this.#options.bridge.publishRecord(sessionId, record)
   }
+}
+
+/**
+ * The memory tools `recall` and `remember` that no tool of `tools` names (ADR 0107). A registry
+ * tool with the same name wins, because two tools with one name stop the turn; `report` gets
+ * an error for each memory tool that it hides.
+ */
+function memoryTools(
+  tools: readonly Tool[],
+  store: MemoryStore,
+  scope: { session: string; user?: string },
+  report: (error: Error) => void,
+): Tool[] {
+  return [recallTool({ store, scope }), rememberTool({ store, scope })].filter(tool => {
+    const free = tools.every(other => other.name !== tool.name)
+    if (!free)
+      report(new Error(`The registry tool ${tool.name} hides the memory tool ${tool.name}.`))
+    return free
+  })
 }
 
 /** The sum of a total and the usage of one model request. */

@@ -24,6 +24,7 @@ module Foreman
     class Runtime
       FINAL_TURN = Machines::Turn::FINAL
       BUSY = %w[agentTurn handoff].freeze
+      RESTARTED = "The server restarted during the turn. Start a new turn to go on."
       # A spent budget: the turn fails with this message.
       class BudgetSpent < StandardError; end
 
@@ -104,10 +105,14 @@ module Foreman
         end
       end
 
-      # Wakes the tool call that waits for this approval (ADR 0130).
+      # Wakes the tool call that waits for this approval (ADR 0130). When no run of this process
+      # waits for it (after a restart), the call runs or is denied, its result goes to the
+      # history, the turn fails and the session goes idle (ADR 0109, as ADR 0124 in Node).
       def resume(approval, approved, reason = nil)
         answer = @lock.synchronize { @answers[approval["id"]] }
-        answer && answer[:queue] << { approved: approved, reason: reason }
+        return answer[:queue] << { approved: approved, reason: reason } if answer
+
+        resume_orphan(approval, approved, reason) if runs_agents?
       end
 
       # Waits until each run in the background ends. For tests and a clean shutdown.
@@ -117,13 +122,52 @@ module Foreman
         @lock.synchronize { @threads -= threads }
       end
 
-      # Stops each run and waits for its end.
+      # Stops each run, wakes each wait for an approval, and waits for the end of each run.
       def shutdown
-        @lock.synchronize { @signals.each_value(&:cancel!) }
+        @lock.synchronize do
+          @signals.each_value(&:cancel!)
+          @answers.each_value { |answer| answer[:queue] << :cancelled }
+        end
         wait
       end
 
       private
+
+      def resume_orphan(approval, approved, reason)
+        call = (id = approval.dig("relationships", "toolCall", "data", "id")) && @resources.get("tool-call", id)
+        turn = (id = approval.dig("relationships", "turn", "data", "id")) && @resources.get("turn", id)
+        return if call.nil? || turn.nil? || FINAL_TURN.include?(turn["attributes"]["state"])
+        return unless call["attributes"]["state"] == "awaitingApproval"
+
+        session_id = turn.dig("relationships", "session", "data", "id")
+        turn_machine = Machines::Turn.new(pending_tools: [call["id"]])
+        fire(session_id, "turn", turn["id"], turn_machine, "answerHuman", extra: { "humanKind" => nil })
+        result, error = orphan_result(session_id, turn, call, approved, reason)
+        @resources.insert("message", { "attributes" => { "role" => "tool", "parts" => [
+                                         { "type" => "tool-result", "toolCall" => call["id"], "result" => result, "error" => error }
+                                       ] },
+                                       "relationships" => { "turn" => { "data" => { "type" => "turn", "id" => turn["id"] } } } })
+        fire(session_id, "turn", turn["id"], turn_machine, "receiveToolResult", call["id"])
+        fire(session_id, "turn", turn["id"], turn_machine, "fail", RESTARTED, extra: { "endedAt" => @resources.now })
+        session = @resources.get("session", session_id)
+        fire_session(session_id, session_machine(session), "stop") if session && busy?(session)
+      end
+
+      # Runs or denies the tool call of an orphan approval. Gives [result, error message or nil].
+      def orphan_result(session_id, turn, call, approved, reason)
+        machine = Machines::ToolCall.new(call["attributes"]["state"])
+        tool = (id = call.dig("relationships", "tool", "data", "id")) && @resources.get("tool", id)
+        unless approved && tool
+          error = reason || "The tool of the call does not exist."
+          fire(session_id, "tool-call", call["id"], machine, "deny", error)
+          return [nil, error]
+        end
+        fire(session_id, "tool-call", call["id"], machine, "approve")
+        result, error = execute(session_id, turn, tool, call)
+        fire(session_id, "tool-call", call["id"], machine, error ? "fail" : "succeed", *[error].compact,
+             extra: { "result" => result, "error" => error })
+        [result, error]
+      end
 
       def session_machine(session)
         Machines::Session.new(session["attributes"]["state"], mode: session["attributes"]["mode"])
@@ -278,20 +322,49 @@ module Foreman
       end
 
       # The history of the session for the model: the messages of its turns, in order. A
-      # tool-call part becomes a tool-use part with the name and the arguments of the call.
+      # tool-call part becomes a tool-use part with the name and the arguments of the call. The
+      # pairing rule of modelHistory (ADR 0105): a call with no result (a stopped turn) and a
+      # result with no call are left out, because the model APIs refuse them. Thinking with no
+      # signature, and an assistant message with only thinking, are left out too.
       def history(session_id)
-        @resources.list("turn", { "session" => session_id }).flat_map do |turn|
-          @resources.list("message", { "turn" => turn["id"] }).map do |message|
-            parts = message["attributes"]["parts"].filter_map do |part|
-              next part unless part["type"] == "tool-call"
-
-              call = @resources.get("tool-call", part["toolCall"])
-              call && { "type" => "tool-use", "id" => call["id"], "name" => call["attributes"]["name"],
-                        "arguments" => call["attributes"]["arguments"] }
-            end
-            { "role" => message["attributes"]["role"] == "assistant" ? "assistant" : "user", "parts" => parts }
-          end
+        messages = @resources.list("turn", { "session" => session_id }).flat_map do |turn|
+          @resources.list("message", { "turn" => turn["id"] }).map { |message| message["attributes"] }
         end
+        history = []
+        index = 0
+        while index < messages.length
+          message = messages[index]
+          index += 1
+          history << { "role" => "user", "parts" => message["parts"] } if message["role"] == "user"
+          next unless message["role"] == "assistant"
+
+          results = {}
+          while index < messages.length && messages[index]["role"] == "tool"
+            messages[index]["parts"].each { |part| results[part["toolCall"]] = part if part["type"] == "tool-result" }
+            index += 1
+          end
+          history.concat(assistant_history(message["parts"], results))
+        end
+        history
+      end
+
+      # One assistant message and the results of its calls, for the model: [] or the assistant
+      # message, and the user message with the results.
+      def assistant_history(parts, results)
+        thinking = parts.select { |part| part["type"] == "thinking" && part["signature"] }
+        others = parts.reject { |part| %w[thinking tool-call].include?(part["type"]) }
+        uses = parts.filter_map do |part|
+          next unless part["type"] == "tool-call" && results.key?(part["toolCall"])
+
+          call = @resources.get("tool-call", part["toolCall"])
+          call && { "type" => "tool-use", "id" => call["id"], "name" => call["attributes"]["name"],
+                    "arguments" => call["attributes"]["arguments"] }
+        end
+        return [] if others.empty? && uses.empty?
+
+        answer = [{ "role" => "assistant", "parts" => thinking + others + uses }]
+        answer << { "role" => "user", "parts" => uses.map { |use| results[use["id"]] } } unless uses.empty?
+        answer
       end
 
       # Keeps the assistant message. Each tool-use part gets a tool-call resource first.

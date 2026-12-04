@@ -233,6 +233,34 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual([(call["id"], approval["id"], True)], [(e["toolCall"], e["approval"], e["approved"]) for e in resume])
         self.assertEqual([True], self.answers)
 
+    def test_an_approval_after_a_restart_runs_the_tool_and_ends_the_turn(self):
+        # ADR 0109, as ADR 0124 on the Node server: no run of this process waits for the answer.
+        self.setup([use("ask")], tools={"ask": lambda _: "ok"})
+        tool = self.make("tool", {"name": "ask", "approval": "ask"})
+        session, _, _, _, body = self.agent_turn([tool["id"]])
+        turn_id = body["data"]["id"]
+        self.wait_for(lambda: self.get("turn", turn_id)["attributes"]["state"] == "awaitingHuman")
+        [approval] = self.listed("approvals", turn=turn_id)
+        restarted = Foreman(
+            authenticate={"t": {"id": "u1"}}.get,
+            resources=self.foreman.resources,
+            provider_for=lambda agent, provider: self.provider,
+            tools={"ask": lambda _: "ok"},
+        )
+        self.addCleanup(restarted.runtime.shutdown)
+        self.client = TestClient(restarted.app())
+        answer = {"data": {"type": "approval", "id": approval["id"], "attributes": {"answer": "approve"}}}
+        self.assertEqual(200, self.request("PATCH", f"/foreman/approvals/{approval['id']}", answer)[0])
+        [call] = self.listed("tool-calls", turn=turn_id)
+        self.assertEqual(("succeeded", "ok"), (call["attributes"]["state"], call["attributes"]["result"]))
+        turn = self.get("turn", turn_id)["attributes"]
+        self.assertEqual("error", turn["state"])
+        self.assertIsNotNone(turn["endedAt"])
+        self.assertEqual("idle", self.get("session", session["id"])["attributes"]["state"])
+        # The result is in the history, so the next turn gives the model the call and its result.
+        tool_messages = [m for m in self.listed("messages", turn=turn_id) if m["attributes"]["role"] == "tool"]
+        self.assertEqual([call["id"]], [p["toolCall"] for m in tool_messages for p in m["attributes"]["parts"]])
+
     def test_a_denial_denies_the_tool_call(self):
         self.setup([use("ask"), TEXT], tools={"ask": lambda _: "ok"})
         tool = self.make("tool", {"name": "ask", "approval": "ask"})

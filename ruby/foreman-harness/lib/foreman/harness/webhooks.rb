@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
+require "ipaddr"
 require "json"
 require "net/http"
+require "socket"
 require "openssl"
 require "uri"
 
@@ -13,11 +15,39 @@ module Foreman
     # the hooks. A call is a POST of JSON with `Foreman-Signature: t=<unix>,v1=<hex HMAC-SHA256
     # of "<t>.<body>">`. Against SSRF, the client calls only a host on the allow list (a name, or
     # `*.` and a domain), only `https:` unless `allow_http`, never a URL with a user name or a
-    # password, and never follows a redirect. An answer must be 2xx JSON of 1 MiB or less. The
-    # rules of @foreman-ts/server.
+    # password, and never follows a redirect. An answer must be 2xx JSON of 1 MiB or less. A host
+    # that resolves to a private, loopback or link-local address is refused, unless
+    # `allow_private` (ADR 0108). The rules of @foreman-ts/server.
     class Webhooks
       SIGNATURE_HEADER = "foreman-signature"
       MAX_RESPONSE_BYTES = 1024 * 1024
+      # The address ranges that a webhook never calls (ADR 0108). The same list in each language.
+      PRIVATE_RANGES = %w[0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16
+                          ::/128 ::1/128 fc00::/7 fe80::/10].map { |range| IPAddr.new(range) }.freeze
+
+      # The default resolver: the addresses of a host name, or [] when it does not resolve.
+      def self.resolve(host)
+        Addrinfo.getaddrinfo(host, nil, nil, :STREAM).map(&:ip_address).uniq
+      rescue SocketError
+        []
+      end
+
+      def self.ip_literal?(host)
+        IPAddr.new(host.to_s.delete("[]"))
+        true
+      rescue IPAddr::InvalidAddressError
+        false
+      end
+
+      # True when the address is in a private, loopback, link-local or unspecified range. An
+      # IPv4-mapped IPv6 address counts as its IPv4 address.
+      def self.private_address?(text)
+        address = IPAddr.new(text.to_s.delete("[]").sub(/%.*\z/, ""))
+        address = address.native if address.ipv6? && address.ipv4_mapped?
+        PRIVATE_RANGES.any? { |range| range.family == address.family && range.include?(address) }
+      rescue IPAddr::InvalidAddressError
+        false
+      end
 
       # The default transport: `call(url, headers, body)` gives [status, body text]. Net::HTTP
       # does not follow redirects. It stops reading after `limit` + 1 bytes.
@@ -64,9 +94,13 @@ module Foreman
       end
 
       # `secret` is the HMAC secret (the host can give `vault.resolve("vault:webhook-secret")`).
+      # `resolver(host)` gives the addresses of a host (tests give a fake). `allow_private` lets a
+      # webhook on a private address through, for local development only.
       def initialize(allow:, secret:, allow_http: false, transport: nil, clock: -> { Time.now.to_i },
-                     max_response_bytes: MAX_RESPONSE_BYTES)
+                     max_response_bytes: MAX_RESPONSE_BYTES, resolver: Webhooks.method(:resolve), allow_private: false)
         @allow = allow
+        @resolver = resolver
+        @allow_private = allow_private
         @secret = secret
         @allow_http = allow_http
         @limit = max_response_bytes
@@ -100,10 +134,21 @@ module Foreman
         unless self.class.allowed_host?(uri.host, @allow)
           raise WebhookError, "The host #{uri.host} is not on the webhook allow list."
         end
-
+        check_addresses(uri.hostname) unless @allow_private
         uri
       rescue URI::InvalidURIError
         raise WebhookError, "The webhook URL is not valid: #{url}"
+      end
+
+      # shortcut: the check resolves the host, and the transport resolves it again, so a DNS
+      # answer that changes between the two (rebinding) is not seen. Pin the address in the
+      # connection to close it (ADR 0108).
+      def check_addresses(host)
+        addresses = self.class.ip_literal?(host) ? [host] : Array(@resolver.call(host))
+        raise WebhookError, "The host #{host} does not resolve." if addresses.empty?
+        return unless addresses.any? { |address| self.class.private_address?(address) }
+
+        raise WebhookError, "The host #{host} resolves to a private, loopback or link-local address."
       end
     end
 
@@ -121,12 +166,17 @@ module Foreman
         @webhooks = webhooks
         @spawn = spawn
         @on_error = on_error
+        @lock = Mutex.new
+        @hooks = nil
+        # shortcut: the cache is per process; a hook that another process changes shows here only
+        # after a change in this process. Upgrade to a shared notice (as the broker) when needed.
+        resources.on_change { |change| clear if change[:type] == "hook" }
       end
 
       def attach(bridge) = bridge.on_event { |event| dispatch(event) }
 
       def dispatch(event)
-        hooks = @resources.list("hook").select do |hook|
+        hooks = cached.select do |hook|
           hook["attributes"]["enabled"] && self.class.matches?(hook["attributes"]["event"], event)
         end
         return if hooks.empty?
@@ -139,6 +189,13 @@ module Foreman
           end
         end
       end
+
+      private
+
+      # The hook records, listed once and again only after a hook changes (not for each token).
+      def cached = @lock.synchronize { @hooks ||= @resources.list("hook") }
+
+      def clear = @lock.synchronize { @hooks = nil }
     end
   end
 end

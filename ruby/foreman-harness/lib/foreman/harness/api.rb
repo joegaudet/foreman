@@ -385,7 +385,7 @@ module Foreman
           event["reason"] = "The user denied the tool call." unless approved
           @bridge&.emit(session_id, event)
         end
-        @runtime.resume(approval, approved)
+        @runtime.resume(approval, approved) unless @run_turn
       end
 
       # Deletes a session with its turns, messages, tool calls and approvals.

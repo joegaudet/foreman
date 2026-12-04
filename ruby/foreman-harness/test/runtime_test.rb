@@ -119,6 +119,29 @@ class RuntimeTest < Minitest::Test
     assert_equal "done", @resources.find("turn", turn["id"])["attributes"]["state"]
   end
 
+  # ADR 0109, as ADR 0124 on the Node server: no run of this process waits for the answer.
+  def test_an_approval_after_a_restart_runs_the_tool_and_ends_the_turn
+    provider = ListProvider.new([use("ask")])
+    runtime(provider)
+    first = @runtime
+    first.instance_variable_set(:@spawn, ->(&work) { Thread.new(&work) })
+    turn, session = start(tools: [tool("ask", "ask")])
+    wait_for { @resources.find("turn", turn["id"])["attributes"]["state"] == "awaitingHuman" }
+    approval = @resources.list("approval", { "turn" => turn["id"] }).first
+    restarted = runtime(provider, tools: { "ask" => ->(_) { "ok" } })
+    restarted.resume(approval, true)
+    call = @resources.list("tool-call", { "turn" => turn["id"] }).first
+    assert_equal %w[succeeded ok], [call["attributes"]["state"], call["attributes"]["result"]]
+    ended = @resources.find("turn", turn["id"])["attributes"]
+    assert_equal "error", ended["state"]
+    refute_nil ended["endedAt"]
+    assert_equal "idle", @resources.find("session", session["id"])["attributes"]["state"]
+    results = @resources.list("message", { "turn" => turn["id"] }).select { |m| m["attributes"]["role"] == "tool" }
+    assert_equal [call["id"]], results.flat_map { |m| m["attributes"]["parts"].map { |part| part["toolCall"] } }
+  ensure
+    first&.shutdown
+  end
+
   def test_a_stop_ends_a_turn_that_waits_for_an_approval
     runtime(ListProvider.new([use("ask")]))
     @runtime.instance_variable_set(:@spawn, ->(&work) { Thread.new(&work) })
@@ -134,7 +157,8 @@ class RuntimeTest < Minitest::Test
 
   def test_a_webhook_tool_posts_the_arguments
     posted = []
-    webhooks = H::Webhooks.new(allow: ["tools.test"], secret: "s", transport: lambda { |url, _headers, body|
+    webhooks = H::Webhooks.new(allow: ["tools.test"], secret: "s", resolver: ->(_) { ["93.184.216.34"] },
+                               transport: lambda { |url, _headers, body|
       posted << [url, JSON.parse(body)]
       [200, '{"rows":2}']
     })
@@ -146,6 +170,32 @@ class RuntimeTest < Minitest::Test
     assert_equal({ "rows" => 2 }, call["attributes"]["result"])
     assert_equal "https://tools.test/rows", posted.first[0]
     assert_equal({ "x" => 1 }, posted.first[1]["arguments"])
+  end
+
+  # ADR 0105: the pairing rule of modelHistory. A stopped turn left a call with no result.
+  def test_the_history_leaves_out_a_call_with_no_result_and_unsigned_thinking
+    provider = ListProvider.new
+    runtime(provider)
+    agent = create("agent", { "name" => "pairing", "kind" => "loop", "model" => "m" })
+    session = create("session", { "mode" => "strict" })
+    old = create("turn", { "author" => "agent", "authorId" => agent["id"], "state" => "cancelled" },
+                 { "session" => ref("session", session["id"]) })
+    call = create("tool-call", { "name" => "slow", "arguments" => {}, "state" => "cancelled" },
+                  { "turn" => ref("turn", old["id"]) })
+    create("message", { "role" => "assistant",
+                        "parts" => [{ "type" => "thinking", "text" => "hm", "signature" => nil },
+                                    { "type" => "text", "text" => "Let me look." },
+                                    { "type" => "tool-call", "toolCall" => call["id"] }] },
+           { "turn" => ref("turn", old["id"]) })
+    create("message", { "role" => "assistant", "parts" => [{ "type" => "thinking", "text" => "only", "signature" => nil }] },
+           { "turn" => ref("turn", old["id"]) })
+    create("message", { "role" => "tool",
+                        "parts" => [{ "type" => "tool-result", "toolCall" => "gone", "result" => 1, "error" => nil }] },
+           { "turn" => ref("turn", old["id"]) })
+    turn = create("turn", { "author" => "agent", "authorId" => agent["id"] }, { "session" => ref("session", session["id"]) })
+    @runtime.start(turn, session["id"], [agent["id"]])
+    assert_equal [{ "role" => "assistant", "parts" => [{ "type" => "text", "text" => "Let me look." }] }],
+                 provider.requests.first["messages"]
   end
 
   def wait_for

@@ -27,12 +27,28 @@ class Hooks:
         self._webhooks = webhooks
         self._on_error = on_error
         self._spawn = spawn or _thread
+        self._lock = threading.Lock()
+        self._hooks = None
+        # shortcut: the cache is per process; a hook that another process changes shows here only
+        # after a change in this process. Upgrade to a broker notice when needed.
+        resources.on_change(lambda change: self._clear() if change["type"] == "hook" else None)
+
+    def _cached(self):
+        """The hook records, listed once and again only after a hook changes (not for each token)."""
+        with self._lock:
+            if self._hooks is None:
+                self._hooks = self.resources.list("hook")
+            return self._hooks
+
+    def _clear(self):
+        with self._lock:
+            self._hooks = None
 
     def attach(self, bridge):
         bridge.on_event(self.dispatch)
 
     def dispatch(self, event):
-        for hook in self.resources.list("hook"):
+        for hook in self._cached():
             attributes = hook["attributes"]
             if attributes["enabled"] and hook_matches(attributes["event"], event):
                 self._spawn(lambda attributes=attributes: self._send(attributes, event))

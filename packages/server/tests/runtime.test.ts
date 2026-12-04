@@ -374,7 +374,12 @@ describe('the tool router', () => {
     const outcomes: ToolOutcome[] = []
     const server = testServer({
       vault,
-      webhooks: { allow: ['tools.example.com'], fetch, secretRef: 'vault:webhook-secret' },
+      webhooks: {
+        allow: ['tools.example.com'],
+        fetch,
+        lookup: async () => ['93.184.216.34'],
+        secretRef: 'vault:webhook-secret',
+      },
       runTurn: async run => {
         outcomes.push(await run.callTool({ name: 'weather', arguments: { city: 'Halifax' } }))
       },
