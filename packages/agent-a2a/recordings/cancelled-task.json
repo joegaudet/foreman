@@ -1,0 +1,5 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": { "id": "task-1", "contextId": "ctx-1", "status": { "state": "TASK_STATE_CANCELED" } }
+}
