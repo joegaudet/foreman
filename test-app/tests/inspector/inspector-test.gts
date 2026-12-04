@@ -182,7 +182,7 @@ module('Inspector | Inspector', function (hooks) {
       cacheHitRate: '25%',
       cost: '$0.012',
     })
-    await turn.prompt.should.equal('Find the docs.')
+    await turn.promptMessages.should.eql(['Ana: Find the docs.'])
     await turn.output.should.equal('Here are the docs.')
     await turn.toolCalls.should.eql([
       { id: 'c1', name: 'search_docs', state: 'succeeded', latency: '250 ms' },
@@ -209,7 +209,7 @@ module('Inspector | Inspector', function (hooks) {
     await s.clock.advance(100).turn$('a1', 'fail', 'The model timed out.')
     await inspector.turns.open(0)
     await inspector.turn.title.should.equal('Turn #1: Ana')
-    await inspector.turn.prompt.should.equal('Hello.')
+    await inspector.turn.promptMessages.should.eql(['Ana: Hello.'])
     await inspector.turn.fields.should.eql({
       id: 'u1',
       author: 'Ana (user ana)',
@@ -230,6 +230,42 @@ module('Inspector | Inspector', function (hooks) {
     await inspector.turn.error.should.equal('The model timed out.')
     await inspector.turn.output.should.equal('The agent wrote no text.')
     await inspector.turn.toolCallRows.count.should.equal(0)
+  })
+
+  test('shows the full history before a turn as its prompt', async function () {
+    s = setupInspector()
+    const { session, trace } = s
+    await render(<template><Inspector @session={{session}} @trace={{trace}} /></template>)
+    const inspector = new InspectorHarness(ember())
+    await sendTurn(s.fake, { id: 'u1', author: 'user', by: 'ana', text: 'Hi.' })
+    await sendTurn(s.fake, {
+      id: 'a1',
+      author: 'agent',
+      by: 'planner',
+      parent: 'u1',
+      text: 'Hello.',
+    })
+    await sendTurn(s.fake, { id: 'u2', author: 'user', by: 'ana', parent: 'a1', text: 'Plan it.' })
+    await sendTurn(s.fake, { id: 'a2', author: 'agent', by: 'coder', parent: 'u2', text: 'Done.' })
+    await inspector.turns.open(3)
+    await inspector.turn.promptMessages.should.eql(['Ana: Hi.', 'Ada: Hello.', 'Ana: Plan it.'])
+  })
+
+  test('gives the latency from the start and end times of the turn resource', async function () {
+    s = setupInspector({ traced: false })
+    const { session } = s
+    await render(<template><Inspector @session={{session}} /></template>)
+    const inspector = new InspectorHarness(ember())
+    await sendTurn(s.fake, {
+      id: 'a1',
+      author: 'agent',
+      by: 'planner',
+      startedAt: '2026-12-04T00:00:01.000Z',
+      endedAt: '2026-12-04T00:00:05.500Z',
+    })
+    await inspector.turns.rows.nth(0).cells.should.deep.include({ latency: '4.5 s' })
+    await inspector.turns.open(0)
+    await inspector.turn.fields.should.deep.include({ started: '00:00:01.000', latency: '4.5 s' })
   })
 
   test('says that the client does not have the prompt of a turn with no user message', async function () {
@@ -312,7 +348,7 @@ module('Inspector | Inspector', function (hooks) {
     await inspector.events.streamError.should.equal('lost: The stream stopped.')
   })
 
-  test('shows no times and no events with no trace', async function () {
+  test('takes the times from the session events with no trace, and shows no events', async function () {
     s = setupInspector({ traced: false })
     const { session } = s
     await render(<template><Inspector @session={{session}} /></template>)
@@ -327,7 +363,7 @@ module('Inspector | Inspector', function (hooks) {
       tokens: 'None',
       cache: 'None',
       cost: 'None',
-      latency: 'Not known',
+      latency: '300 ms',
     })
     await inspector.showEvents()
     await inspector.events.note.should.equal(

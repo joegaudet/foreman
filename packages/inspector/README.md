@@ -43,15 +43,17 @@ With no trace, the inspector shows all the values except the times and the event
   tokens, the cache reads and writes, the cache hit rate and the cost.
 - **Turns.** One row for each turn: author, state of the turn machine, tokens, cache reads,
   cost and latency, and a total row. A button opens a turn.
-- **One turn.** The fields of the turn, the time of the first token, the prompt (the last user
-  message), the text, and each tool call with its state and latency.
+- **One turn.** The fields of the turn, the time of the first token, the prompt (the messages
+  of the history before the turn), the text, and each tool call with its state and latency.
 - **Machines.** The state of the session, outbox and composer machines, and of each turn, tool
   call and human step.
 - **Events.** The last session events, the newest first, the refused events and the last error
   of the stream.
 
-The client does not get the full prompt of a turn. The server makes it from the system prompt,
-the skills, the tools and the history. ADR 0061 has the rules for the times.
+The prompt shows the history that the client has. The server adds the system prompt, the
+skills and the tools. The times come from a trace when the host gives one. Else they come from
+`startedAt` and `endedAt` of the turn, and from the event times that `ChatSession` keeps
+(ADR 0061, ADR 0144).
 
 ## Parts
 
@@ -70,5 +72,5 @@ await clock.advance(200).turn$('a1', 'stream')
 await clock.advance(1300).turn$('a1', 'finish')
 await inspector.turns.rows.nth(0).cells.should.include({ latency: '1.5 s' })
 await inspector.turns.open(0)
-await inspector.turn.prompt.should.equal('Name a color.')
+await inspector.turn.promptMessages.should.eql(['Ana: Name a color.'])
 ```

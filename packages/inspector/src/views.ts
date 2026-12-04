@@ -39,11 +39,21 @@ export interface TurnView {
   cacheRead: string
   cacheWrite: string
   cacheHitRate: string
-  /** The last user message before the turn (or the turn itself), or null. */
-  prompt: string | null
+  /**
+   * The messages that the turn answers: the turns of the path before it, or the user turn
+   * itself. The server adds the system prompt, the skills and the tools (ADR 0144).
+   */
+  prompt: PromptMessage[]
   output: string
   error: string | null
   toolCalls: ToolCallView[]
+}
+
+/** One message of the prompt of a turn. */
+export interface PromptMessage {
+  id: string
+  author: string
+  text: string
 }
 
 export interface ToolCallView {
@@ -53,29 +63,51 @@ export interface ToolCallView {
   latency: string
 }
 
+/** The milliseconds between two ISO times, or null. */
+function between(start: string | null, end: string | null): number | null {
+  if (start === null || end === null) return null
+  const ms = Date.parse(end) - Date.parse(start)
+  return Number.isNaN(ms) ? null : ms
+}
+
+/**
+ * The milliseconds of a turn: from the trace when the host gives one, else from the times of
+ * the turn (`startedAt` and `endedAt` of the resource, or the event times) (ADR 0144).
+ */
+function turnMs(turn: ChatTurn, trace: InspectorTrace | undefined): number | null {
+  return trace?.turn(turn.id).latencyMs ?? between(turn.startedAt, turn.endedAt)
+}
+
 /** The latency of a turn: a duration, `Running` before its end, or `Not known`. */
 function latencyOf(turn: ChatTurn, trace: InspectorTrace | undefined): string {
   if (turn.author === 'user') return NONE
-  const ms = trace?.turn(turn.id).latencyMs ?? null
+  const ms = turnMs(turn, trace)
   if (ms !== null) return formatDuration(ms)
   return ENDED.includes(turn.state) || trace === undefined ? 'Not known' : 'Running'
 }
 
-/** The text of the nearest user turn: the turn itself or one of its parents. */
-function promptOf(session: ChatSession, turn: ChatTurn): string | null {
+/**
+ * The prompt of a turn: the turns of the visible path before it, from the first one. A user
+ * turn is its own prompt, after the turns before it.
+ */
+function promptOf(session: ChatSession, turn: ChatTurn): PromptMessage[] {
+  const path: ChatTurn[] = []
   const seen = new Set<string>()
-  let current: ChatTurn | undefined = turn
+  let current: ChatTurn | undefined =
+    turn.author === 'user' ? turn : session.turns.find(other => other.id === turn.parentId)
   while (current !== undefined && !seen.has(current.id)) {
-    if (current.author === 'user') return current.text
+    path.unshift(current)
     seen.add(current.id)
     const parent: string | null = current.parentId
     current = parent === null ? undefined : session.turns.find(other => other.id === parent)
   }
-  return null
+  return path
+    .filter(item => item.text !== '')
+    .map(item => ({ id: item.id, author: session.personaOf(item).name, text: item.text }))
 }
 
 function toolCallView(call: ChatToolCall, trace: InspectorTrace | undefined): ToolCallView {
-  const ms = trace?.toolCall(call.id).latencyMs ?? null
+  const ms = trace?.toolCall(call.id).latencyMs ?? between(call.startedAt, call.endedAt)
   let latency = formatDuration(ms)
   if (ms === null && trace !== undefined) {
     const running = ['proposed', 'awaitingApproval', 'running'].includes(call.state)
@@ -95,6 +127,7 @@ export function turnView(
   const isAgent = turn.author === 'agent'
   const rate = usage === null ? null : cacheHitRate(usage)
   const author = session.personaOf(turn).name
+  const started = timing?.startedAt ?? turn.startedAt
   return {
     id: turn.id,
     number: `#${index + 1}`,
@@ -109,11 +142,10 @@ export function turnView(
       usage === null ? NONE : `${formatCount(usage.cacheReadTokens)} read (${formatPercent(rate)})`,
     cost: turn.costUsd === null ? NONE : formatUsd(turn.costUsd),
     latency: latencyOf(turn, trace),
-    started:
-      timing?.startedAt === null || timing === undefined
-        ? 'Not known'
-        : formatClock(timing.startedAt),
-    firstToken: isAgent ? formatDuration(timing?.firstTokenMs ?? null) : NONE,
+    started: started === null ? 'Not known' : formatClock(started),
+    firstToken: isAgent
+      ? formatDuration(timing?.firstTokenMs ?? between(turn.startedAt, turn.firstTokenAt))
+      : NONE,
     inputTokens: usage === null ? NONE : formatCount(usage.inputTokens),
     outputTokens: usage === null ? NONE : formatCount(usage.outputTokens),
     cacheRead: usage === null ? NONE : formatCount(usage.cacheReadTokens),
@@ -141,7 +173,7 @@ export function totalsView(session: ChatSession, trace: InspectorTrace | undefin
   const rate = formatPercent(cacheHitRate(totals))
   const latencies = session.turns
     .filter(turn => turn.author === 'agent')
-    .map(turn => trace?.turn(turn.id).latencyMs ?? null)
+    .map(turn => turnMs(turn, trace))
     .filter(ms => ms !== null)
   return {
     turns: String(session.turns.length),

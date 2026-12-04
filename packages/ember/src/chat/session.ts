@@ -122,6 +122,10 @@ function setContext(
   machine.restore({ ...snapshot, context: { ...snapshot.context, ...fields } })
 }
 
+/** The machine events that end a turn and a tool call (ADR 0144). */
+const TURN_ENDS: ReadonlySet<string> = new Set(['finish', 'fail', 'cancel'])
+const CALL_ENDS: ReadonlySet<string> = new Set(['succeed', 'fail', 'deny', 'cancel'])
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -170,6 +174,10 @@ export class ChatToolCall {
   /** True when the server cut the output. `outputHandle` fetches all of it. */
   @tracked trimmed = false
   @tracked outputHandle: string | null = null
+  /** The `at` time of the `run` or `approve` event (or the first event), or null. */
+  @tracked startedAt: string | null = null
+  /** The `at` time of the event that ended the call, or null. */
+  @tracked endedAt: string | null = null
 
   readonly id: string
   turnId: string | null
@@ -228,6 +236,15 @@ export class ChatTurn {
   @tracked approvals: readonly ChatApproval[] = []
   @tracked usage: Usage | null = null
   @tracked costUsd: number | null = null
+  /**
+   * The time that the turn left `pending`: `turn.startedAt` of the resource, else the `at` time
+   * of the first event of the turn. Null before it starts.
+   */
+  @tracked startedAt: string | null = null
+  /** The time of the final state: `turn.endedAt`, else the `at` time of the event. */
+  @tracked endedAt: string | null = null
+  /** The `at` time of the first `token.delta` of the turn, or null. */
+  @tracked firstTokenAt: string | null = null
 
   readonly id: string
 
@@ -474,13 +491,28 @@ export class ChatSession {
 
   #apply(event: SessionEvent): void {
     switch (event.type) {
-      case 'token.delta':
-        this.#turn(event.turn).message(event.message, 'assistant').appendText(event.text)
+      case 'token.delta': {
+        const turn = this.#turn(event.turn)
+        turn.startedAt ??= event.at
+        turn.firstTokenAt ??= event.at
+        turn.message(event.message, 'assistant').appendText(event.text)
         return
+      }
       case 'machine':
-        if (event.machine === 'session') applyMachineEvent(this.machine, event)
-        else if (event.machine === 'turn') applyMachineEvent(this.#turn(event.id).machine, event)
-        else applyMachineEvent(this.#toolCall(event.id, null).machine, event)
+        if (event.machine === 'session') {
+          applyMachineEvent(this.machine, event)
+        } else if (event.machine === 'turn') {
+          const turn = this.#turn(event.id)
+          turn.startedAt ??= event.at
+          if (TURN_ENDS.has(event.event)) turn.endedAt ??= event.at
+          applyMachineEvent(turn.machine, event)
+        } else {
+          const call = this.#toolCall(event.id, null)
+          if (event.event === 'run' || event.event === 'approve') call.startedAt = event.at
+          else call.startedAt ??= event.at
+          if (CALL_ENDS.has(event.event)) call.endedAt ??= event.at
+          applyMachineEvent(call.machine, event)
+        }
         return
       case 'tool.call': {
         const call = this.#toolCall(event.toolCall, event.turn)
@@ -529,6 +561,8 @@ export class ChatSession {
         if (typeof a['authorId'] === 'string') turn.authorId = a['authorId']
         if (isObject(a['usage'])) turn.usage = a['usage'] as unknown as Usage
         if (typeof a['costUsd'] === 'number') turn.costUsd = a['costUsd']
+        if (typeof a['startedAt'] === 'string') turn.startedAt = a['startedAt']
+        if (typeof a['endedAt'] === 'string') turn.endedAt = a['endedAt']
         this.#placeTurn(turn, related(raw, 'parent'))
         if (typeof a['state'] === 'string') restore(turn.machine, a['state'])
         return

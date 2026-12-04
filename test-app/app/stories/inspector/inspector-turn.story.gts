@@ -10,7 +10,7 @@ export const story = {
   play: async ({ env }: PlayContext<InspectorTurnHarness>) => {
     const turn = new InspectorTurnHarness(env)
     await turn.title.should.equal('Turn #2: Ada')
-    await turn.prompt.should.equal('Add an about page to the app.')
+    await turn.promptMessages.should.eql(['Ana: Add an about page to the app.'])
     await turn.toolCalls.should.eql([
       { id: 'c1', name: 'search_docs', state: 'succeeded', latency: '340 ms' },
     ])

@@ -49,6 +49,8 @@ export interface TurnData {
   usage?: Usage | null
   costUsd?: number | null
   createdAt?: string
+  startedAt?: string | null
+  endedAt?: string | null
 }
 
 /** The JSON:API resources of a turn and of its message. */
@@ -65,6 +67,8 @@ export function turnResources(turn: TurnData): unknown[] {
         ...(turn.usage === undefined ? {} : { usage: turn.usage }),
         ...(turn.costUsd === undefined ? {} : { costUsd: turn.costUsd }),
         createdAt: turn.createdAt ?? START,
+        ...(turn.startedAt === undefined ? {} : { startedAt: turn.startedAt }),
+        ...(turn.endedAt === undefined ? {} : { endedAt: turn.endedAt }),
       },
       relationships: {
         parent: { data: turn.parent ? { type: 'turn', id: turn.parent } : null },
