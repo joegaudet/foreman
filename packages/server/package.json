@@ -1,0 +1,68 @@
+{
+  "name": "@foreman-ts/server",
+  "version": "0.0.0",
+  "description": "The Node server of Foreman: the JSON:API, sessions, the Dovetail bridge, rate limits, the secrets vault, auth hooks, webhook tools and client tools.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/foreman.git",
+    "directory": "packages/server"
+  },
+  "homepage": "https://joegaudet.com/foreman/",
+  "bugs": "https://github.com/joegaudet/foreman/issues",
+  "keywords": [
+    "ember",
+    "agents",
+    "llm",
+    "chat",
+    "server"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build --force && tsup"
+  },
+  "dependencies": {
+    "@dovetail-ts/protocol": "^1.0.0",
+    "@dovetail-ts/server": "^1.0.0",
+    "@foreman-ts/core": "workspace:*",
+    "@foreman-ts/machines": "workspace:*",
+    "@foreman-ts/protocol": "workspace:*",
+    "@foreman-ts/registry": "workspace:*",
+    "@hono/node-server": "^2.1.11",
+    "@switchyard-ts/core": "^0.6.0",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@dovetail-ts/test-support": "^1.0.0",
+    "@foreman-ts/skills": "workspace:*",
+    "@foreman-ts/store-http": "workspace:*",
+    "@foreman-ts/test-support": "workspace:*",
+    "@real-enums/core": "^2.2.0",
+    "@types/node": "^26.6.3",
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "peerDependencies": {
+    "@real-enums/core": "^2.2.0"
+  }
+}

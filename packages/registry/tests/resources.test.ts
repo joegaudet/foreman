@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest'
+import { MemoryRecordStore, ResourceError, Resources } from '../src/index.ts'
+
+const clock = () => new Date('2026-12-04T10:00:00.000Z')
+let next = 0
+const ids = () => `id-${++next}`
+
+function resources() {
+  return new Resources({ store: new MemoryRecordStore(), clock, ids })
+}
+
+async function failure(promise: Promise<unknown>): Promise<ResourceError> {
+  try {
+    await promise
+  } catch (error) {
+    if (error instanceof ResourceError) return error
+    throw error
+  }
+  throw new Error('expected a ResourceError')
+}
+
+describe('Resources', () => {
+  it('creates a session with the server fields and the defaults', async () => {
+    const session = await resources().create('session', {
+      data: { type: 'session', attributes: { mode: 'strict' } },
+    })
+    expect(session).toEqual({
+      type: 'session',
+      id: expect.stringMatching(/^id-/),
+      attributes: {
+        title: null,
+        mode: 'strict',
+        state: 'idle',
+        createdAt: '2026-12-04T10:00:00.000Z',
+        updatedAt: '2026-12-04T10:00:00.000Z',
+      },
+      relationships: {},
+    })
+  })
+
+  it('refuses an attribute that is not valid, with a pointer', async () => {
+    const error = await failure(
+      resources().create('session', {
+        data: { type: 'session', attributes: { mode: 'chaos' } },
+      }),
+    )
+    expect(error.code).toBe('invalid')
+    expect(error.pointer).toBe('/data/attributes/mode')
+  })
+
+  it('refuses a read-only attribute', async () => {
+    const error = await failure(
+      resources().create('session', {
+        data: { type: 'session', attributes: { mode: 'strict', state: 'closed' } },
+      }),
+    )
+    expect(error.code).toBe('invalid')
+    expect(error.pointer).toBe('/data/attributes/state')
+  })
+
+  it('refuses a read-only relationship', async () => {
+    const error = await failure(
+      resources().create('session', {
+        data: {
+          type: 'session',
+          attributes: { mode: 'strict' },
+          relationships: { turns: { data: [] } },
+        },
+      }),
+    )
+    expect(error.pointer).toBe('/data/relationships/turns')
+  })
+
+  it('refuses a missing attribute that has no default', async () => {
+    const error = await failure(
+      resources().create('session', { data: { type: 'session', attributes: {} } }),
+    )
+    expect(error.code).toBe('invalid')
+    expect(error.pointer).toBe('/data/attributes/mode')
+  })
+
+  it('refuses a body with no data as a bad request', async () => {
+    const error = await failure(resources().create('session', { session: {} }))
+    expect(error.code).toBe('bad-request')
+  })
+
+  it('refuses a body of another type as a conflict', async () => {
+    const error = await failure(
+      resources().create('session', { data: { type: 'tool', attributes: {} } }),
+    )
+    expect(error.code).toBe('conflict')
+    expect(error.pointer).toBe('/data/type')
+  })
+
+  it('keeps a client id, and refuses an id that exists', async () => {
+    const r = resources()
+    const body = { data: { type: 'session', id: 's1', attributes: { mode: 'strict' } } }
+    expect((await r.create('session', body)).id).toBe('s1')
+    expect((await failure(r.create('session', body))).code).toBe('conflict')
+  })
+
+  it('reads, lists, updates and deletes', async () => {
+    const r = resources()
+    const created = await r.create('session', {
+      data: { type: 'session', attributes: { mode: 'strict', title: 'One' } },
+    })
+    expect(await r.get('session', created.id)).toEqual(created)
+    expect(await r.list('session')).toEqual([created])
+    const updated = await r.update('session', created.id, {
+      data: { type: 'session', id: created.id, attributes: { title: 'Two' } },
+    })
+    expect(updated.attributes.title).toBe('Two')
+    expect(updated.attributes.mode).toBe('strict')
+    expect(await r.delete('session', created.id)).toBe(true)
+    expect(await r.get('session', created.id)).toBeNull()
+    expect(await r.delete('session', created.id)).toBe(false)
+  })
+
+  it('gives not-found for an update of a missing resource', async () => {
+    const error = await failure(
+      resources().update('session', 'missing', {
+        data: { type: 'session', attributes: { title: 'x' } },
+      }),
+    )
+    expect(error.code).toBe('not-found')
+  })
+
+  it('refuses an update with another id', async () => {
+    const r = resources()
+    const created = await r.create('session', {
+      data: { type: 'session', attributes: { mode: 'strict' } },
+    })
+    const error = await failure(
+      r.update('session', created.id, {
+        data: { type: 'session', id: 'other', attributes: {} },
+      }),
+    )
+    expect(error.code).toBe('conflict')
+    expect(error.pointer).toBe('/data/id')
+  })
+
+  it('lists the resources of one relationship', async () => {
+    const r = resources()
+    const session = await r.create('session', {
+      data: { type: 'session', attributes: { mode: 'strict' } },
+    })
+    const turn = await r.create('turn', {
+      data: {
+        type: 'turn',
+        attributes: { author: 'user', authorId: 'u1' },
+        relationships: { session: { data: { type: 'session', id: session.id } } },
+      },
+    })
+    expect(turn.attributes).toMatchObject({
+      state: 'pending',
+      humanKind: null,
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      costUsd: 0,
+    })
+    expect(await r.list('turn', { session: session.id })).toEqual([turn])
+    expect(await r.list('turn', { session: 'other' })).toEqual([])
+  })
+
+  it('lets the server set a read-only field', async () => {
+    const r = resources()
+    const session = await r.create('session', {
+      data: { type: 'session', attributes: { mode: 'strict' } },
+    })
+    const changed = await r.patch('session', session.id, { state: 'agentTurn' })
+    expect(changed.attributes.state).toBe('agentTurn')
+  })
+})
