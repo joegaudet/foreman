@@ -1,0 +1,12 @@
+data: {"type":"RUN_STARTED","threadId":"thread-1","runId":"run-1"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"msg-1","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-1","delta":"Your name "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-1","delta":"is Ada."}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"msg-1"}
+
+data: {"type":"RUN_FINISHED","threadId":"thread-1","runId":"run-1"}
+

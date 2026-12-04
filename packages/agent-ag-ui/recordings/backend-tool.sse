@@ -1,0 +1,22 @@
+data: {"type":"RUN_STARTED","threadId":"thread-1","runId":"run-1"}
+
+data: {"type":"TOOL_CALL_START","toolCallId":"tc-1","toolCallName":"lookup","parentMessageId":"msg-a"}
+
+data: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-1","delta":"{\"query\":"}
+
+data: {"type":"TOOL_CALL_ARGS","toolCallId":"tc-1","delta":"\"foreman\"}"}
+
+data: {"type":"TOOL_CALL_END","toolCallId":"tc-1"}
+
+data: {"type":"TOOL_CALL_RESULT","messageId":"msg-t","toolCallId":"tc-1","content":"Foreman directs the crew.","role":"tool"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"msg-2","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-2","delta":"The crew "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-2","delta":"is ready."}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"msg-2"}
+
+data: {"type":"RUN_FINISHED","threadId":"thread-1","runId":"run-1"}
+

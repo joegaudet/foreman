@@ -28,6 +28,22 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./claude": {
+      "types": "./dist/claude.d.ts",
+      "default": "./dist/claude.js"
+    },
+    "./ai": {
+      "types": "./dist/ai.d.ts",
+      "default": "./dist/ai.js"
+    },
+    "./langgraph": {
+      "types": "./dist/langgraph.d.ts",
+      "default": "./dist/langgraph.js"
+    },
+    "./openai-agents": {
+      "types": "./dist/openai-agents.d.ts",
+      "default": "./dist/openai-agents.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

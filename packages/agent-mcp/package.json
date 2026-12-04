@@ -1,7 +1,7 @@
 {
   "name": "@foreman-ts/agent-mcp",
   "version": "0.0.0",
-  "description": "MCP for Foreman: the MCP client over stdio and Streamable HTTP for tools, prompts and resources.",
+  "description": "MCP for Foreman: the MCP client over stdio and Streamable HTTP for tools, prompts and resources, and the MCP server of a Foreman agent.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {

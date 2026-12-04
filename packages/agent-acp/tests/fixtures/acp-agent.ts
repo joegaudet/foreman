@@ -1,0 +1,117 @@
+// A fake CLI agent over ACP, for the tests. It speaks ACP over stdio with the agent side of
+// @agentclientprotocol/sdk. The first argument is the scenario of the agent contract suite.
+import {
+  PROTOCOL_VERSION,
+  RequestError,
+  agent,
+  methods,
+  ndJsonStream,
+} from '@agentclientprotocol/sdk'
+import type { SessionUpdate } from '@agentclientprotocol/sdk'
+
+const scenario = process.argv[2] ?? 'text'
+let onCancel = () => {}
+
+const app = agent({ name: 'fake-acp-agent' })
+  .onRequest(methods.agent.initialize, () => ({
+    protocolVersion: PROTOCOL_VERSION,
+    agentCapabilities: {},
+  }))
+  .onRequest(methods.agent.session.new, ({ params }) => {
+    process.stderr.write(`session cwd=${params.cwd}\n`)
+    return { sessionId: 'session-1' }
+  })
+  .onNotification(methods.agent.session.cancel, () => {
+    process.stderr.write('cancel received\n')
+    onCancel()
+  })
+  .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
+    const prompt = params.prompt.map(block => (block.type === 'text' ? block.text : '')).join('')
+    const update = (value: SessionUpdate) =>
+      client.notify(methods.client.session.update, { sessionId: params.sessionId, update: value })
+    const say = (text: string) =>
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+    const lookup = (status: 'pending' | 'in_progress') =>
+      update({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'call-1',
+        title: 'Look up foreman',
+        name: 'lookup',
+        kind: 'search',
+        status,
+        rawInput: { query: 'foreman' },
+      })
+    switch (scenario) {
+      case 'text':
+        await say('Hello ')
+        await say('from the agent.')
+        return { stopReason: 'end_turn' }
+      case 'history':
+        await say(
+          prompt.includes('My name is Ada.') && prompt.includes('What is my name?')
+            ? 'Your name is Ada.'
+            : 'I do not know.',
+        )
+        return { stopReason: 'end_turn' }
+      case 'tool':
+        await say('I will look.')
+        await lookup('pending')
+        await update({
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'call-1',
+          status: 'in_progress',
+        })
+        await update({
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'call-1',
+          status: 'completed',
+          content: [
+            { type: 'content', content: { type: 'text', text: 'Foreman directs the crew.' } },
+          ],
+        })
+        await say('The crew is ready.')
+        return { stopReason: 'end_turn' }
+      case 'approval': {
+        await lookup('pending')
+        const answer = await client.request(methods.client.session.requestPermission, {
+          sessionId: params.sessionId,
+          toolCall: { toolCallId: 'call-1', name: 'lookup', title: 'Look up foreman' },
+          options: [
+            { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+            { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+          ],
+        })
+        const allowed = answer.outcome.outcome === 'selected' && answer.outcome.optionId === 'yes'
+        await update({
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'call-1',
+          status: allowed ? 'completed' : 'failed',
+        })
+        await say(allowed ? 'The call was allowed.' : 'The call was denied.')
+        return { stopReason: 'end_turn' }
+      }
+      case 'error':
+        await say('Part of ')
+        throw new RequestError(-32603, 'The remote agent failed.')
+      case 'cancel':
+        await say('Wait')
+        await new Promise<void>(resolve => (onCancel = resolve))
+        return { stopReason: 'cancelled' }
+      default:
+        throw new RequestError(-32602, `No scenario ${scenario}`)
+    }
+  })
+
+const output = new WritableStream<Uint8Array>({
+  write: chunk =>
+    new Promise((resolve, reject) =>
+      process.stdout.write(chunk, error => (error ? reject(error) : resolve())),
+    ),
+})
+const input = new ReadableStream<Uint8Array>({
+  start(controller) {
+    process.stdin.on('data', (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)))
+    process.stdin.on('end', () => controller.close())
+  },
+})
+app.connect(ndJsonStream(output, input))

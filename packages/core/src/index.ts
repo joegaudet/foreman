@@ -29,3 +29,5 @@ export type {
   TurnMessage,
   TurnResult,
 } from './runner'
+export { AgentTurn, runAgentTurn } from './agent-turn'
+export type { AgentTurnBody, AgentTurnConfig, RemoteOutcome } from './agent-turn'
