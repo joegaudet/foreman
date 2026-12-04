@@ -17,19 +17,14 @@ the room, or that no tool call waits for.
 ## On the server
 
 The Node server serves the Dovetail routes under `/foreman/dovetail` (`/ws` and `/sse`). The
-`authorize` hook decides each join (`join`) and each write (`send`).
-
-```ts
-import { WebSocketServer } from 'ws'
-
-await listen(server, { port: 4000, websocket: new WebSocketServer({ noServer: true }) })
-```
-
-With no `websocket`, clients use SSE. `ws` is not a dependency of Foreman: the host gives it.
-`server.bridge.onEvent(listener)` gets each session event, for example for a recorder.
+`authorize` hook decides each join (`join`) and each write (`send`). `listen()` makes its own
+`ws` server for the `/ws` route, and closes it at `close()` (ADR 0127). See
+[the Node server](../servers/node.md). `server.bridge.onEvent(listener)` gets each session
+event, for example for a recorder.
 
 The Rails engine uses the Dovetail server of `dovetail-rails` over ActionCable. The FastAPI
-package has a small Dovetail server with SSE and WebSocket routes and no notifications.
+package has a small Dovetail server with SSE and WebSocket routes, the notifications, and a
+broker for more than one process (ADR 0133).
 
 ## In the client
 
@@ -41,19 +36,24 @@ session: Dovetail for the feed, and the JSON:API for the commands.
 import { ForemanFeed } from '@foreman-ts/ember'
 
 const feed = new ForemanFeed()
-const sink = feed.sink(storeSink(store)) // give this to the SyncClient
-const connection = feed.connection({ session: id, user: userId, client: syncClient, getToken })
+const sink = feed.sink(storeSink(store)) // the sink of the SyncClient
+const connection = feed.connection({ session: 's1', user: 'ana', client: syncClient, getToken })
 ```
 
-The state of the SyncClient opens and closes the offline queue of the composer.
+`storeSink(store)` of `@dovetail-ts/warp-drive` keeps the resources in WarpDrive too. The state
+of the SyncClient opens and closes the offline queue of the composer.
+
+The CLI uses the `Connection` of `@dovetail-ts/core` on the SSE transport (ADR 0170). It
+connects again after a drop, and joins each room again from its last cursor.
 
 ## Presence
 
-The server sends `presence` events with the members (`user` or `agent`) and the holder of the
-turn. `<Presence>` shows them. Dovetail does not report a leave yet, so a member stays in the
-list until the next presence event.
+The server sends a `presence` event with the members and the holder of the turn when the users
+of a room change (ADR 0126). `<Presence>` shows them. A user leaves the room on a `leave`, on a
+close of the connection, or after no frame for `presenceTimeoutMs` (default 60 s). After the
+timeout, the server also closes the connection.
 
 ## Dovetail is not on npm yet
 
 The repository builds Dovetail from a pinned commit into `.vendor/` (`node
-scripts/vendor-link.mjs`). The CLI has its own small SSE client.
+scripts/vendor-link.mjs`). No package of Foreman is released while it needs this link (ADR 0190).

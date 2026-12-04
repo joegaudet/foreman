@@ -20,7 +20,7 @@ await registry.create('provider', {
     attributes: { name: 'Claude', kind: 'anthropic', credentialRef: 'vault:anthropic' },
   },
 })
-await registry.findByName('tool', 'search')
+const tool = await registry.findByName('tool', 'search')
 ```
 
 ## The checks
@@ -51,4 +51,6 @@ messages. The Rails engine and the FastAPI package keep each resource in one tab
 
 Each resource has a collection path and an item path under `/foreman`:
 `GET /foreman/tools`, `POST /foreman/tools`, `GET /foreman/tools/{id}`, `PATCH` and `DELETE`.
+`GET /foreman/agents/{id}/tools` gives the related resources of a relationship: the
+`links.related` of each relationship in an answer.
 Registry writes have a stricter rate limit. See [the protocol](../servers/protocol.md).

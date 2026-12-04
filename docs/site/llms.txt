@@ -7,7 +7,7 @@
 > skills, agents, providers, MCP servers, hooks and liveries. Switchyard machines hold the state.
 > Dovetail carries the realtime traffic.
 
-Status: on the bench. The packages are at version 0.0.0 and are not on npm yet.
+Status: on the bench. The packages are at version 0.0.0. They go to npm after Dovetail.
 
 The client packages are `@foreman-ts/ember` (the components), `@foreman-ts/livery`,
 `@foreman-ts/voice` and `@foreman-ts/inspector`. The loop is `@foreman-ts/core`, with the
@@ -23,6 +23,8 @@ package `foreman-fastapi`. The CLI is `@foreman-ts/cli` (the `foreman` binary). 
 Guide: https://joegaudet.com/foreman/guide/
 Stories: https://joegaudet.com/foreman/stories/
 Live demo: https://joegaudet.com/foreman/guide/demo
+Providers: https://joegaudet.com/foreman/guide/providers/anthropic.md (also openai, ollama, webllm)
+Agents: https://joegaudet.com/foreman/guide/agents/ag-ui.md (also a2a, mcp, agent-sdks, cli-agents)
 Source: https://github.com/joegaudet/foreman
 
 ## Rules for writing code with Foreman
@@ -42,7 +44,6 @@ Source: https://github.com/joegaudet/foreman
    Set budgets and rate limits.
 7. Keep the prompt cache warm: `buildRequest` of `@foreman-ts/core` puts the stable parts
    first. Do not put changing data in the system prompt.
-8. The HTTP API has no stop route yet, and livery files are JSON only.
-9. Test components with the harnesses of `@foreman-ts/test-support` and the
+8. Test components with the harnesses of `@foreman-ts/test-support` and the
    `@harnessed-ts/should` matchers. Use `FakeProvider`, `ScriptedAgent` (from
    `@foreman-ts/core/contract`) and `ReplayProvider` (from `@foreman-ts/evals`) for agents.

@@ -30,7 +30,9 @@ Each tool has a policy: `auto` runs it, `ask` waits for a person, `deny` refuses
 rules change the policy for some calls. When rules match, the strictest one wins.
 
 ```ts
-const deleteFile = {
+import type { Tool } from '@foreman-ts/core'
+
+const deleteFile: Tool = {
   name: 'delete_file',
   description: 'Deletes a file.',
   inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
@@ -46,14 +48,16 @@ const deleteFile = {
 ```
 
 A rule matches when each of its tests passes: `equals`, `oneOf`, `pattern` or `prefix`.
-`decideApproval` gives the decision. With no `approve` function, an `ask` call is denied.
+`decideApproval` gives the decision. With no `approve` function, an `ask` call is denied. The
+arguments must match the `inputSchema` of the tool before the policy applies. See
+[tool execution](tool-execution.md).
 
 ## Budgets
 
 ```ts
 import { Budget } from '@foreman-ts/core'
 
-new LoopAgent({
+const agent = new LoopAgent({
   ...config,
   budgets: [
     new Budget({ maxInputTokens: 200_000, maxCostUsd: 2, maxSteps: 20, timeoutMs: 120_000 }),
@@ -62,7 +66,12 @@ new LoopAgent({
 ```
 
 The runner checks each budget before each step, and adds the usage after it. A budget that is
-spent stops the turn. The server has no `budget-exceeded` 429 answer yet.
+spent stops the turn.
+
+The `budget` resource of a session is the budget of the servers. Each model request adds its
+tokens, its cost and one step to `used`. When `used` gets to a limit, the next agent turn gets
+429 `budget-exceeded`, with no `Retry-After`. The runtimes of Rails and FastAPI also stop the
+turn that runs.
 
 ## Rate limits
 
@@ -91,22 +100,26 @@ again with backoff.
 ```ts
 import { Vault } from '@foreman-ts/server'
 
-const vault = new Vault({ key: hostKey, env: process.env }) // 32 bytes, or `kms: { wrap, unwrap }`
+const vault = new Vault({ key: hostKey, env }) // 32 bytes, or `kms: { wrap, unwrap }`
 await vault.put('anthropic', apiKey)
 await vault.resolve('vault:anthropic') // the key
+await vault.resolve('env:ANTHROPIC_API_KEY') // ANTHROPIC_API_KEY of env
 ```
 
 Each secret has its own data key (AES-256-GCM). The host key or your KMS wraps it. A provider
 resource holds a `credentialRef` (`vault:<name>` or `env:<NAME>`), never the secret. The
 registry refuses a raw key, and the API never sends a secret.
 
+The Rails engine (`Foreman::Harness::Vault`) and the FastAPI package (`Vault`) have the same
+vault. The three servers seal and open the same secrets.
+
 ## The trust boundary
 
 `parseEvent` of `@foreman-ts/protocol` checks each session event that arrives: the type, the
 side, each field, and the limits (1 MiB, 32 levels, 256 characters for a name). The system
-prompt marks tool results as data, not instructions. Recalled memories are data too.
+prompt marks tool results as data. Recalled memories are data too.
 
 ## Not done
 
-The Rails and FastAPI servers have no vault and no budgets. The Ruby and Python servers have no
-agent loop. There is no stop route over HTTP.
+The allow list of the webhooks checks the host name only. A host on the list that resolves to a
+private address is not refused.

@@ -1,9 +1,6 @@
 {
   "order": [
     "agents-and-providers",
-    "open-weight-models",
-    "agent-protocols",
-    "cli-agents",
     "chat-and-turns",
     "generative-ui",
     "voice",

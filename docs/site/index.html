@@ -182,9 +182,9 @@
             ></iframe>
           </div>
           <p class="demo-caption">
-            This is not a video. The agent loop runs in this page. By default it replays recorded
-            answers, with no network. Select a live source and add your own key, or sign in with
-            OpenRouter, to ask anything. The key stays in the page.
+            The agent loop runs in this page and replays recorded answers, with no network. The
+            Scene menu replays two agents, history, generative UI and approvals. For live answers,
+            add your own key or sign in with OpenRouter. The key stays in the page.
           </p>
         </div>
       </div>
@@ -210,9 +210,8 @@
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Model providers</h3>
               <p class="jn-card-description" data-slot="card-description">
-                <code>@foreman-ts/provider-anthropic</code> with cache breakpoints, and
-                <code>@foreman-ts/provider-openai</code> for OpenAI and each compatible endpoint,
-                with tool-call repair for open models.
+                Anthropic with cache breakpoints and thinking blocks, and OpenAI with each
+                compatible endpoint. Prices, cost and embeddings.
               </p>
             </div>
           </article>
@@ -231,8 +230,8 @@
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Agent protocols</h3>
               <p class="jn-card-description" data-slot="card-description">
-                AG-UI and A2A for remote agents, and MCP: a Foreman agent as an MCP server, and the
-                MCP client for tools, prompts and resources.
+                AG-UI and A2A for remote agents, and MCP in both directions. An interrupt or an
+                elicitation becomes an approval or a form.
               </p>
             </div>
           </article>
@@ -240,8 +239,8 @@
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Agent SDKs</h3>
               <p class="jn-card-description" data-slot="card-description">
-                The Claude Agent SDK, the Vercel AI SDK, LangGraph and the OpenAI Agents SDK, each
-                by injection, as subpaths of <code>@foreman-ts/agent-sdk</code>.
+                The Claude Agent SDK, the Vercel AI SDK, LangGraph and the OpenAI Agents SDK, with
+                your Foreman tools.
               </p>
             </div>
           </article>
@@ -268,10 +267,10 @@
       <section id="chat">
         <p class="eyebrow">The chat</p>
         <h2>
-          Turns, not a free-for-all<a
+          One turn at a time<a
             class="section-link"
             href="#chat"
-            aria-label="Link to “Turns, not a free-for-all”"
+            aria-label="Link to “One turn at a time”"
             >#</a
           >
         </h2>
@@ -285,8 +284,7 @@
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Strict turns</h3>
               <p class="jn-card-description" data-slot="card-description">
-                The composer locks while an agent holds the turn. The browser-only mode can stop the
-                agent. The HTTP API has no stop route yet.
+                The composer locks while an agent holds the turn. The stop button stops it.
               </p>
             </div>
           </article>
@@ -297,7 +295,7 @@
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 Round robin, moderator and handoff modes, with <code>&lt;AgentPicker&gt;</code>. The
-                client sends the agents in order.
+                server makes one turn for each agent.
               </p>
             </div>
           </article>
@@ -308,7 +306,7 @@
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 An <code>ask</code> tool waits for <code>&lt;Approval&gt;</code>: approve or deny, a
-                choice, or a form.
+                choice, or a Formwright form.
               </p>
             </div>
           </article>
@@ -316,7 +314,7 @@
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">History</h3>
               <p class="jn-card-description" data-slot="card-description">
-                Edit a user turn, regenerate an answer, and move between the branches.
+                Edit a user turn, regenerate an answer, move between the branches, and attach files.
               </p>
             </div>
           </article>
@@ -359,8 +357,8 @@
             <div class="jn-card-header group/card-header" data-slot="card-header">
               <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Voice</h3>
               <p class="jn-card-description" data-slot="card-description">
-                Web Speech, OpenAI, ElevenLabs and Deepgram clips, OpenAI Realtime and Gemini Live
-                with barge-in, and local whisper.cpp, Kokoro and Piper servers.
+                Web Speech, OpenAI, ElevenLabs, Deepgram live, OpenAI Realtime over WebRTC, Gemini
+                Live, and local Whisper, Kokoro and Piper.
               </p>
             </div>
           </article>
@@ -380,7 +378,7 @@
               </h3>
               <p class="jn-card-description" data-slot="card-description">
                 A livery sets the Joinery tokens for light and dark, the persona of each agent, and
-                the launcher: bubble, side panel, full page or inline. JSON only; YAML is not done.
+                the launcher: bubble, side panel, full page or inline. JSON or YAML.
               </p>
             </div>
           </article>
@@ -499,8 +497,7 @@
         </h2>
         <p>
           The servers speak one JSON:API with an OpenAPI document, and pass one conformance suite.
-          Only the Node server runs the agent loop. Rails and FastAPI call a <code>run_turn</code>
-          hook of the host.
+          Each server runs the agent loop.
         </p>
         <div class="jn-table-container" data-slot="table-container">
           <table class="jn-table site-table" data-slot="table">
@@ -527,14 +524,14 @@
                   <code>foreman-harness</code> and <code>foreman-rails</code> gems
                 </td>
                 <td class="jn-table-cell" data-slot="table-cell">
-                  The API and Dovetail. The host gives <code>run_turn</code>.
+                  The API, Dovetail and an agent runtime.
                 </td>
               </tr>
               <tr class="jn-table-row" data-slot="table-row">
                 <th class="jn-table-cell" data-slot="table-cell" scope="row">FastAPI</th>
                 <td class="jn-table-cell" data-slot="table-cell"><code>foreman-fastapi</code></td>
                 <td class="jn-table-cell" data-slot="table-cell">
-                  The API and a small Dovetail server. The host gives <code>run_turn</code>.
+                  The API, a small Dovetail server and an agent runtime.
                 </td>
               </tr>
               <tr class="jn-table-row" data-slot="table-row">
@@ -554,8 +551,8 @@
         <p class="eyebrow">Get started</p>
         <h2>Install<a class="section-link" href="#install" aria-label="Link to “Install”">#</a></h2>
         <p>
-          Foreman is on the bench: the packages are at version 0.0.0 and are not on npm yet. The
-          names below are the names that it will publish.
+          Foreman is on the bench, at version 0.0.0. It goes to npm after Dovetail, so these
+          commands work after the first release.
         </p>
         <pre><code>pnpm add @foreman-ts/ember @foreman-ts/livery @foreman-ts/voice @ember-joinery/ember
 pnpm add @foreman-ts/server @foreman-ts/core @foreman-ts/provider-anthropic</code></pre>
