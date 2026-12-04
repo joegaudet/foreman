@@ -8,7 +8,8 @@ import unittest
 from fastapi.testclient import TestClient
 
 from foreman_fastapi import Foreman, RateLimiter, Resources
-from foreman_fastapi.providers import ProviderError
+from foreman_fastapi.providers import AnthropicProvider, ProviderError
+from support import REPO
 
 MEDIA = "application/vnd.api+json"
 ZERO = {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0}
@@ -161,6 +162,64 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(200, status)
         self.wait()
         return approval
+
+    def test_the_next_turn_gets_the_thinking_the_tool_calls_and_the_results(self):
+        recordings = REPO / "packages" / "provider-anthropic" / "recordings"
+        answers = [recordings / "tool-use.sse", recordings / "text.sse", recordings / "text.sse"]
+        bodies = []
+
+        def transport(url, headers, body):
+            bodies.append(json.loads(body))
+            data = answers.pop(0).read_bytes()
+            return 200, (data[i : i + 17] for i in range(0, len(data), 17))
+
+        self.setup([], tools={"weather": lambda _: "Cold", "time": lambda _: "10:00"})
+        self.provider = AnthropicProvider(api_key="k", transport=transport)
+        tools = [self.make("tool", {"name": name, "approval": "auto"})["id"] for name in ("weather", "time")]
+        session, agent, _, _, first = self.agent_turn(tools)
+        self.wait()
+        calls = {c["attributes"]["name"]: c["id"] for c in self.listed("tool-calls", turn=first["data"]["id"])}
+        relationships = {"session": _ref("session", session["id"])}
+        data = {"type": "turn", "attributes": {"author": "agent", "authorId": agent["id"]}, "relationships": relationships}
+        self.assertEqual(201, self.request("POST", "/foreman/turns", {"data": data})[0])
+        self.wait()
+        thinking = {"type": "thinking", "thinking": "The user wants the weather.", "signature": "EqQBCgIYAhIM"}
+        weather = {"type": "tool_use", "id": calls["weather"], "name": "weather", "input": {"city": "Halifax", "units": ["c"]}}
+        time = {"type": "tool_use", "id": calls["time"], "name": "time", "input": {}}
+        self.assertEqual(
+            [
+                {"role": "assistant", "content": [thinking, {"type": "text", "text": "I will check."}, weather, time]},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": calls["weather"], "content": '"Cold"'},
+                        {"type": "tool_result", "tool_use_id": calls["time"], "content": '"10:00"'},
+                    ],
+                },
+                {"role": "assistant", "content": [{"type": "text", "text": "Hello there, Montréal."}]},
+            ],
+            bodies[2]["messages"],
+        )
+
+    def test_the_next_turn_leaves_out_a_call_with_no_result(self):
+        self.setup([[{"type": "text", "text": "Wait."}, *use("ask")], TEXT], tools={"ask": lambda _: "ok"})
+        tool = self.make("tool", {"name": "ask", "approval": "ask"})
+        session, agent, _, _, first = self.agent_turn([tool["id"]])
+        self.wait_for(lambda: self.listed("approvals"))
+        self.assertEqual(200, self.request("POST", f"/foreman/turns/{first['data']['id']}/stop")[0])
+        self.wait()
+        relationships = {"session": _ref("session", session["id"])}
+        data = {"type": "turn", "attributes": {"author": "agent", "authorId": agent["id"]}, "relationships": relationships}
+        self.assertEqual(201, self.request("POST", "/foreman/turns", {"data": data})[0])
+        self.wait()
+        self.assertEqual([{"role": "assistant", "parts": [{"type": "text", "text": "Wait."}]}], self.provider.requests[1]["messages"])
+
+    def wait_for(self, check):
+        for _ in range(200):
+            if check():
+                return
+            threading.Event().wait(0.01)
+        self.fail("The check did not become true.")
 
     def test_an_approval_resumes_the_tool_call(self):
         self.setup([use("ask"), TEXT], tools={"ask": lambda _: "ok"})
