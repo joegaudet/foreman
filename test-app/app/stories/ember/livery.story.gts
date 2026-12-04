@@ -1,4 +1,4 @@
-// <Livery> with the default Foreman livery: the Workbench tokens, the Foreman stone and the
+// <Livery> with the default Foreman livery: the Workbench tokens, the Foreman blue and the
 // amber accent. The Joinery components in it take the tokens of the livery.
 import { Badge, Button, Card } from '@ember-joinery/ember'
 import { Livery } from '@foreman-ts/ember'

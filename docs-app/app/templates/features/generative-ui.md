@@ -24,7 +24,7 @@ A `ui` part holds a spec of Ember Marquetry: `root`, `elements` and `state`.
 }
 ```
 
-This part comes from the story `Chat/Chat`.
+This part comes from the story `Ember/Chat/Conversation`.
 
 `toSpec` of `@foreman-ts/ember` checks the shape. The Marquetry renderer and its catalog check
 each element and each prop again when they render. An element type that the catalog does not

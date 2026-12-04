@@ -458,3 +458,26 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
 - 2026-12-04, M10 (ADRs 0073, 0074): the Scribe adapter uses a guessed `ScribeClient` (`index`,
   `search`, `delete`). The Benchdog adapter uses a guessed `can(actor, action, subject)`, maps
   `list`, `read` and `join` to `read` and `send` to `update`, and fails closed.
+- 2026-12-04, M11 (ADR 0075): the live demo is the route `/demo` of `docs-app`, and the site
+  shows `guide/demo` in a frame. `LocalConnection` runs a core `LoopAgent` in the page as the
+  browser-only mode. It supports message, stop and answer. The replays are hand-written
+  recordings in the evals format, played by `ReplayProvider`. Live calls use the visitor's key,
+  or an OpenRouter PKCE sign-in, from the browser only. `docs-app` depends on the workspace
+  packages core, ember, evals, livery, provider-anthropic, provider-openai and voice. Its build
+  copies the Joinery CSS into `docs/site/joinery/`.
+- 2026-12-04, M11 (ADR 0090): a Jig story name is `<Package>/<Component>/<Variant>`. The story
+  folder is the package (`ember`, `inspector`, `machines`). Stories write no inline style
+  (`story.css` with Joinery tokens). A test checks the names, and that each component,
+  inspector part and machine has a story.
+- 2026-12-04, M12: the gem is a clipboard with one amber check mark on a blue tile (light
+  `#1e40af`, dark `#93c5fd`), because sky is Jig and indigo is Switchyard. The default livery
+  uses this blue as the primary color, not stone (it replaces the colors of ADR 0040).
+- 2026-12-04, M12: Foreman is in `footer/family.json` of the site repo as a bench tool with a
+  `site`, so the Foreman footer can name it. The homepage and the sitemaps list only shipped
+  tools, so they get Foreman when it ships. The `workbench` CLI has a new plugin table:
+  `workbench foreman <args>` loads `@foreman-ts/cli/workbench` (ADR 0058) from the current
+  folder with `createRequire`, because the CLI has no `node_modules`.
+- 2026-12-04, M12 (ADR 0095): `scripts/setup-foreman.sh` and `scripts/ship-foreman.sh` have a
+  dry run, and a test checks them. No `setup-dovetail.sh` or `ship-scribe.sh` was available, so
+  `release-workbench.sh` of the site repo is the model. The trusted publishing workflow name
+  `release.yml` is a guess.

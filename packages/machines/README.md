@@ -16,7 +16,7 @@ The server sends each machine event over Dovetail. A client checks it with `pars
 applies it to its copy with `applyMachineEvent(machine, event)`.
 
 In Ember, `machine(this, new TurnMachine())` from `@switchyard-ts/ember` tracks the state. The
-story `Machines/Turn` in `test-app` shows this.
+story `Machines/TurnMachine/Tool and approval` in `test-app` shows this.
 
 The tests check each machine against the contract in `@foreman-ts/protocol`, and the
 Switchyard model tests reach each state and take each transition.
