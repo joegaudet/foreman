@@ -165,12 +165,14 @@ export class AgentTurn {
   /**
    * A tool call of the agent. With `local: true`, the adapter runs it here with `runTools`.
    * Without it, the remote agent runs it and the adapter gives the result with `toolResult`.
+   * With `defer: true`, the remote call waits: `approveCall` asks a person, and `startCall` or
+   * `toolResult` runs it.
    */
   toolCall(
     id: string,
     name: string,
     args: JsonObject,
-    options: { local?: boolean } = {},
+    options: { local?: boolean; defer?: boolean } = {},
   ): AgentEvent[] {
     if (this.#calls.has(id) || this.#ended) return []
     const events = this.#stream()
@@ -190,8 +192,34 @@ export class AgentTurn {
       this.#queued.push(call)
       return events
     }
-    events.push(this.#turnEvent('requestTool', id), this.#callEvent(call, 'run'))
+    events.push(this.#turnEvent('requestTool', id))
+    if (!options.defer) events.push(this.#callEvent(call, 'run'))
     return events
+  }
+
+  /** True when the turn has a call with this id. */
+  hasCall(id: string): boolean {
+    return this.#calls.has(id)
+  }
+
+  /** Runs a deferred remote call. */
+  startCall(id: string): AgentEvent[] {
+    const call = this.#calls.get(id)
+    if (!call || this.#ended || !call.machine.can.run) return []
+    return [this.#callEvent(call, 'run')]
+  }
+
+  /**
+   * Asks a person to approve a deferred remote call, with the `approve` function of the run.
+   * Gives true when the person approves. A denied call ends with an error result.
+   */
+  async *approveCall(id: string): AsyncGenerator<AgentEvent, boolean> {
+    const call = this.#calls.get(id)
+    if (!call || this.#ended || !call.machine.can.requestApproval) return false
+    yield* this.#ask(call)
+    if (call.outcome === null) return true
+    yield* this.#endCall(call, call.outcome)
+    return false
   }
 
   /** The result of a call that the remote agent ran. */
@@ -207,7 +235,7 @@ export class AgentTurn {
           handle: null,
         }
       : outcome
-    return this.#endCall(call, full)
+    return [...this.startCall(id), ...this.#endCall(call, full)]
   }
 
   /** Decides and runs the local calls (ADR 0016), and gives their results for the model. */
@@ -353,6 +381,17 @@ export class AgentTurn {
     if (decision.policy === 'deny') {
       yield deny('policy', DENIED.policy)
       return
+    }
+    yield* this.#ask(call)
+  }
+
+  /** A person decides the call: `requestApproval`, then `approve` or `deny`. */
+  async *#ask(call: CallState): AsyncGenerator<AgentEvent> {
+    const { request } = call
+    const decision = this.#router.approval(request.name, request.arguments)
+    const deny = (reason: string, message: string): AgentEvent => {
+      call.outcome = { ok: false, error: message }
+      return this.#callEvent(call, 'deny', reason)
     }
     const approve = this.#options.approve
     if (!approve) {

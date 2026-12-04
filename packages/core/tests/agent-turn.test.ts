@@ -212,6 +212,70 @@ describe('runAgentTurn', () => {
     expect(result.state).toBe('done')
   })
 
+  it('asks for an approval of a remote call, then runs it', async () => {
+    const { events, result } = await collect(
+      runAgentTurn(
+        input,
+        { approve: async () => ({ approved: true }) },
+        {},
+        async function* (t) {
+          yield* t.toolCall('c1', 'edit', { path: 'a' }, { defer: true })
+          const approved = yield* t.approveCall('c1')
+          expect(approved).toBe(true)
+          yield* t.startCall('c1')
+          yield* t.toolResult('c1', { ok: true, value: 'edited' })
+          yield* t.text('Done.')
+        },
+      ),
+    )
+    expect(transitions(events)).toEqual([
+      'turn t1 stream()',
+      'turn t1 requestTool(c1)',
+      'tool-call c1 requestApproval()',
+      'turn t1 requestHuman(approval)',
+      'turn t1 answerHuman()',
+      'tool-call c1 approve()',
+      'tool-call c1 succeed()',
+      'turn t1 receiveToolResult(c1)',
+      'turn t1 finish()',
+    ])
+    expect(events.find(e => e.type === 'approval')).toMatchObject({
+      request: { toolCall: 'c1', name: 'edit', arguments: { path: 'a' } },
+    })
+    expect(result.state).toBe('done')
+  })
+
+  it('ends a denied remote call with an error result', async () => {
+    const { events } = await collect(
+      runAgentTurn(input, {}, {}, async function* (t) {
+        yield* t.toolCall('c1', 'edit', {}, { defer: true })
+        const approved = yield* t.approveCall('c1')
+        expect(approved).toBe(false)
+        yield* t.toolResult('c1', { ok: false, error: 'late' })
+      }),
+    )
+    expect(transitions(events)).toEqual([
+      'turn t1 stream()',
+      'turn t1 requestTool(c1)',
+      'tool-call c1 deny(no-approver)',
+      'turn t1 receiveToolResult(c1)',
+      'turn t1 finish()',
+    ])
+    expect(events.find(e => e.type === 'tool-result')).toMatchObject({
+      outcome: { ok: false, error: 'This call needs an approval, and nobody can approve it.' },
+    })
+  })
+
+  it('runs a deferred call when its result comes', async () => {
+    const { events } = await collect(
+      runAgentTurn(input, {}, {}, async function* (t) {
+        yield* t.toolCall('c1', 'read', {}, { defer: true })
+        yield* t.toolResult('c1', { ok: true, value: 'x' })
+      }),
+    )
+    expect(transitions(events)).toContain('tool-call c1 run()')
+  })
+
   it('fails the turn when the body throws', async () => {
     const turn = new TurnMachine()
     const { events, result } = await collect(
