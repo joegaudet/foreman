@@ -15,6 +15,9 @@ a browser.
 - `decideApproval`: the policy of a tool (`auto`, `ask` or `deny`) with argument rules.
 - `Budget`: token, cost, step and time limits for a session or a user. `costOf` gives the
   cost of a request from a `ModelPrice`.
+- `MODEL_PRICES` and `priceOf`: the list prices of known models (ADR 0066). See "Cost".
+- `TurnTracer` and `GEN_AI`: the tracer seam of the turn runner and the names of the
+  OpenTelemetry GenAI attributes (ADR 0065). See "Spans".
 - `buildRequest`: the context builder and the prompt cache layout.
 - `compactHistory` and `providerSummarizer`: rolling summaries of old turns.
 - `trimOutput`, `MemoryOutputStore` and the `fetch_output` tool: trimmed tool output with a
@@ -70,6 +73,40 @@ starts. A step with no tool call sends `finish`.
 
 The signal sends `cancel` to the turn and to each open tool call. A time limit or an error
 sends `fail`. A rate-limit error before the first token waits and tries again.
+
+## Cost
+
+Each `usage` event has the cost of its request in `costUsd`. The `price` of the config gives
+the price of the model. Without `price`, the runner uses `priceOf(model)`: the entry of the
+model in `MODEL_PRICES`, or of the longest id of the table that is a part of the model id
+(`anthropic.claude-opus-5-5`, `claude-sonnet-4-6-20260101`). An unknown model costs 0.
+`price: null` turns the cost off.
+
+`MODEL_PRICES` has the list prices of the Anthropic first-party API in US dollars for one
+million tokens, as known on 2026-12-04, with the price of the 5-minute cache write. It has no
+entry for other providers. Give your own prices with `price`, or with your own table:
+
+```ts
+const prices = { ...MODEL_PRICES, 'gpt-x': { input: 1, output: 4, cacheRead: 0.25 } }
+new LoopAgent({ name, provider, model, price: priceOf(model, prices) })
+```
+
+## Spans
+
+Give `tracer` (a `TurnTracer`) in the run options, and the runner makes one span for each
+request to the model and one span for each tool run:
+
+- `chat <model>`, kind `client`: `gen_ai.operation.name`, `gen_ai.provider.name` (the name of
+  the provider), `gen_ai.request.model`, `gen_ai.request.max_tokens`,
+  `gen_ai.request.temperature`, `gen_ai.agent.name`, then `gen_ai.usage.input_tokens`,
+  `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`,
+  `gen_ai.usage.cache_creation.input_tokens`, `foreman.cost_usd` and
+  `gen_ai.response.finish_reasons`. A retry is a new span.
+- `execute_tool <tool>`, kind `internal`: `gen_ai.tool.name`, `gen_ai.tool.call.id` and
+  `gen_ai.tool.type`.
+
+A failed request or tool marks its span with `fail(message)`. Core has no OpenTelemetry
+dependency; `@foreman-ts/server` makes a `TurnTracer` from an OpenTelemetry tracer.
 
 ## The prompt cache layout
 

@@ -43,6 +43,18 @@ class EngineTest < Minitest::Test
     assert_kind_of Foreman::Harness::Api, Foreman::Rails.api
   end
 
+  def test_the_tracer_of_the_configuration_gets_a_span_for_each_request
+    spans = []
+    tracer = Object.new
+    tracer.define_singleton_method(:in_span) do |name, attributes:, kind:, &block|
+      spans << [name, kind]
+      block.call(Foreman::Harness::Telemetry::NoSpan.new)
+    end
+    reset_foreman { |config| config.tracer = tracer }
+    request("GET", "/foreman/sessions")
+    assert_equal [["GET /foreman/sessions", :server]], spans
+  end
+
   def test_configure_needs_authenticate
     Foreman::Rails.reset!
     error = assert_raises(RuntimeError) { Foreman::Rails.api }

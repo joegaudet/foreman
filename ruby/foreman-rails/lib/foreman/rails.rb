@@ -54,7 +54,8 @@ module Foreman
 
           Harness::Api.new(resources: resources, authenticate: config.authenticate, authorize: authorize,
                            rate_limiter: config.rate_limiter || Harness::RateLimiter.new, run_turn: config.run_turn,
-                           on_answer: config.on_answer, on_error: config.on_error, bridge: bridge)
+                           on_answer: config.on_answer, on_error: config.on_error, bridge: bridge,
+                           tracer: config.tracer)
         end
       end
 

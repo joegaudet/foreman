@@ -21,10 +21,15 @@ import type {
 } from '@foreman-ts/protocol'
 import { ResourceError } from '@foreman-ts/registry'
 import type { AnyRecord, RecordOf, Registry, Resources } from '@foreman-ts/registry'
-import type { AgentEvent, Tool } from '@foreman-ts/core'
+import { GEN_AI, GEN_AI_OPERATIONS, MODEL_PRICES, costOf, priceOf } from '@foreman-ts/core'
+import type { AgentEvent, PriceTable, Tool, TokenUsage, TurnTracer } from '@foreman-ts/core'
+import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
+import type { Span, Tracer } from '@opentelemetry/api'
 import type { ClientToolResult, DovetailBridge } from './bridge'
 import { messageOf, providerHistory } from './core'
 import type { AgentFactory } from './core'
+import type { CostTracker } from './costs'
+import { defaultTracer, otelAttributes, turnTracer } from './telemetry'
 import { callConfiguredWebhook } from './webhook'
 import type { WebhookSettings } from './webhook'
 import type { Vault } from './vault'
@@ -62,7 +67,10 @@ export interface TurnRun {
   text(delta: string): Promise<void>
   /** Runs a tool with its approval policy, where the tool runs (ADR 0008). */
   callTool(call: ToolCallRequest): Promise<ToolOutcome>
-  /** Adds the token counts and the cost of one model request to the turn. */
+  /**
+   * Adds the token counts and the cost of one model request to the turn. Without a cost, the
+   * server takes the price of the model of the agent from its price table (ADR 0066).
+   */
   addUsage(usage: Partial<Usage>, costUsd?: number): Promise<void>
 }
 
@@ -94,7 +102,26 @@ export interface RuntimeOptions {
   webhooks?: WebhookSettings
   /** The wait for a client tool result. Default 60000 ms. */
   clientToolTimeoutMs?: number
+  /** The OpenTelemetry tracer of the spans (ADR 0065). Default: the global tracer. */
+  tracer?: Tracer
+  /** Gets the usage and the cost of each model request (ADR 0066). */
+  costs?: CostTracker
+  /** The prices of the `runTurn` seam when a run gives no cost. Default: `MODEL_PRICES`. */
+  prices?: PriceTable
   onError?(error: unknown): void
+}
+
+/** What the run of a turn knows besides the resources. */
+interface RunContext {
+  sessionId: string
+  turn: RecordOf<'turn'>
+  agent: RecordOf<'agent'>
+  machine: TurnMachine
+  signal: AbortSignal
+  /** The principal that started the turn, or null. */
+  user: string | null
+  span: Span
+  tracer: TurnTracer
 }
 
 interface Live {
@@ -157,6 +184,7 @@ export class SessionRuntime {
     for (const turn of live.turns.values()) turn.abort.abort()
     await Promise.allSettled([...live.turns.values()].map(turn => turn.done))
     this.#live.delete(sessionId)
+    this.#options.costs?.forgetSession(sessionId)
   }
 
   /** Stops the agent turns of a session (the `stop` event). */
@@ -170,7 +198,11 @@ export class SessionRuntime {
    * Starts an agent turn: the session machine gives the turn to the agent, then the run goes
    * on in the background. The promise of the run is in `settled(turnId)`.
    */
-  async startAgentTurn(turn: RecordOf<'turn'>, sessionId: string): Promise<void> {
+  async startAgentTurn(
+    turn: RecordOf<'turn'>,
+    sessionId: string,
+    user: string | null = null,
+  ): Promise<void> {
     const live = this.#liveOf(sessionId)
     const agent = await this.#options.registry.get('agent', turn.attributes.authorId)
     if (agent === null)
@@ -186,7 +218,7 @@ export class SessionRuntime {
     const abort = new AbortController()
     const entry = { machine, abort, done: Promise.resolve() }
     live.turns.set(turn.id, entry)
-    entry.done = this.#run(sessionId, turn, agent, machine, abort.signal).finally(() =>
+    entry.done = this.#traced(sessionId, turn, agent, machine, abort.signal, user).finally(() =>
       live.turns.delete(turn.id),
     )
   }
@@ -221,17 +253,94 @@ export class SessionRuntime {
     return answered
   }
 
-  async #run(
+  /** Runs a turn in its `invoke_agent` span (ADR 0065). */
+  async #traced(
     sessionId: string,
     turn: RecordOf<'turn'>,
     agent: RecordOf<'agent'>,
     machine: TurnMachine,
     signal: AbortSignal,
+    user: string | null,
   ): Promise<void> {
+    const tracer = this.#options.tracer ?? defaultTracer()
+    const model = agent.attributes.model
+    const span = tracer.startSpan(`${GEN_AI_OPERATIONS.invokeAgent} ${agent.attributes.name}`, {
+      kind: SpanKind.INTERNAL,
+      attributes: otelAttributes({
+        [GEN_AI.operationName]: GEN_AI_OPERATIONS.invokeAgent,
+        [GEN_AI.agentName]: agent.attributes.name,
+        [GEN_AI.agentId]: agent.id,
+        [GEN_AI.conversationId]: sessionId,
+        [GEN_AI.turnId]: turn.id,
+        ...(model === null ? {} : { [GEN_AI.requestModel]: model }),
+      }),
+    })
+    const context: RunContext = {
+      sessionId,
+      turn,
+      agent,
+      machine,
+      signal,
+      user,
+      span,
+      tracer: turnTracer(tracer, span, { [GEN_AI.conversationId]: sessionId }),
+    }
+    try {
+      await this.#run(context)
+    } finally {
+      const record = await this.#resources.get('turn', turn.id)
+      if (record !== null) {
+        const { usage, costUsd } = record.attributes
+        span.setAttributes({
+          [GEN_AI.usageInputTokens]: usage.inputTokens,
+          [GEN_AI.usageOutputTokens]: usage.outputTokens,
+          [GEN_AI.usageCacheReadTokens]: usage.cacheReadTokens,
+          [GEN_AI.usageCacheCreationTokens]: usage.cacheWriteTokens,
+          [GEN_AI.costUsd]: costUsd,
+        })
+      }
+      span.setAttribute(GEN_AI.turnState, machine.state.value)
+      if (machine.state.value === 'error')
+        span.setStatus({
+          code: SpanStatusCode.ERROR,
+          message: machine.error ?? 'The turn failed.',
+        })
+      span.end()
+    }
+  }
+
+  /** Adds the usage of one model request to the turn, to the clients and to the cost tracker. */
+  async #addUsage(context: RunContext, usage: TokenUsage, costUsd: number): Promise<void> {
+    const { sessionId, turn, agent, user } = context
+    const current = await this.#resources.find('turn', turn.id)
+    const before = current.attributes.usage
+    const changed = await this.#resources.patch('turn', turn.id, {
+      usage: {
+        inputTokens: before.inputTokens + usage.inputTokens,
+        outputTokens: before.outputTokens + usage.outputTokens,
+        cacheReadTokens: before.cacheReadTokens + (usage.cacheReadTokens ?? 0),
+        cacheWriteTokens: before.cacheWriteTokens + (usage.cacheWriteTokens ?? 0),
+      },
+      costUsd: current.attributes.costUsd + costUsd,
+    })
+    this.#publish(changed, sessionId)
+    this.#options.costs?.add({
+      session: sessionId,
+      turn: turn.id,
+      agent: agent.id,
+      user,
+      model: agent.attributes.model,
+      usage,
+      costUsd,
+    })
+  }
+
+  async #run(context: RunContext): Promise<void> {
+    const { sessionId, turn, agent, machine, signal } = context
     const turnEvent = (event: TurnEventName, args: JsonValue[] = []) =>
       this.#machineEvent(sessionId, { machine: 'turn', id: turn.id, event }, machine, args)
     const agents = this.#options.agents
-    if (agents !== undefined) return this.#runAgent(agents, sessionId, turn, agent, machine, signal)
+    if (agents !== undefined) return this.#runAgent(agents, context)
     let assistant: RecordOf<'message'> | null = null
     let text = ''
     try {
@@ -263,20 +372,16 @@ export class SessionRuntime {
             text: delta,
           })
         },
-        callTool: call => this.#callTool(sessionId, turn.id, machine, call, signal),
-        addUsage: async (usage, costUsd = 0) => {
-          const current = await this.#resources.find('turn', turn.id)
-          const before = current.attributes.usage
-          const changed = await this.#resources.patch('turn', turn.id, {
-            usage: {
-              inputTokens: before.inputTokens + (usage.inputTokens ?? 0),
-              outputTokens: before.outputTokens + (usage.outputTokens ?? 0),
-              cacheReadTokens: before.cacheReadTokens + (usage.cacheReadTokens ?? 0),
-              cacheWriteTokens: before.cacheWriteTokens + (usage.cacheWriteTokens ?? 0),
-            },
-            costUsd: current.attributes.costUsd + costUsd,
-          })
-          this.#publish(changed, sessionId)
+        callTool: call => this.#callTool(context, call),
+        addUsage: async (partial, costUsd) => {
+          const usage: TokenUsage = {
+            inputTokens: partial.inputTokens ?? 0,
+            outputTokens: partial.outputTokens ?? 0,
+            cacheReadTokens: partial.cacheReadTokens ?? 0,
+            cacheWriteTokens: partial.cacheWriteTokens ?? 0,
+          }
+          const price = priceOf(agent.attributes.model ?? '', this.#options.prices ?? MODEL_PRICES)
+          await this.#addUsage(context, usage, costUsd ?? (price ? costOf(price, usage) : 0))
         },
       }
       await runTurn(run)
@@ -311,14 +416,8 @@ export class SessionRuntime {
   }
 
   /** Runs an agent turn on the core Agent of the agent (ADR 0027). */
-  async #runAgent(
-    agents: AgentFactory,
-    sessionId: string,
-    turn: RecordOf<'turn'>,
-    record: RecordOf<'agent'>,
-    machine: TurnMachine,
-    signal: AbortSignal,
-  ): Promise<void> {
+  async #runAgent(agents: AgentFactory, context: RunContext): Promise<void> {
+    const { sessionId, turn, agent: record, machine, signal } = context
     // A provider can give the same tool-call id in two turns, so the resource id has the turn.
     const callId = (coreId: string) => `${turn.id}-${coreId}`
     const turnTarget = (event: TurnEventName): MachineTarget => ({
@@ -354,6 +453,7 @@ export class SessionRuntime {
         {
           signal,
           turn: machine,
+          tracer: context.tracer,
           approve: async (request, approvalSignal) => {
             const answer = await this.#waitForApproval(
               sessionId,
@@ -366,8 +466,7 @@ export class SessionRuntime {
           },
         },
       )
-      for await (const event of events)
-        await this.#agentEvent(sessionId, turn, event, machine, callId, texts)
+      for await (const event of events) await this.#agentEvent(context, event, callId, texts)
     } catch (error) {
       if (!signal.aborted) this.#options.onError?.(error)
       if (signal.aborted && machine.can.cancel)
@@ -395,13 +494,12 @@ export class SessionRuntime {
 
   /** Keeps one event of a core Agent in the store, and sends it to the clients. */
   async #agentEvent(
-    sessionId: string,
-    turn: RecordOf<'turn'>,
+    context: RunContext,
     event: AgentEvent,
-    machine: TurnMachine,
     callId: (coreId: string) => string,
     texts: Map<string, string>,
   ): Promise<void> {
+    const { sessionId, turn, machine } = context
     switch (event.type) {
       case 'machine': {
         if (event.machine === 'turn') {
@@ -470,21 +568,9 @@ export class SessionRuntime {
         await this.#putMessage(sessionId, turn.id, event.id, role, parts)
         return
       }
-      case 'usage': {
-        const current = await this.#resources.find('turn', turn.id)
-        const before = current.attributes.usage
-        const changed = await this.#resources.patch('turn', turn.id, {
-          usage: {
-            inputTokens: before.inputTokens + event.usage.inputTokens,
-            outputTokens: before.outputTokens + event.usage.outputTokens,
-            cacheReadTokens: before.cacheReadTokens + (event.usage.cacheReadTokens ?? 0),
-            cacheWriteTokens: before.cacheWriteTokens + (event.usage.cacheWriteTokens ?? 0),
-          },
-          costUsd: current.attributes.costUsd + event.costUsd,
-        })
-        this.#publish(changed, sessionId)
+      case 'usage':
+        await this.#addUsage(context, event.usage, event.costUsd)
         return
-      }
       default:
         // `approval` (the approve hook handles it), `summary`, `retry` and `done` need no
         // change of the store.
@@ -542,13 +628,9 @@ export class SessionRuntime {
       : tools.filter(tool => named.includes(tool.id))
   }
 
-  async #callTool(
-    sessionId: string,
-    turnId: string,
-    turnMachine: TurnMachine,
-    call: ToolCallRequest,
-    signal: AbortSignal,
-  ): Promise<ToolOutcome> {
+  async #callTool(context: RunContext, call: ToolCallRequest): Promise<ToolOutcome> {
+    const { sessionId, machine: turnMachine, signal } = context
+    const turnId = context.turn.id
     const tool = await this.#options.registry.findByName('tool', call.name)
     let record = await this.#resources.insert('tool-call', {
       attributes: { name: call.name, arguments: call.arguments },
@@ -595,7 +677,19 @@ export class SessionRuntime {
           await callEvent('deny', [reason])
           outcome = { toolCall: id, ok: false, error: reason, denied: true }
         } else {
+          const span = context.tracer.startSpan(`${GEN_AI_OPERATIONS.executeTool} ${call.name}`, {
+            kind: 'internal',
+            attributes: {
+              [GEN_AI.operationName]: GEN_AI_OPERATIONS.executeTool,
+              [GEN_AI.toolName]: call.name,
+              [GEN_AI.toolCallId]: id,
+              [GEN_AI.toolType]: 'function',
+              'foreman.tool.execution': tool.attributes.execution,
+            },
+          })
           const result = await this.#execute(sessionId, turnId, id, tool, call, signal)
+          if (!result.ok) span.fail(result.error.message)
+          span.end()
           if (result.ok) {
             await callEvent('succeed')
             outcome = { toolCall: id, ok: true, result: result.result }

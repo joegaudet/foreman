@@ -40,6 +40,7 @@ bin/rails db:migrate
 | `on_answer`, `on_error` | `on_answer(approval, approved)` and `on_error(error)`.                                                                                     |
 | `store`                 | Another record store. Default: the ActiveRecord store.                                                                                     |
 | `install_dovetail`      | False to keep the Dovetail hooks of the host. Default: true.                                                                               |
+| `tracer`                | An OpenTelemetry tracer, as `OpenTelemetry.tracer_provider.tracer("foreman-rails")`. See the spans in the README of `foreman-harness`.     |
 
 ## Dovetail
 
