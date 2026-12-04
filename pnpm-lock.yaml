@@ -529,6 +529,9 @@ importers:
       '@foreman-ts/core':
         specifier: workspace:*
         version: link:../core
+      '@foreman-ts/evals':
+        specifier: workspace:*
+        version: link:../evals
       '@foreman-ts/livery':
         specifier: workspace:*
         version: link:../livery
