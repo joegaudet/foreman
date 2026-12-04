@@ -6,6 +6,8 @@
 #
 #   --dry-run    show the commands, and run none of them
 #
+# 0. The release check (scripts/release-check.mjs, ADR 0190) stops the run while a published
+#    package needs the vendor link of Dovetail. A dry run only shows the problems.
 # 1. The oss-release skill merges the PR of feat/joe/foreman-v1 and releases the packages.
 # 2. The PRs of feat/joe/foreman in the site repo and the Jig repo are merged (the gem, the
 #    Workbench card and the link to the Foreman stories).
@@ -32,11 +34,25 @@ run() {
   [ -n "$DRY" ] || bash -c "$1"
 }
 
+say "Release check"
+echo "+ node $FOREMAN/scripts/release-check.mjs $FOREMAN"
+if ! node "$FOREMAN/scripts/release-check.mjs" "$FOREMAN"; then
+  [ -n "$DRY" ] || exit 1
+  echo "! a real run stops here"
+fi
+# The PRs of the site repo and the Jig repo belong to joegaudet, not the active gh account.
+if [ -z "$DRY" ]; then
+  GH_TOKEN=$(gh auth token --user joegaudet)
+  export GH_TOKEN
+fi
+
 say "Release Foreman"
 run "cd $FOREMAN && bash ~/.claude/skills/oss-release/release.sh --merge feat/joe/foreman-v1"
 
 say "Merge the Workbench PRs"
 for repo in joegaudet/joegaudet.github.io joegaudet/jig; do
+  # The PRs are drafts: mark them ready first.
+  run "gh pr ready feat/joe/foreman --repo $repo"
   run "gh pr merge feat/joe/foreman --repo $repo --squash --delete-branch"
 done
 

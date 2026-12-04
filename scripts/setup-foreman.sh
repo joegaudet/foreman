@@ -10,9 +10,11 @@
 # 1. Make sure that you are logged in to npm and that the npm org `foreman-ts` exists. npm has
 #    no command that makes an org, so the script stops and gives you the page to do it.
 # 2. For each public package in packages/, add a trusted publisher: GitHub Actions in
-#    joegaudet/foreman, with the workflow file. A package that is not on npm yet gets its
-#    trusted publisher after its first release; run the script again then.
-# 3. Show the pages for the trusted publishers of the gems and of the PyPI package.
+#    joegaudet/foreman, with the workflow file. npm cannot trust a package that is not on npm
+#    yet. The oss-release skill publishes such a package from your machine and then trusts it,
+#    so this step is only for a package that it did not trust.
+# 3. Show the pages for the trusted publishers of the gems and of the PyPI package, and the
+#    settings of the repository that the release and the site need.
 #
 # This script does not publish, tag or merge.
 set -euo pipefail
@@ -21,6 +23,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 REPO=joegaudet/foreman
 ORG=foreman-ts
 WORKFLOW=release.yml
+# The environment of the PyPI job in release.yml.
+PYPI_ENVIRONMENT=pypi
 DRY=""
 
 while [ $# -gt 0 ]; do
@@ -70,11 +74,19 @@ for name in $(packages); do
     echo "- $name is not on npm yet. Run this script again after the first release."
     continue
   fi
-  run npm trust github "$name" --repo "$REPO" --file "$WORKFLOW" --yes
+  # Not piped: npm asks for 2FA on the TTY. E409 means that the package is already trusted.
+  run npx -y npm@latest trust github "$name" --repo "$REPO" --file "$WORKFLOW" --allow-publish --yes ||
+    echo "- npm trust failed for $name (E409 above means that it is already trusted)"
 done
 
 say "Trusted publishing for the gems and the PyPI package"
 echo "- foreman-harness: https://rubygems.org/profile/oidc/pending_trusted_publishers"
 echo "- foreman-rails:   https://rubygems.org/profile/oidc/pending_trusted_publishers"
-echo "- foreman-fastapi: https://pypi.org/manage/account/publishing/"
+echo "- foreman-fastapi: https://pypi.org/manage/account/publishing/ (environment $PYPI_ENVIRONMENT)"
 echo "Use the repository $REPO and the workflow $WORKFLOW on each page."
+echo "For the first push of a gem through a pending publisher, set the repository variable"
+echo "RUBYGEMS_OWNER_ID to the ID of your RubyGems account:"
+echo "  gh variable set RUBYGEMS_OWNER_ID --repo $REPO --body <id>"
+
+say "The site"
+echo "- Set the Pages source to GitHub Actions: https://github.com/$REPO/settings/pages"

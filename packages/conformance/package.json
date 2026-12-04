@@ -35,7 +35,8 @@
     "ruby/lib",
     "python/foreman_conformance",
     "CHANGELOG.md",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "sideEffects": [
     "./dist/cli.js"
