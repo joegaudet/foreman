@@ -271,12 +271,33 @@ importers:
       '@embroider/vite':
         specifier: ^1.8.1
         version: 1.8.3(@babel/core@7.29.17)(@embroider/core@4.6.11(@glint/template@1.11.1))(@glint/template@1.11.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1))
+      '@foreman-ts/core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@foreman-ts/ember':
+        specifier: workspace:*
+        version: link:../packages/ember
+      '@foreman-ts/evals':
+        specifier: workspace:*
+        version: link:../packages/evals
+      '@foreman-ts/livery':
+        specifier: workspace:*
+        version: link:../packages/livery
       '@foreman-ts/protocol':
         specifier: workspace:*
         version: link:../packages/protocol
+      '@foreman-ts/provider-anthropic':
+        specifier: workspace:*
+        version: link:../packages/provider-anthropic
+      '@foreman-ts/provider-openai':
+        specifier: workspace:*
+        version: link:../packages/provider-openai
       '@foreman-ts/test-support':
         specifier: workspace:*
         version: link:../packages/test-support
+      '@foreman-ts/voice':
+        specifier: workspace:*
+        version: link:../packages/voice
       '@glimmer/component':
         specifier: ^2.2.1
         version: 2.2.1

@@ -17,6 +17,7 @@ export default tseslint.config(
       '**/*.d.ts',
       '.vendor/**',
       'docs/**',
+      'scripts/workbench-footer/**',
       'packages/conformance/ruby/**',
       'packages/conformance/python/**',
       'test-app/config/**',

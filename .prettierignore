@@ -12,6 +12,10 @@ docs-app/dist/
 docs/site/guide/
 docs/site/stories/
 docs/site/404.html
+docs/site/joinery/
+# The Workbench footer kit and its written copy (scripts/workbench-footer/README.md).
+scripts/workbench-footer/
+docs/site/workbench-footer.css
 patches/
 # The Ruby and Python code of the conformance suite have their own style.
 packages/conformance/ruby/
