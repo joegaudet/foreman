@@ -34,7 +34,8 @@ process and session open between turns (ADR 0153, ADR 0157).
   process after the turn. With `keepSession: true`, the next turns use the same session and
   send only the last user message. Then make one `AcpAgent` for each Foreman session, and call
   `agent.close()` when that session ends. One `AcpAgent` has one session and runs one turn at a
-  time.
+  time. `perSession` is true with `keepSession`, so the Node server does this for you: it
+  keeps one agent for each session and closes it with the session (ADR 0195).
 - **Stop.** The signal sends `session/cancel` and closes the session. The process stops after
   `cancelGraceMs` (default 2000 ms). An error also closes the session. The next turn then
   starts a new process.

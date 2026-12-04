@@ -211,7 +211,7 @@ module Foreman
         size = query["page[size]"]
         unless size.nil? || (/\A\d+\z/.match?(size) && (1..MAX_PAGE_SIZE).cover?(size.to_i))
           return problem("bad-request", "page[size] must be a whole number from 1 to #{MAX_PAGE_SIZE}.",
-                         { "parameter" => "/page[size]" })
+                         { "parameter" => "page[size]" })
         end
 
         records, cursor = @resources.page(type, filter, after: query["page[after]"], limit: size&.to_i)

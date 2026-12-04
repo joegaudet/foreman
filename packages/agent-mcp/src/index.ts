@@ -14,6 +14,7 @@ export type {
   McpTool,
   McpToolHandler,
   McpToolResult,
+  StdioTransportFactory,
 } from './client'
 export { agentMcpServer } from './server'
 export type {

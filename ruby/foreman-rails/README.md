@@ -21,12 +21,29 @@ mount Foreman::Rails::Engine => "/foreman"
 mount ActionCable.server => "/cable" # Dovetail::Channel of dovetail-rails
 ```
 
-Then copy the migration of the `foreman_records` table and run it:
+Then copy the migrations and run them:
 
 ```bash
 bin/rails foreman:install:migrations
 bin/rails db:migrate
 ```
+
+There are two migrations: `CreateForemanRecords` (the `foreman_records` table, one JSON row for
+each resource) and `CreateForemanLinks` (the `foreman_links` table, one row for each related
+id, so that a list filters in SQL). An app that installed the migrations before
+`CreateForemanLinks` must run `bin/rails foreman:install:migrations` again (ADR 0132).
+
+## Lists and pages
+
+A list (`GET /foreman/<type>s`) takes the `filter[<relationship>]=<id>` parameters, and the page
+parameters of ADR 0132:
+
+- `page[size]`: 1 to 1000. Another value gets 400 `bad-request` with the source
+  `{ "parameter": "page[size]" }`.
+- `page[after]`: the cursor of the page before. When more records exist, the answer has
+  `links.next`, with the filters and the page parameters.
+
+A list with no page parameters has each resource.
 
 ## The options
 

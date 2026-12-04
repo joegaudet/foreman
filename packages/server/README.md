@@ -68,7 +68,11 @@ A list takes `filter[<relationship>]=<id>`, as `GET /foreman/turns?filter[sessio
 ## The run of a turn
 
 The `agents` option runs each agent turn on the turn runner of `@foreman-ts/core` (ADR 0027).
-It gives the core `Agent` of an agent resource. `loopAgents` makes a `LoopAgent` with the
+It gives the core `Agent` of an agent resource. An agent with `perSession: true` (as an `AcpAgent`
+with `keepSession`) serves all the turns of one session: the factory runs one time for each
+session, and the server calls `close()` of the agent when the session is deleted or at
+`close()` of the server (ADR 0195). A tool call of the `runTurn` seam gets the argument check
+of ADR 0110 before its approval (ADR 0193). `loopAgents` makes a `LoopAgent` with the
 provider of the agent and the secret of its `credentialRef`:
 
 ```ts

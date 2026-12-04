@@ -275,6 +275,43 @@ describe('the tool router', () => {
     expect(await attributes(server, `/foreman/turns/${turn}`)).toMatchObject({ state: 'done' })
   })
 
+  it('checks the arguments against the schema before the approval (ADR 0110, ADR 0193)', async () => {
+    const outcomes: ToolOutcome[] = []
+    let runs = 0
+    const server = testServer({
+      tools: {
+        search: () => {
+          runs += 1
+          return 'found'
+        },
+      },
+      runTurn: async run => {
+        outcomes.push(await run.callTool({ name: 'search', arguments: { q: 7 } }))
+      },
+    })
+    const { lines } = record(server)
+    const inputSchema = {
+      type: 'object',
+      properties: { q: { type: 'string' } },
+      required: ['q'],
+    }
+    const { turn } = await agentTurn(server, {
+      tools: [{ name: 'search', approval: 'ask', inputSchema }],
+    })
+    await server.runtime.settled(turn)
+    const error =
+      'The arguments of the tool search are not valid: /q must be string. Correct the arguments and call the tool again.'
+    expect(outcomes).toEqual([{ toolCall: expect.any(String), ok: false, error }])
+    expect(runs).toBe(0)
+    expect(lines()).not.toContain('notification approval-needed')
+    expect(lines()).toEqual(
+      expect.arrayContaining(['tool-call run', `tool-call fail ${JSON.stringify([error])}`]),
+    )
+    expect(await send(server, 'GET', '/foreman/tool-calls')).toMatchObject({
+      body: { data: [{ attributes: { state: 'failed', error } }] },
+    })
+  })
+
   it('asks for approval, and runs the tool when the user approves', async () => {
     const outcomes: ToolOutcome[] = []
     const server = testServer({
