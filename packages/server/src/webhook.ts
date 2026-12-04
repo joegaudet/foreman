@@ -1,8 +1,11 @@
 // Webhook calls (ADR 0008, ADR 0009). The server sends a signed POST to the URL of a webhook
 // tool or a hook. The signature is HMAC-SHA256 of the time and the body. An allow list of hosts
 // protects against SSRF: the server sends no request to a host that is not on the list, and it
-// does not follow a redirect.
+// does not follow a redirect. A host that resolves to a private, loopback or link-local address
+// is refused, unless `allowPrivate` (ADR 0108).
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { lookup as dnsLookup } from 'node:dns/promises'
+import { BlockList, isIP } from 'node:net'
 import type { JsonValue } from '@foreman-ts/protocol'
 
 export class WebhookError extends Error {
@@ -65,6 +68,61 @@ export function isAllowedHost(host: string, allow: readonly string[]): boolean {
   })
 }
 
+/** Gives the addresses of a host name, or [] when it does not resolve. Tests give a fake. */
+export type WebhookLookup = (host: string) => Promise<string[]>
+
+const systemLookup: WebhookLookup = async host => {
+  try {
+    return (await dnsLookup(host, { all: true })).map(entry => entry.address)
+  } catch {
+    return []
+  }
+}
+
+/** The address ranges that a webhook never calls (ADR 0108). The same list in each language. */
+const PRIVATE = new BlockList()
+for (const [network, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+] as const)
+  PRIVATE.addSubnet(network, prefix, 'ipv4')
+for (const [network, prefix] of [
+  ['::', 128],
+  ['::1', 128],
+  ['fc00::', 7],
+  ['fe80::', 10],
+] as const)
+  PRIVATE.addSubnet(network, prefix, 'ipv6')
+
+/**
+ * True when the address is in a private, loopback, link-local or unspecified range. An
+ * IPv4-mapped IPv6 address counts as its IPv4 address.
+ */
+export function isPrivateAddress(address: string): boolean {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1]
+  const plain = mapped ?? address.replace(/%.*$/, '')
+  const family = isIP(plain)
+  return family !== 0 && PRIVATE.check(plain, family === 4 ? 'ipv4' : 'ipv6')
+}
+
+// shortcut: the check resolves the host, and `fetch` resolves it again, so a DNS answer that
+// changes between the two (rebinding) is not seen. Pin the address in the connection to close
+// it (ADR 0108).
+async function checkAddresses(host: string, lookup: WebhookLookup): Promise<void> {
+  const bare = host.replace(/^\[|\]$/g, '')
+  const addresses = isIP(bare) === 0 ? await lookup(bare) : [bare]
+  if (addresses.length === 0) throw new WebhookError(`The host ${host} does not resolve.`)
+  if (addresses.some(isPrivateAddress))
+    throw new WebhookError(
+      `The host ${host} resolves to a private, loopback or link-local address.`,
+    )
+}
+
 export interface WebhookCall {
   url: string
   body: JsonValue
@@ -74,7 +132,11 @@ export interface WebhookCall {
   allow: readonly string[]
   /** Allows `http:` URLs. Default false: only `https:`. */
   allowHttp?: boolean
+  /** Allows a host on a private address. For local development only. Default false. */
+  allowPrivate?: boolean
   fetch?: WebhookFetch
+  /** Resolves a host name. Default: the DNS of the system. */
+  lookup?: WebhookLookup
   /** Default 10000 ms. */
   timeoutMs?: number
   /** The largest answer, in bytes. Default 1 MiB. */
@@ -103,6 +165,7 @@ function checkUrl(call: WebhookCall): URL {
 /** Sends a signed POST with the JSON `body`, and gives the JSON answer. */
 export async function callWebhook(call: WebhookCall): Promise<JsonValue> {
   const url = checkUrl(call)
+  if (call.allowPrivate !== true) await checkAddresses(url.hostname, call.lookup ?? systemLookup)
   const body = JSON.stringify(call.body)
   const now = call.now ?? (() => Date.now())
   const fetch: WebhookFetch = call.fetch ?? ((target, init) => globalThis.fetch(target, init))
@@ -143,7 +206,10 @@ export interface WebhookSettings {
   /** The hosts that the server can call (ADR 0009). */
   allow: readonly string[]
   allowHttp?: boolean
+  /** Allows a host on a private address (ADR 0108). For local development only. */
+  allowPrivate?: boolean
   fetch?: WebhookFetch
+  lookup?: WebhookLookup
   /** The credential reference of the HMAC secret, as `vault:webhook-secret`. */
   secretRef: string
   timeoutMs?: number
@@ -171,7 +237,9 @@ export async function callConfiguredWebhook(
     secret,
     allow: settings.allow,
     ...(settings.allowHttp === undefined ? {} : { allowHttp: settings.allowHttp }),
+    ...(settings.allowPrivate === undefined ? {} : { allowPrivate: settings.allowPrivate }),
     ...(settings.fetch === undefined ? {} : { fetch: settings.fetch }),
+    ...(settings.lookup === undefined ? {} : { lookup: settings.lookup }),
     ...(settings.timeoutMs === undefined ? {} : { timeoutMs: settings.timeoutMs }),
   })
 }

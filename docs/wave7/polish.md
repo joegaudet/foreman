@@ -9,3 +9,6 @@
   changes. A token stream does not list the hooks for each token.
 - [ADR 0107](../adr/0107-memory-tool-names.md): a registry tool `recall` or `remember` wins
   over the memory tool with that name, and the server reports it to `onError`.
+- [ADR 0108](../adr/0108-webhook-address-check.md): a webhook host that resolves to a private,
+  loopback or link-local address is refused in Node, Ruby and Python, with an injectable
+  resolver and `allowPrivate` for local development.

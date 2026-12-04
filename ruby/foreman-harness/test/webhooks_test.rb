@@ -16,8 +16,32 @@ class WebhooksTest < Minitest::Test
       @calls << { url: url, headers: headers, body: body }
       @answer
     end
-    H::Webhooks.new(allow: ["tools.example.com", "*.hooks.test"], secret: "s3cret", transport: transport,
-                    clock: -> { NOW }, **options)
+    H::Webhooks.new(allow: ["tools.example.com", "*.hooks.test", "127.0.0.1"], secret: "s3cret", transport: transport,
+                    clock: -> { NOW }, resolver: ->(_host) { ["93.184.216.34"] }, **options)
+  end
+
+  # ADR 0108: a host on the allow list that resolves to a private address is refused.
+  def test_a_call_refuses_a_host_that_resolves_to_a_private_address
+    ["10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.1", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1",
+     "0.0.0.0"].each do |address|
+      error = assert_raises(H::WebhookError) do
+        webhooks(resolver: ->(_) { ["93.184.216.34", address] }).call("https://tools.example.com/x", {})
+      end
+      assert_match(/private, loopback or link-local/, error.message)
+    end
+    assert_empty @calls
+  end
+
+  def test_a_call_refuses_a_private_ip_literal_and_a_host_that_does_not_resolve
+    assert_raises(H::WebhookError) { webhooks.call("https://127.0.0.1/x", {}) }
+    error = assert_raises(H::WebhookError) { webhooks(resolver: ->(_) { [] }).call("https://tools.example.com/x", {}) }
+    assert_match(/does not resolve/, error.message)
+    assert_empty @calls
+  end
+
+  def test_allow_private_lets_a_local_webhook_through
+    webhooks(allow_private: true, resolver: ->(_) { ["127.0.0.1"] }).call("https://tools.example.com/x", {})
+    assert_equal 1, @calls.length
   end
 
   def test_a_call_is_a_signed_post_of_json

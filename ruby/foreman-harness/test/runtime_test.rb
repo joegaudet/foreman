@@ -134,7 +134,8 @@ class RuntimeTest < Minitest::Test
 
   def test_a_webhook_tool_posts_the_arguments
     posted = []
-    webhooks = H::Webhooks.new(allow: ["tools.test"], secret: "s", transport: lambda { |url, _headers, body|
+    webhooks = H::Webhooks.new(allow: ["tools.test"], secret: "s", resolver: ->(_) { ["93.184.216.34"] },
+                               transport: lambda { |url, _headers, body|
       posted << [url, JSON.parse(body)]
       [200, '{"rows":2}']
     })

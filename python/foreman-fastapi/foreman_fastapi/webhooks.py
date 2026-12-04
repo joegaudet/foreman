@@ -4,13 +4,16 @@ The server sends a signed POST of JSON to the URL of a webhook tool or a hook. T
 `Foreman-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">` signs it. An allow
 list of hosts protects against SSRF: the server calls only a host on the list, only `https:`
 unless `allow_http`, never a URL with a user name or a password, and never follows a redirect.
-An answer must be 2xx JSON of 1 MiB or less.
+An answer must be 2xx JSON of 1 MiB or less. A host that resolves to a private, loopback or
+link-local address is refused, unless `allow_private` (ADR 0108).
 """
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -23,6 +26,42 @@ _SIGNATURE = re.compile(r"\At=(\d+),v1=([0-9a-f]{64})\Z")
 
 class WebhookError(Exception):
     pass
+
+
+# The address ranges that a webhook never calls (ADR 0108). The same list in each language.
+PRIVATE_RANGES = [
+    ipaddress.ip_network(range_)
+    for range_ in (
+        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+        "192.168.0.0/16", "::/128", "::1/128", "fc00::/7", "fe80::/10",
+    )
+]
+
+
+def resolve(host):
+    """The default resolver: the addresses of a host name, or [] when it does not resolve."""
+    try:
+        return sorted({info[4][0] for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)})
+    except OSError:
+        return []
+
+
+def _address(text):
+    try:
+        return ipaddress.ip_address(text.split("%")[0])
+    except ValueError:
+        return None
+
+
+def is_private_address(text):
+    """True when the address is in a private, loopback, link-local or unspecified range. An
+    IPv4-mapped IPv6 address counts as its IPv4 address."""
+    address = _address(text)
+    if address is None:
+        return False
+    if address.version == 6 and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return any(address in network for network in PRIVATE_RANGES if network.version == address.version)
 
 
 def _digest(secret, timestamp, body):
@@ -77,8 +116,12 @@ class Webhooks:
     (status, body bytes); the default uses urllib.
     """
 
-    def __init__(self, allow, secret, allow_http=False, transport=None, timeout=10, clock=time.time):
+    def __init__(self, allow, secret, allow_http=False, transport=None, timeout=10, clock=time.time, resolver=resolve, allow_private=False):
+        """`resolver(host)` gives the addresses of a host (tests give a fake). `allow_private`
+        lets a webhook on a private address through, for local development only."""
         self.allow = list(allow)
+        self._resolver = resolver
+        self._allow_private = allow_private
         self._secret = secret
         self._allow_http = allow_http
         self._transport = transport or urllib_transport
@@ -97,6 +140,18 @@ class Webhooks:
             raise WebhookError("A webhook URL must not hold a user name or a password.")
         if not host or not is_allowed_host(host, self.allow):
             raise WebhookError(f"The host {host} is not on the webhook allow list.")
+        if not self._allow_private:
+            self._check_addresses(host)
+
+    def _check_addresses(self, host):
+        # shortcut: the check resolves the host, and the transport resolves it again, so a DNS
+        # answer that changes between the two (rebinding) is not seen. Pin the address in the
+        # connection to close it (ADR 0108).
+        addresses = [host] if _address(host) is not None else list(self._resolver(host))
+        if not addresses:
+            raise WebhookError(f"The host {host} does not resolve.")
+        if any(is_private_address(address) for address in addresses):
+            raise WebhookError(f"The host {host} resolves to a private, loopback or link-local address.")
 
     def call(self, url, payload):
         """Sends a signed POST of `payload` as JSON, and gives the JSON answer."""

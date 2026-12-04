@@ -8,6 +8,10 @@ from foreman_fastapi.hooks import Hooks, hook_matches
 from foreman_fastapi.webhooks import WebhookError, Webhooks, is_allowed_host, sign, verify
 
 
+def PUBLIC(host):
+    return ["93.184.216.34"]
+
+
 def fake(status=200, body=b'{"ok": true}'):
     sent = []
 
@@ -37,7 +41,7 @@ class WebhooksTest(unittest.TestCase):
 
     def test_a_call_is_a_signed_post_of_json(self):
         transport, sent = fake()
-        hooks = Webhooks(allow=["h.test"], secret="s", transport=transport, clock=lambda: 1000.5)
+        hooks = Webhooks(resolver=PUBLIC, allow=["h.test"], secret="s", transport=transport, clock=lambda: 1000.5)
         self.assertEqual({"ok": True}, hooks.call("https://h.test/x", {"a": 1}))
         url, headers, data = sent[0]
         self.assertEqual("https://h.test/x", url)
@@ -46,23 +50,40 @@ class WebhooksTest(unittest.TestCase):
 
     def test_a_call_refuses_an_unsafe_url(self):
         transport, sent = fake()
-        hooks = Webhooks(allow=["h.test"], secret="s", transport=transport)
+        hooks = Webhooks(resolver=PUBLIC, allow=["h.test"], secret="s", transport=transport)
         for url in ("http://h.test/x", "https://user:pw@h.test/x", "https://other.test/x", "https://10.0.0.1/x", "not a url"):
             with self.assertRaises(WebhookError, msg=url):
                 hooks.call(url, {})
         self.assertEqual([], sent)
-        Webhooks(allow=["h.test"], secret="s", transport=transport, allow_http=True).call("http://h.test/x", {})
+        Webhooks(resolver=PUBLIC, allow=["h.test"], secret="s", transport=transport, allow_http=True).call("http://h.test/x", {})
+        self.assertEqual(1, len(sent))
+
+    def test_a_call_refuses_a_host_that_resolves_to_a_private_address(self):
+        # ADR 0108.
+        transport, sent = fake()
+        addresses = ["10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.1", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "0.0.0.0"]
+        for address in addresses:
+            hooks = Webhooks(allow=["h.test"], secret="s", transport=transport, resolver=lambda host, a=address: ["93.184.216.34", a])
+            with self.assertRaisesRegex(WebhookError, "private, loopback or link-local", msg=address):
+                hooks.call("https://h.test/x", {})
+        with self.assertRaisesRegex(WebhookError, "does not resolve"):
+            Webhooks(allow=["h.test"], secret="s", transport=transport, resolver=lambda host: []).call("https://h.test/x", {})
+        with self.assertRaises(WebhookError):
+            Webhooks(allow=["127.0.0.1"], secret="s", transport=transport, resolver=PUBLIC).call("https://127.0.0.1/x", {})
+        self.assertEqual([], sent)
+        local = Webhooks(allow=["h.test"], secret="s", transport=transport, resolver=lambda host: ["127.0.0.1"], allow_private=True)
+        local.call("https://h.test/x", {})
         self.assertEqual(1, len(sent))
 
     def test_a_call_refuses_a_bad_answer(self):
         for status, body in ((302, b"{}"), (500, b"{}"), (200, b"not json"), (200, b'"' + b"x" * (1024 * 1024) + b'"')):
             transport, _ = fake(status, body)
             with self.assertRaises(WebhookError, msg=status):
-                Webhooks(allow=["h.test"], secret="s", transport=transport).call("https://h.test/x", {})
+                Webhooks(resolver=PUBLIC, allow=["h.test"], secret="s", transport=transport).call("https://h.test/x", {})
 
     def test_a_call_needs_a_secret(self):
         with self.assertRaises(WebhookError):
-            Webhooks(allow=["h.test"], secret=None, transport=fake()[0]).call("https://h.test/x", {})
+            Webhooks(resolver=PUBLIC, allow=["h.test"], secret=None, transport=fake()[0]).call("https://h.test/x", {})
 
 
 class HooksTest(unittest.TestCase):

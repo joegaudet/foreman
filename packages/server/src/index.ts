@@ -18,10 +18,11 @@ export {
   callConfiguredWebhook,
   callWebhook,
   isAllowedHost,
+  isPrivateAddress,
   signWebhook,
   verifyWebhookSignature,
 } from './webhook'
-export type { WebhookCall, WebhookFetch, WebhookSettings } from './webhook'
+export type { WebhookCall, WebhookFetch, WebhookLookup, WebhookSettings } from './webhook'
 export { EVENT_TYPE, DovetailBridge, sessionOfRoom, sessionRoom } from './bridge'
 export type { BridgeOptions, ClientToolResult, ServerEventBody } from './bridge'
 export { foremanRoutes } from './http'

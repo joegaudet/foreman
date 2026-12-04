@@ -17,6 +17,8 @@ function fakeFetch(answer: () => Response = () => Response.json({ ok: true })) {
 }
 
 const NOW = 1_800_000_000_000
+/** A resolver that gives a public address (ADR 0108). */
+const lookup = async () => ['93.184.216.34']
 
 describe('webhook signatures', () => {
   it('signs the time and the body with HMAC-SHA256', () => {
@@ -43,6 +45,7 @@ describe('callWebhook', () => {
       secret: 's3cret',
       allow: ['tools.example.com'],
       fetch,
+      lookup,
       now: () => NOW,
     })
     expect(answer).toEqual({ result: 42 })
@@ -60,7 +63,7 @@ describe('callWebhook', () => {
   it('refuses a host that is not on the allow list, with no request', async () => {
     const { fetch, sent } = fakeFetch()
     const call = (url: string, allow: string[] = ['*.example.com']) =>
-      callWebhook({ url, body: {}, secret: 's', allow, fetch })
+      callWebhook({ url, body: {}, secret: 's', allow, fetch, lookup })
     await expect(call('https://evil.test/x')).rejects.toBeInstanceOf(WebhookError)
     await expect(call('https://169.254.169.254/latest')).rejects.toBeInstanceOf(WebhookError)
     await expect(call('http://a.example.com/x')).rejects.toThrow(/https/)
@@ -69,6 +72,46 @@ describe('callWebhook', () => {
     await expect(call('not a url')).rejects.toBeInstanceOf(WebhookError)
     expect(sent).toEqual([])
     await expect(call('https://a.example.com/x')).resolves.toEqual({ ok: true })
+  })
+
+  // ADR 0108: a host on the allow list that resolves to a private address is refused.
+  it('refuses a host that resolves to a private, loopback or link-local address', async () => {
+    const { fetch, sent } = fakeFetch()
+    const call = (
+      addresses: string[],
+      url = 'https://a.example.com/x',
+      allow = ['a.example.com'],
+    ) => callWebhook({ url, body: {}, secret: 's', allow, fetch, lookup: async () => addresses })
+    for (const address of [
+      '10.0.0.5',
+      '127.0.0.1',
+      '169.254.169.254',
+      '192.168.1.1',
+      '::1',
+      'fe80::1',
+      'fd00::1',
+      '::ffff:127.0.0.1',
+      '0.0.0.0',
+    ])
+      await expect(call(['93.184.216.34', address])).rejects.toThrow(
+        /private, loopback or link-local/,
+      )
+    await expect(call([])).rejects.toThrow(/does not resolve/)
+    await expect(call(['93.184.216.34'], 'https://127.0.0.1/x', ['127.0.0.1'])).rejects.toThrow(
+      /private/,
+    )
+    expect(sent).toEqual([])
+    await expect(
+      callWebhook({
+        url: 'https://a.example.com/x',
+        body: {},
+        secret: 's',
+        allow: ['a.example.com'],
+        allowPrivate: true,
+        fetch,
+        lookup: async () => ['127.0.0.1'],
+      }),
+    ).resolves.toEqual({ ok: true })
   })
 
   it('allows plain HTTP only when the host asks for it', async () => {
@@ -80,6 +123,7 @@ describe('callWebhook', () => {
         secret: 's',
         allow: ['localhost'],
         allowHttp: true,
+        allowPrivate: true,
         fetch,
       }),
     ).resolves.toEqual({ ok: true })
@@ -91,6 +135,7 @@ describe('callWebhook', () => {
       body: {},
       secret: 's',
       allow: ['a.example.com'],
+      lookup,
     }
     const status = fakeFetch(() => new Response('no', { status: 500 }))
     await expect(callWebhook({ ...options, fetch: status.fetch })).rejects.toThrow(/500/)
@@ -112,6 +157,7 @@ describe('callWebhook', () => {
         allow: ['a.example.com'],
         maxResponseBytes: 1000,
         fetch: big.fetch,
+        lookup,
       }),
     ).rejects.toThrow(/large/)
   })
