@@ -68,11 +68,40 @@ export function problem(
 }
 
 /** A record of the store, of any type. */
-type StoredRecord = { type: ResourceType; id: string; attributes: object }
+type StoredRecord = {
+  type: ResourceType
+  id: string
+  attributes: object
+  relationships?: Record<string, unknown>
+}
 
-/** A resource object for an answer: the record and its self link. */
+type Identifier = { type: ResourceType; id: string }
+
+/**
+ * A resource object for an answer: the record, its self link, and the related link of each
+ * relationship (ADR 0106). In links mode, WarpDrive needs the related link.
+ */
 function present(record: StoredRecord) {
-  return { ...record, links: { self: resourcePath(record.type, record.id) } }
+  const self = resourcePath(record.type, record.id)
+  const relationships = Object.fromEntries(
+    Object.entries(record.relationships ?? {}).map(([name, value]) => [
+      name,
+      { ...(isObject(value) ? value : {}), links: { related: `${self}/${name}` } },
+    ]),
+  )
+  return {
+    ...record,
+    ...(record.relationships === undefined ? {} : { relationships }),
+    links: { self },
+  }
+}
+
+/** The identifiers of the relationship `name` of a record: a list, one, or null. */
+function linkageOf(record: StoredRecord, name: string): Identifier[] | Identifier | null {
+  const value = record.relationships?.[name]
+  const data = isObject(value) ? value['data'] : undefined
+  if (Array.isArray(data)) return data as Identifier[]
+  return isObject(data) ? (data as Identifier) : null
 }
 
 /** The `filter[<relationship>]=<id>` parameters of a list. */
@@ -430,6 +459,27 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
       if (!(await allowed(c, 'read', id))) return forbidden(c)
       const record: StoredRecord = await resources.find(type, id)
       return jsonApi(c, { data: present(record) })
+    })
+
+    // The related resources of a relationship (ADR 0106): the target of `links.related`.
+    app.get(`${collection}/:id/:relationship`, async (c, next) => {
+      const name = c.req.param('relationship')
+      const definitions: Record<string, unknown> = RESOURCES[type].relationships
+      if (!Object.hasOwn(definitions, name)) return next()
+      const id = c.req.param('id')
+      if (!(await allowed(c, 'read', id))) return forbidden(c)
+      const linkage = linkageOf(await resources.find(type, id), name)
+      const identifiers = linkage === null ? [] : [linkage].flat()
+      for (const item of identifiers)
+        if (!(await authorize(c.get('principal'), 'read', item))) return forbidden(c)
+      const related: StoredRecord[] = []
+      for (const item of identifiers) {
+        const record: StoredRecord | null = await resources.get(item.type, item.id)
+        if (record !== null) related.push(record)
+      }
+      if (Array.isArray(linkage)) return jsonApi(c, { data: related.map(present) })
+      const [one] = related
+      return jsonApi(c, { data: one === undefined ? null : present(one) })
     })
 
     app.patch(`${collection}/:id`, async c => {

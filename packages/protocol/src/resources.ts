@@ -550,12 +550,19 @@ export interface ResourceIdentifier<T extends string = ResourceType> {
   id: string
 }
 
+/** The links of a relationship. `related` is the path of the related resources (ADR 0106). */
+export interface RelationshipLinks {
+  related?: string
+}
+
 export interface ToOne<T extends string> {
   data: ResourceIdentifier<T> | null
+  links?: RelationshipLinks
 }
 
 export interface ToMany<T extends string> {
   data: ResourceIdentifier<T>[]
+  links?: RelationshipLinks
 }
 
 type RelationshipsOf<T extends ResourceType> = {

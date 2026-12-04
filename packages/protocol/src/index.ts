@@ -104,6 +104,7 @@ export type {
   SessionSkills,
   SkillAttributes,
   SkillResource,
+  RelationshipLinks,
   ToMany,
   ToOne,
   ToolAttributes,

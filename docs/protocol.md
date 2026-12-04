@@ -23,6 +23,12 @@ and an item path:
 | PATCH  | `/foreman/<plural>/{id}` | 200, the resource     |
 | DELETE | `/foreman/<plural>/{id}` | 204, no body          |
 
+Each relationship of a resource in an answer has `links.related`:
+`/foreman/<plural>/{id}/<relationship>`. A GET of that path gives the related resource (or
+null) for a to-one relationship, and a list for a to-many relationship. The server asks the
+`authorize` hook to read the resource and each related resource. WarpDrive in links mode needs
+these links (ADR 0106).
+
 | Type         | Plural        | Attributes                                                                                                                   | Relationships                                              |
 | ------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `session`    | `sessions`    | `title`, `mode`, `state`\*, `createdAt`\*, `updatedAt`\*, `skills`†, `usage`\*†, `costUsd`\*†                                | `agents`, `turns`\*, `livery`, `budget`                    |
@@ -182,7 +188,7 @@ with the token `conformance-limited`.
 
 | Part                  | Cases                                                                                                                                                                                                                                    |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Resources          | `session-create`, `session-delete`, `session-invalid`, `session-not-found`, `session-read-only`, `provider-no-secret`, `tool-update`                                                                                                     |
+| 1. Resources          | `session-create`, `session-delete`, `session-invalid`, `session-not-found`, `session-read-only`, `provider-no-secret`, `tool-update`, `relationship-links`                                                                               |
 | 2. Session events     | `fixtures/events.json`: the valid and invalid events that `parseEvent` of each language must accept or refuse.                                                                                                                           |
 | 3. Version and errors | `version`, `version-unsupported`, `media-type`, `rate-limited`, and the error bodies of the other cases.                                                                                                                                 |
 | 4. Auth               | `auth-missing`, `auth-invalid`, `whoami`                                                                                                                                                                                                 |

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { RESOURCE_TYPES, openapiDocument, resourcePath } from '../src/index.ts'
+import { RESOURCES, RESOURCE_TYPES, openapiDocument, resourcePath } from '../src/index.ts'
 
 const doc = openapiDocument()
 type Operation = { responses: Record<string, { headers?: Record<string, unknown> }> }
@@ -48,6 +48,23 @@ describe('the OpenAPI document', () => {
     expect(Object.keys(upload.responses)).toEqual(
       expect.arrayContaining(['200', '404', '409', '422']),
     )
+  })
+
+  it('has the related path of each relationship, and a related link in each relationship', () => {
+    for (const type of RESOURCE_TYPES)
+      for (const name of Object.keys(RESOURCES[type].relationships)) {
+        const operation = doc.paths[`${resourcePath(type)}/{id}/${name}`]?.['get'] as Operation
+        expect(Object.keys(operation?.responses ?? {}), `${type} ${name}`).toEqual(
+          expect.arrayContaining(['200', '404']),
+        )
+      }
+    const turn = doc.components.schemas['TurnRelationships'] as {
+      properties: Record<string, { properties: Record<string, unknown> }>
+    }
+    expect(turn.properties['session']?.properties['links']).toEqual({
+      type: 'object',
+      properties: { related: { type: 'string' } },
+    })
   })
 
   it('gives POST /foreman/turns the 409 of a busy session and the 429 of a spent budget', () => {

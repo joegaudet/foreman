@@ -9,3 +9,5 @@
   its own agent names, so all cases run on one server.
 - [ADR 0105](../adr/0105-full-history-in-the-python-loop.md): the full history in the Python
   loop, with the pairing rule of `modelHistory`.
+- [ADR 0106](../adr/0106-related-links-of-relationships.md): `links.related` on each
+  relationship, and the related paths, in the Node, Rails and FastAPI servers.
