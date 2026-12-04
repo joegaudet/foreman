@@ -7,6 +7,8 @@ export type {
   FakeEvent,
   FakeTurn,
 } from './fake-connection'
+export { FakeToasts } from './fake-toasts'
+export type { FakeToast } from './fake-toasts'
 export {
   AgentPickerHarness,
   ApprovalHarness,
@@ -17,6 +19,7 @@ export {
   PresenceHarness,
   SkillsPanelHarness,
   ThreadHarness,
+  ToastsHarness,
   ToolCallHarness,
   TurnBarHarness,
   TurnHarness,

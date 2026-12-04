@@ -62,9 +62,10 @@ export default class Approval extends Component<ApprovalSignature> {
   }
 
   <template>
-    <section
+    <div
       class='foreman-approval'
-      aria-label='A step that needs your answer'
+      role='group'
+      aria-label={{@approval.prompt}}
       data-state={{@approval.state}}
       data-kind={{@approval.kind}}
       data-test-foreman-approval
@@ -112,6 +113,6 @@ export default class Approval extends Component<ApprovalSignature> {
           </p>
         {{/if}}
       {{/if}}
-    </section>
+    </div>
   </template>
 }

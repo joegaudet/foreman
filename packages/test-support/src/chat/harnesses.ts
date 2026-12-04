@@ -5,6 +5,7 @@ import { Harness, label, role, testId } from '@harnessed-ts/core'
 import type { EnvConfig, Selector } from '@harnessed-ts/core'
 import { ForemanHarness } from '../foreman-harness'
 import type { FakeChatConnection, FakeCommand } from './fake-connection'
+import type { FakeToast, FakeToasts } from './fake-toasts'
 
 /** The helpers that the chat harnesses share. */
 abstract class ChatPartHarness extends ForemanHarness {
@@ -417,12 +418,22 @@ export class SkillsPanelHarness extends ChatPartHarness {
 
   /** The names of the pinned skills. */
   pinned(): Promise<string[]> {
-    return this.textsOf('foreman-skill-pinned')
+    return this.namesWith('data-pinned')
   }
 
   /** The names of the skills that a rule trigger turned on. */
   triggered(): Promise<string[]> {
-    return this.textsOf('foreman-skill-triggered')
+    return this.namesWith('data-triggered')
+  }
+
+  /** The names of the skill rows that have the attribute `name` set to `true`. */
+  protected async namesWith(name: string): Promise<string[]> {
+    const names: string[] = []
+    for (const row of await this.elementBy(testId('foreman-skill')).all()) {
+      if ((await row.attribute(name)) === 'true')
+        names.push((await row.attribute('data-name')) ?? '')
+    }
+    return names
   }
 }
 
@@ -503,5 +514,20 @@ export class ConnectionHarness extends ForemanHarness {
   /** True while a session is connected. */
   async isConnected(): Promise<boolean> {
     return this.connection.connected
+  }
+}
+
+/** Reads the toasts that a FakeToasts got, so a test checks them with the `should` matchers. */
+export class ToastsHarness extends ForemanHarness {
+  readonly toasts: FakeToasts
+
+  constructor(env: EnvConfig, toasts: FakeToasts, parentScope?: readonly Selector[]) {
+    super(env, parentScope)
+    this.toasts = toasts
+  }
+
+  /** The toasts, the oldest first. */
+  async shown(): Promise<FakeToast[]> {
+    return [...this.toasts.shown]
   }
 }

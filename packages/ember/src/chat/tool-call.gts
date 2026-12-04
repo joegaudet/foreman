@@ -23,8 +23,8 @@ const VARIANTS: Record<ToolCallState, BadgeVariant> = {
   awaitingApproval: 'default',
   running: 'secondary',
   succeeded: 'secondary',
-  failed: 'destructive',
-  denied: 'destructive',
+  failed: 'outline',
+  denied: 'outline',
   cancelled: 'outline',
 }
 
@@ -41,20 +41,21 @@ export interface ToolCallSignature {
 }
 
 const ToolCall: TOC<ToolCallSignature> = <template>
-  <section
+  <div
     class='foreman-tool-call'
+    role='group'
     aria-label='Tool call {{@call.name}}'
     data-state={{@call.state}}
     data-test-foreman-tool-call
     ...attributes
   >
-    <header class='foreman-tool-call-header'>
+    <div class='foreman-tool-call-header'>
       <code class='foreman-tool-name' data-test-foreman-tool-name>{{@call.name}}</code>
       <Badge @variant={{variantOf @call.state}}>{{labelOf @call.state}}</Badge>
       {{#if (isRunning @call.state)}}
         <Spinner @label='The tool runs' data-test-foreman-tool-progress />
       {{/if}}
-    </header>
+    </div>
     <details class='foreman-tool-details'>
       <summary>Arguments</summary>
       <pre class='foreman-code' data-test-foreman-tool-arguments>{{formatJson
@@ -73,7 +74,7 @@ const ToolCall: TOC<ToolCallSignature> = <template>
     {{#if @call.reason}}
       <p class='foreman-error' data-test-foreman-tool-reason>{{@call.reason}}</p>
     {{/if}}
-  </section>
+  </div>
 </template>
 
 export default ToolCall

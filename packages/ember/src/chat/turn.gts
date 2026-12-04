@@ -32,7 +32,7 @@ const VARIANTS: Record<TurnState, BadgeVariant> = {
   awaitingTool: 'secondary',
   awaitingHuman: 'default',
   done: 'outline',
-  error: 'destructive',
+  error: 'outline',
   cancelled: 'outline',
 }
 
