@@ -8,7 +8,13 @@ Status: accepted, 2026-12-04. Milestone M5. It adds to ADR 0005 and ADR 0006.
   pointer, or hold Space or Enter), `toggle` (one press to start, one press to stop) and
   `duplex` (one press to connect, one press to disconnect). It is a Joinery `Button`. Its
   label, `aria-pressed` and `data-state` come from the voice machine. An error shows as an
-  alert, and the next press resets the machine.
+  alert, and the next press resets the machine. In push to talk, the press does the step, and
+  the click that follows it does nothing; a click with no press (for example from a screen
+  reader) works as a toggle. The duplex connection waits for the server, so no test waiter
+  tracks it.
+- **Context in Ember.** The context fields of a machine are not tracked (an open item of wave
+  3). `VoiceSession.error` and `VoiceSession.bargeIns` read the state first, so Ember renders
+  them again on each transition.
 - **SpeechIndicator** takes the machine and an amplitude source. It reads the amplitude on each
   animation frame and writes it into CSS custom properties of its element. It does not render
   again on each frame, and it keeps no status of its own. The frame scheduler is an argument

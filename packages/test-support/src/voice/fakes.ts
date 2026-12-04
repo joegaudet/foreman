@@ -250,3 +250,82 @@ export class FakeWebSocket {
     for (const listener of this.#listeners.get(type) ?? []) listener(event)
   }
 }
+
+/** The microphone of the duplex mode. The test says what it hears with `say`. */
+export class FakePcmMicrophone {
+  readonly amplitude: FakeAmplitudeSource
+  /** The sample rate that the session asked for, or null. */
+  sampleRate: number | null = null
+  stopped = false
+  #onChunk: ((pcm: Int16Array) => void) | null = null
+
+  constructor(amplitude = new FakeAmplitudeSource(0.5)) {
+    this.amplitude = amplitude
+  }
+
+  async start(sampleRate: number, onChunk: (pcm: Int16Array) => void) {
+    this.sampleRate = sampleRate
+    this.stopped = false
+    this.#onChunk = onChunk
+    return {
+      amplitude: this.amplitude,
+      stop: () => {
+        this.stopped = true
+        this.#onChunk = null
+      },
+    }
+  }
+
+  /** The microphone hears these samples. */
+  say(pcm: Int16Array): void {
+    this.#onChunk?.(pcm)
+  }
+}
+
+/** The output of the duplex mode. It plays nothing; the test ends the output with `drain`. */
+export class FakePcmPlayer {
+  readonly amplitude: FakeAmplitudeSource
+  /** The chunks that wait. */
+  readonly queued: Int16Array[] = []
+  /** The number of times that the output was cleared (barge-in). */
+  clears = 0
+  /** The value of `playedMs` while chunks wait. */
+  played = 0
+  #idle = new Set<() => void>()
+
+  constructor(amplitude = new FakeAmplitudeSource(0.8)) {
+    this.amplitude = amplitude
+  }
+
+  get playing(): boolean {
+    return this.queued.length > 0
+  }
+
+  enqueue(pcm: Int16Array, _sampleRate: number): void {
+    this.queued.push(pcm)
+  }
+
+  clear(): void {
+    this.clears += 1
+    this.queued.length = 0
+  }
+
+  playedMs(): number {
+    return this.playing ? this.played : 0
+  }
+
+  onIdle(listener: () => void): () => void {
+    this.#idle.add(listener)
+    return () => this.#idle.delete(listener)
+  }
+
+  /** The output plays each chunk that waits, to the end. */
+  drain(): void {
+    this.queued.length = 0
+    for (const listener of [...this.#idle]) listener()
+  }
+
+  close(): void {
+    this.clear()
+  }
+}

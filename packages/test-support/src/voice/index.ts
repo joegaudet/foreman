@@ -8,9 +8,12 @@ export {
 } from './recorded-transcripts'
 export {
   FakeAmplitudeSource,
+  FakePcmMicrophone,
+  FakePcmPlayer,
   FakeSpeechToText,
   FakeTextToSpeech,
   FakeWebSocket,
   ManualFrames,
 } from './fakes'
 export type { FakeSpeechToTextOptions, FakeTextToSpeechOptions } from './fakes'
+export { SpeechIndicatorHarness, VoiceButtonHarness } from './harnesses'

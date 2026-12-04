@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   FakeAmplitudeSource,
+  FakePcmMicrophone,
+  FakePcmPlayer,
   FakeSpeechToText,
   FakeTextToSpeech,
   FakeWebSocket,
@@ -102,5 +104,36 @@ describe('FakeWebSocket', () => {
     expect(seen).toEqual(['open', '{"b":2}', 'close'])
     expect(sockets.last?.sentJson()).toEqual([{ a: 1 }])
     expect(socket.readyState).toBe(3)
+  })
+})
+
+describe('FakePcmMicrophone and FakePcmPlayer', () => {
+  it('the microphone sends the chunks of the test at the rate of the model', async () => {
+    const microphone = new FakePcmMicrophone()
+    const got: number[] = []
+    const capture = await microphone.start(24000, pcm => got.push(pcm.length))
+    expect(microphone.sampleRate).toBe(24000)
+    microphone.say(Int16Array.from([1, 2, 3]))
+    expect(got).toEqual([3])
+    capture.stop()
+    expect(microphone.stopped).toBe(true)
+    expect(capture.amplitude.level()).toBe(0.5)
+  })
+
+  it('the player queues, clears, and tells when it is idle', () => {
+    const player = new FakePcmPlayer()
+    let idle = 0
+    player.onIdle(() => (idle += 1))
+    player.enqueue(Int16Array.from([1]), 24000)
+    expect(player.playing).toBe(true)
+    expect(player.queued).toHaveLength(1)
+    player.drain()
+    expect(idle).toBe(1)
+    expect(player.playing).toBe(false)
+    player.enqueue(Int16Array.from([1]), 24000)
+    player.clear()
+    expect(player.clears).toBe(1)
+    expect(player.playing).toBe(false)
+    expect(player.playedMs()).toBe(0)
   })
 })

@@ -84,6 +84,20 @@ export class VoiceSession {
     return this.machine.value
   }
 
+  /**
+   * The message of the failure in the `error` state, or null. It reads the state first, so a
+   * framework that tracks the machine (Ember) renders it again on each change.
+   */
+  get error(): string | null {
+    return this.machine.value === 'error' ? this.machine.error : null
+  }
+
+  /** How many times the user spoke over the output. It reads the state first, as `error`. */
+  get bargeIns(): number {
+    void this.machine.value
+    return this.machine.bargeIns
+  }
+
   #source(): AmplitudeSource {
     switch (this.machine.value) {
       case 'listening':
@@ -125,8 +139,8 @@ export class VoiceSession {
   }
 
   /**
-   * Closes the microphone, gives the transcript to `onTranscript`, and speaks its reply.
-   * Gives the transcript, or null.
+   * Closes the microphone, gives the transcript to `onTranscript`, and starts to speak its
+   * reply. Gives the transcript, or null. It does not wait for the end of the reply.
    */
   async stopListening(): Promise<string | null> {
     await this.#opening
@@ -140,7 +154,7 @@ export class VoiceSession {
       if (generation !== this.#generation) return null
       const reply = text ? await this.#options.onTranscript?.(text) : null
       if (generation !== this.#generation) return text
-      if (typeof reply === 'string' && reply !== '' && this.#options.tts) await this.speak(reply)
+      if (typeof reply === 'string' && reply !== '' && this.#options.tts) void this.speak(reply)
       else if (this.machine.can['finish']) this.machine.finish()
       return text
     } catch (error) {

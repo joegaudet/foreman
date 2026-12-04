@@ -50,6 +50,17 @@ describe('VoiceSession, turn by turn', () => {
     expect(voice.state).toBe('idle')
   })
 
+  it('stopListening does not wait for the spoken reply', async () => {
+    const tts = new FakeTextToSpeech({ autoFinish: false })
+    const voice = new VoiceSession({ stt: new FakeSpeechToText(), tts, onTranscript: () => 'Hi' })
+    await voice.listen()
+    expect(await voice.stopListening()).toBe(RECORDED_PHRASE)
+    expect(voice.state).toBe('speaking')
+    tts.finish()
+    await flush()
+    expect(voice.state).toBe('idle')
+  })
+
   it('gives partial transcripts to onPartial', async () => {
     const partials: string[] = []
     const voice = new VoiceSession({
@@ -81,7 +92,9 @@ describe('VoiceSession, turn by turn', () => {
     await voice.listen()
     expect(voice.state).toBe('error')
     expect(voice.machine.error).toBe('Permission denied')
+    expect(voice.error).toBe('Permission denied')
     voice.reset()
+    expect(voice.error).toBeNull()
     expect(voice.state).toBe('idle')
   })
 
@@ -214,6 +227,7 @@ describe('VoiceSession, duplex', () => {
     socket.receive({ type: 'input_audio_buffer.speech_started' })
     expect(voice.state).toBe('listening')
     expect(voice.machine.bargeIns).toBe(1)
+    expect(voice.bargeIns).toBe(1)
     expect(pcm.cleared()).toBe(1)
     expect(socket.sentJson().at(-1)).toEqual({
       type: 'conversation.item.truncate',
