@@ -10,8 +10,14 @@ import type {
   ProviderMessage,
   ProviderRequest,
 } from '@foreman-ts/protocol'
-import type { FetchLike, Provider, StreamOptions } from '@foreman-ts/core'
-import { readSse, streamHttp } from '@foreman-ts/core'
+import type {
+  EmbeddingProvider,
+  EmbeddingRequest,
+  FetchLike,
+  Provider,
+  StreamOptions,
+} from '@foreman-ts/core'
+import { HttpError, checkEmbeddings, readSse, streamHttp } from '@foreman-ts/core'
 import { TextToolCallScanner, repairArguments } from './repair'
 
 /** The base URL of each known OpenAI-compatible endpoint. */
@@ -286,7 +292,7 @@ function strictArguments(text: string): JsonObject | undefined {
   }
 }
 
-export class OpenAIProvider implements Provider {
+export class OpenAIProvider implements Provider, EmbeddingProvider {
   readonly name: string
   readonly #options: OpenAIProviderOptions
 
@@ -295,15 +301,48 @@ export class OpenAIProvider implements Provider {
     this.#options = options
   }
 
+  get #base(): string {
+    return (this.#options.baseURL ?? OPENAI_COMPATIBLE_BASE_URLS.openai).replace(/\/+$/, '')
+  }
+
+  #headers(accept: string): Record<string, string> {
+    const headers: Record<string, string> = {
+      ...this.#options.headers,
+      'content-type': 'application/json',
+      accept,
+    }
+    if (this.#options.apiKey) headers.authorization = `Bearer ${this.#options.apiKey}`
+    return headers
+  }
+
+  /** The vectors of the texts, from `POST /embeddings`. Throws when the request fails. */
+  async embed(request: EmbeddingRequest, options: StreamOptions = {}): Promise<number[][]> {
+    const body = {
+      model: request.model,
+      input: request.input,
+      encoding_format: 'float',
+      ...(request.dimensions === undefined ? {} : { dimensions: request.dimensions }),
+    }
+    const response = await (this.#options.fetch ?? globalThis.fetch)(`${this.#base}/embeddings`, {
+      method: 'POST',
+      headers: this.#headers('application/json'),
+      body: JSON.stringify(body),
+      ...(options.signal ? { signal: options.signal } : {}),
+    })
+    if (!response.ok) throw await HttpError.from(response)
+    const data: JsonValue = await response.json()
+    const items = isObject(data) && Array.isArray(data.data) ? data.data.filter(isObject) : []
+    const sorted = [...items].sort((a, b) => num(a.index) - num(b.index))
+    return checkEmbeddings(
+      sorted.map(item => item.embedding),
+      request.input.length,
+    )
+  }
+
   stream(request: ProviderRequest, options: StreamOptions = {}): AsyncGenerator<ProviderChunk> {
     const settings = this.#options
-    const base = (settings.baseURL ?? OPENAI_COMPATIBLE_BASE_URLS.openai).replace(/\/+$/, '')
-    const headers: Record<string, string> = {
-      ...settings.headers,
-      'content-type': 'application/json',
-      accept: 'text/event-stream',
-    }
-    if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`
+    const base = this.#base
+    const headers = this.#headers('text/event-stream')
     const init: RequestInit = {
       method: 'POST',
       headers,

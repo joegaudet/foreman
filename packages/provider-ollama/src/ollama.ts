@@ -7,8 +7,14 @@ import type {
   ProviderMessage,
   ProviderRequest,
 } from '@foreman-ts/protocol'
-import type { FetchLike, Provider, StreamOptions } from '@foreman-ts/core'
-import { HttpError, readNdjson, streamHttp } from '@foreman-ts/core'
+import type {
+  EmbeddingProvider,
+  EmbeddingRequest,
+  FetchLike,
+  Provider,
+  StreamOptions,
+} from '@foreman-ts/core'
+import { HttpError, checkEmbeddings, readNdjson, streamHttp } from '@foreman-ts/core'
 
 /** How long Ollama keeps a model in memory: a duration (`'5m'`), seconds, 0 or -1 (always). */
 export type KeepAlive = string | number
@@ -190,7 +196,7 @@ export interface OllamaModel {
 const randomId = () => `call_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`
 const nullable = (value: JsonValue | undefined) => (typeof value === 'string' ? value : null)
 
-export class OllamaProvider implements Provider {
+export class OllamaProvider implements Provider, EmbeddingProvider {
   readonly name = 'ollama'
   readonly #options: OllamaProviderOptions
 
@@ -230,6 +236,20 @@ export class OllamaProvider implements Provider {
       this.#init('POST', body, options.signal),
       response => (response.body ? parseOllamaStream(response.body, newId) : noBody()),
     )
+  }
+
+  /** The vectors of the texts, from `POST /api/embed`. Throws when the request fails. */
+  async embed(request: EmbeddingRequest, options: StreamOptions = {}): Promise<number[][]> {
+    const keepAlive = this.#options.keepAlive
+    const body = {
+      model: request.model,
+      input: request.input,
+      ...(request.dimensions === undefined ? {} : { dimensions: request.dimensions }),
+      ...(keepAlive === undefined ? {} : { keep_alive: keepAlive }),
+    }
+    const response = await this.#send('/api/embed', 'POST', body, options.signal)
+    const data: JsonValue = await response.json()
+    return checkEmbeddings(isObject(data) ? data.embeddings : undefined, request.input.length)
   }
 
   /** Pulls a model to the server and gives the progress. Throws when the pull fails. */

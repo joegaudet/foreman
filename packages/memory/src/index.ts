@@ -13,8 +13,8 @@ export type {
   MemoryStore,
   ScopeField,
 } from './types'
-export { HashEmbedder, cosineSimilarity, words } from './embedder'
-export type { HashEmbedderOptions } from './embedder'
+export { HashEmbedder, cosineSimilarity, providerEmbedder, words } from './embedder'
+export type { HashEmbedderOptions, ProviderEmbedderOptions } from './embedder'
 export { InMemoryMemoryStore } from './memory-store'
 export type { InMemoryMemoryStoreOptions } from './memory-store'
 export { PgvectorMemoryStore, memoryTableSql, pgvectorMemoryStore } from './pgvector'

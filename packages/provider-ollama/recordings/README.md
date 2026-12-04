@@ -14,3 +14,4 @@ not from a live server.
 | `pull.ndjson`          | `POST /api/pull`: the progress of a pull.                               |
 | `pull-error.ndjson`    | A pull that fails.                                                      |
 | `tags.json`            | `GET /api/tags`: the local models.                                      |
+| `embed.json`           | `POST /api/embed`: two vectors.                                         |
