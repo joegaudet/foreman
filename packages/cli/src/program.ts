@@ -35,6 +35,12 @@ export function createProgram(context: Context): Command {
   chatCommand(context, program)
   devCommand(context, program)
   bridgeCommand(context, program)
+  program
+    .command('whoami')
+    .description('Show the id of the user of the token, as the server knows it.')
+    .action(async (_options: unknown, cmd: Command) => {
+      context.out(`${await context.api(cmd.optsWithGlobals()).whoami()}\n`)
+    })
   return program
 }
 

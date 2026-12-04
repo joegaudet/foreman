@@ -170,12 +170,8 @@ class ChatSession {
 
 /** Runs a chat. It gives the exit code. */
 export async function runChat(context: Context, options: ChatOptions): Promise<number> {
-  const user = options.user ?? context.env['FOREMAN_USER']
-  if (user === undefined || user === '')
-    throw new CliError(
-      'A chat needs the id of the user: give --user or set FOREMAN_USER. It is the authorId of each user turn.',
-    )
   const api = context.api(options)
+  const user = options.user || context.env['FOREMAN_USER'] || (await api.whoami())
   const agent = await chatAgent(api, options.agent)
   let session: string
   if (options.session !== undefined) {
@@ -227,7 +223,10 @@ export function chatCommand(context: Context, program: Command): void {
       'Chat with an agent in the terminal: send a message, read the agent turn as it streams, and approve or deny tool calls.',
     )
     .option('-a, --agent <name>', 'The agent, by name or id. Default: the only agent.')
-    .option('-u, --user <id>', 'The id of the user, as the server knows it. Default: FOREMAN_USER.')
+    .option(
+      '-u, --user <id>',
+      'The id of the user, as the server knows it. Default: FOREMAN_USER, then whoami.',
+    )
     .option('-s, --session <id>', 'Continue this session. Default: a new session.')
     .option('--title <title>', 'The title of a new session.')
     .option('-m, --message <text>', 'Send this one message, wait for the turn, and stop.')

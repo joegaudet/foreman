@@ -157,13 +157,13 @@ describe('foreman chat', () => {
     server.close()
   })
 
-  it('needs a user and an agent that exists', async () => {
+  it('takes the user from whoami when there is no --user, and needs an agent that exists', async () => {
     const server = testServer({ runTurn: echo })
     await agent(server)
-    const noUser = await run(server, ['chat', '--agent', 'Helper'])
-    expect(noUser.code).toBe(1)
-    expect(noUser.stderr).toContain('FOREMAN_USER')
-    const noAgent = await run(server, ['chat', '--agent', 'Nobody', '--user', 'joe'])
+    const noUser = await run(server, ['chat', '--agent', 'Helper', '--message', 'Hi'])
+    expect(noUser.stderr).toBe('')
+    expect(noUser.code).toBe(0)
+    const noAgent = await run(server, ['chat', '--agent', 'Nobody'])
     expect(noAgent.stderr).toContain('No agent has the id or name Nobody.')
     const withEnv = await run(server, ['chat', '--agent', 'Helper', '--message', 'Hi'], {
       env: { FOREMAN_URL: 'http://foreman.test', FOREMAN_TOKEN: 'secret', FOREMAN_USER: 'joe' },
