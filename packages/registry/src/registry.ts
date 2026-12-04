@@ -1,12 +1,14 @@
 // The registry (ADR 0008): tools, rules, skills, agents, providers, MCP servers, hooks and
 // liveries. Each one is a JSON:API resource. The registry adds its own rules to the checks of
 // the resource service: unique names, credential references and the livery JSON Schema.
-import type { ResourceType, Trigger } from '@foreman-ts/protocol'
+import type { ResourceType } from '@foreman-ts/protocol'
+import { parseSkill } from '@foreman-ts/skills'
+import type { Skill } from '@foreman-ts/skills'
 import { ResourceError } from './errors'
 import type { AttributesOf, RecordOf } from './records'
 import { Resources } from './resources'
 import type { ResourceChange, ResourceRule, ResourcesOptions } from './resources'
-import { liveryProblem, skillProblem } from './validate'
+import { liveryProblem } from './validate'
 
 /** The kinds of the registry, in the order of the plan. */
 export const REGISTRY_KINDS = [
@@ -45,22 +47,6 @@ function nameOf(record: { attributes: object }): string | null {
 
 const invalid = (field: string, message: string) =>
   new ResourceError('invalid', message, `/data/attributes/${field}`)
-
-/** The frontmatter of a SKILL.md file, as the skill JSON Schema describes it. */
-export interface SkillFrontmatter {
-  name: string
-  description: string
-  license?: string
-  compatibility?: string
-  metadata?: Record<string, string>
-  'allowed-tools'?: string
-  tools?: string[]
-  rules?: string[]
-  livery?: string
-  model?: { prefer?: string[]; minContextTokens?: number }
-  triggers?: Trigger[]
-  pinned?: boolean
-}
 
 export type RegistryOptions = ResourcesOptions
 
@@ -149,59 +135,52 @@ export class Registry {
   }
 
   /**
-   * Registers a skill from the frontmatter and the body of a SKILL.md file. The skill JSON
-   * Schema checks the frontmatter. A skill with the same name gets a new version.
+   * Registers a skill of `@foreman-ts/skills` (a SKILL.md file and its frontmatter). The skill
+   * model checks it and throws InvalidSkillError. A skill with the same name gets a new
+   * version. The resource keeps the fields of the skill resource (`skillAttributes`).
    */
-  async importSkill(frontmatter: unknown, body: string): Promise<RecordOf<'skill'>> {
-    const problem = skillProblem(frontmatter)
-    if (problem !== null) throw invalid('name', `The frontmatter is not valid: ${problem}`)
-    const skill = toSkillFrontmatter(frontmatter)
-    const allowed = skill['allowed-tools']?.split(/\s+/).filter(Boolean) ?? []
-    const attributes: Partial<AttributesOf['skill']> = {
-      name: skill.name,
-      description: skill.description,
-      body,
-      tools: [...new Set([...(skill.tools ?? []), ...allowed])],
-      triggers: skill.triggers ?? [],
-      pinned: skill.pinned ?? false,
-    }
-    const existing = await this.findByName('skill', skill.name)
+  async putSkill(skill: Skill): Promise<RecordOf<'skill'>> {
+    const attributes = skillAttributes(parseSkill(skill))
+    const existing = await this.findByName('skill', attributes.name)
     return existing === null
       ? this.resources.insert('skill', { attributes })
       : this.resources.patch('skill', existing.id, attributes)
   }
+
+  /** The enabled skills of the registry, as skills of `@foreman-ts/skills`. */
+  async skills(): Promise<Skill[]> {
+    const records = await this.resources.list('skill')
+    return records.filter(record => record.attributes.enabled).map(skillOf)
+  }
 }
 
-/** The frontmatter, after the schema check. */
-function toSkillFrontmatter(value: unknown): SkillFrontmatter {
-  const record: Record<string, unknown> =
-    typeof value === 'object' && value !== null ? { ...value } : {}
-  const strings = (key: string) => {
-    const list = record[key]
-    return Array.isArray(list)
-      ? list.filter((item): item is string => typeof item === 'string')
-      : undefined
+/**
+ * The attributes of the skill resource of a skill: `allowed-tools` joins `tools`. The other
+ * fields of the frontmatter (license, rules, livery, model, files) stay in the skill store.
+ */
+export function skillAttributes(
+  skill: Skill,
+): Pick<AttributesOf['skill'], 'name' | 'description' | 'body' | 'tools' | 'triggers' | 'pinned'> {
+  const allowed = skill['allowed-tools']?.split(/\s+/).filter(Boolean) ?? []
+  return {
+    name: skill.name,
+    description: skill.description,
+    body: skill.body,
+    tools: [...new Set([...(skill.tools ?? []), ...allowed])],
+    triggers: skill.triggers ?? [],
+    pinned: skill.pinned ?? false,
   }
-  const triggers = record['triggers']
-  const frontmatter: SkillFrontmatter = {
-    name: String(record['name']),
-    description: String(record['description']),
-  }
-  const allowed = record['allowed-tools']
-  if (typeof allowed === 'string') frontmatter['allowed-tools'] = allowed
-  const tools = strings('tools')
-  if (tools !== undefined) frontmatter.tools = tools
-  if (Array.isArray(triggers)) frontmatter.triggers = triggers.filter(isTrigger)
-  if (typeof record['pinned'] === 'boolean') frontmatter.pinned = record['pinned']
-  return frontmatter
 }
 
-function isTrigger(value: unknown): value is Trigger {
-  if (typeof value !== 'object' || value === null) return false
-  const entries = Object.entries(value)
-  return (
-    entries.length === 1 &&
-    ['glob', 'route', 'keyword', 'agent'].includes(entries[0]?.[0] ?? '') &&
-    typeof entries[0]?.[1] === 'string'
-  )
+/** The skill of a skill resource. Empty lists and a false `pinned` are left out. */
+export function skillOf(record: RecordOf<'skill'>): Skill {
+  const { name, description, body, tools, triggers, pinned } = record.attributes
+  return {
+    name,
+    description,
+    ...(tools.length > 0 ? { tools } : {}),
+    ...(triggers.length > 0 ? { triggers } : {}),
+    ...(pinned ? { pinned } : {}),
+    body,
+  }
 }

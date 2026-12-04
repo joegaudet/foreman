@@ -69,7 +69,9 @@ const server = createForemanServer({
 })
 ```
 
-The core drives the turn machine and the tool-call machines. The runtime keeps each state in
+The LoopAgent gets the skill index: the enabled skills that the agent names, or each enabled
+skill when it names none (`skillIndex`). The core drives the turn machine and the tool-call
+machines. The runtime keeps each state in
 the resources and sends each machine event to the clients. The tools of the agent come from
 the registry: each one runs in the server (`tools`), at a webhook, or in a client over
 Dovetail. An `ask` tool makes an approval resource, and the turn waits for its answer. The

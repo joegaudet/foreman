@@ -2,7 +2,7 @@
 // agent resource; the runtime runs it and sends its events to the clients. `loopAgents` makes
 // a `LoopAgent` with the provider of the agent and the secret of the vault.
 import { LoopAgent } from '@foreman-ts/core'
-import type { Agent, LoopAgentConfig, Provider, Tool } from '@foreman-ts/core'
+import type { Agent, LoopAgentConfig, Provider, SkillEntry, Tool } from '@foreman-ts/core'
 import type { ContentPart, MessagePart, ProviderMessage } from '@foreman-ts/protocol'
 import type { RecordOf, Registry } from '@foreman-ts/registry'
 import type { Vault } from './vault'
@@ -43,15 +43,33 @@ export function loopAgents(options: LoopAgentsOptions): AgentFactory {
     const ref = provider.attributes.credentialRef
     const secret = ref === null ? null : ((await options.vault?.resolve(ref)) ?? null)
     const instructions = agent.attributes.instructions
+    const skills = await skillIndex(agent, registry)
     return new LoopAgent({
       name: agent.attributes.name,
       provider: await options.createProvider({ provider, secret, agent }),
       model: agent.attributes.model ?? '',
       ...(instructions === null ? {} : { instructions }),
       tools,
+      ...(skills.length > 0 ? { skills } : {}),
       ...options.config?.(agent),
     })
   }
+}
+
+/**
+ * The skill index of an agent: the name and the description of each enabled skill that the
+ * agent names, or of each enabled skill of the registry when the agent names none.
+ */
+export async function skillIndex(
+  agent: RecordOf<'agent'>,
+  registry: Registry,
+): Promise<SkillEntry[]> {
+  const named = agent.relationships?.skills?.data.map(ref => ref.id) ?? []
+  const skills = await registry.list('skill')
+  return skills
+    .filter(skill => skill.attributes.enabled)
+    .filter(skill => named.length === 0 || named.includes(skill.id))
+    .map(skill => ({ name: skill.attributes.name, description: skill.attributes.description }))
 }
 
 /**

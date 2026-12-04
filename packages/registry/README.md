@@ -32,8 +32,16 @@ await registry.findByName('tool', 'search') // the tool
   HTTP MCP server needs a `url`.
 - The livery JSON Schema checks the `document` of a livery.
 - Each related resource must exist.
-- A skill gets version 1, and a new version on each change. `importSkill(frontmatter, body)`
-  registers a `SKILL.md` file. The skill JSON Schema checks the frontmatter.
+- A skill gets version 1, and a new version on each change.
+
+## Skills
+
+`putSkill(skill)` registers a skill of `@foreman-ts/skills` (the model checks it, and throws
+`InvalidSkillError`). A skill with the same name gets a new version. The resource keeps
+`name`, `description`, `body`, `tools` (with `allowed-tools`), `triggers` and `pinned`
+(`skillAttributes`). `skills()` gives the enabled skills as skills of the model, and
+`skillOf(record)` gives the skill of one resource. The other fields of a skill stay in a skill
+store.
 
 `ResourceError#toDocument()` gives the JSON:API error document of the error.
 

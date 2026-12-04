@@ -49,6 +49,8 @@
   },
   "devDependencies": {
     "@dovetail-ts/test-support": "^1.0.0",
+    "@foreman-ts/skills": "workspace:*",
+    "@foreman-ts/store-http": "workspace:*",
     "@foreman-ts/test-support": "workspace:*",
     "@real-enums/core": "^2.2.0",
     "@types/node": "^26.6.3",

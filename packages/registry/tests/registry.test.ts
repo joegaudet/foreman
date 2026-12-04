@@ -199,33 +199,4 @@ describe('Registry', () => {
     await r.create('tool', tool({ name: 'other' }))
     expect(changes).toEqual(['create tool r1', 'update tool r1', 'delete tool r1'])
   })
-
-  it('imports a skill from SKILL.md frontmatter, and gives a new version on a second import', async () => {
-    const r = registry()
-    const first = await r.importSkill(
-      {
-        name: 'pdf',
-        description: 'Reads PDF files.',
-        'allowed-tools': 'read bash',
-        tools: ['read'],
-        triggers: [{ glob: '**/*.pdf' }],
-      },
-      'Use pdftotext.',
-    )
-    expect(first.attributes).toEqual({
-      name: 'pdf',
-      description: 'Reads PDF files.',
-      body: 'Use pdftotext.',
-      version: 1,
-      tools: ['read', 'bash'],
-      triggers: [{ glob: '**/*.pdf' }],
-      pinned: false,
-      enabled: true,
-    })
-    const second = await r.importSkill({ name: 'pdf', description: 'Reads PDF.' }, 'New.')
-    expect(second.id).toBe(first.id)
-    expect(second.attributes.version).toBe(2)
-    const error = await failure(r.importSkill({ name: 'Bad Name', description: 'x' }, ''))
-    expect(error.code).toBe('invalid')
-  })
 })

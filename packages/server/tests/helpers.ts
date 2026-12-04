@@ -96,6 +96,8 @@ export async function agentTurn(
   server: TestServer,
   options: {
     tools?: { name: string; execution?: string; approval?: string; webhookUrl?: string }[]
+    /** An agent that exists. Without it, the helper makes one. */
+    agent?: string
   } = {},
 ) {
   for (const tool of options.tools ?? [])
@@ -106,11 +108,13 @@ export async function agentTurn(
         })
       ).status,
     ).toBe(201)
-  const agent = idOf(
-    await send(server, 'POST', '/foreman/agents', {
-      body: { data: { type: 'agent', attributes: { name: 'Helper', kind: 'loop' } } },
-    }),
-  )
+  const agent =
+    options.agent ??
+    idOf(
+      await send(server, 'POST', '/foreman/agents', {
+        body: { data: { type: 'agent', attributes: { name: 'Helper', kind: 'loop' } } },
+      }),
+    )
   const session = idOf(
     await send(server, 'POST', '/foreman/sessions', {
       body: { data: { type: 'session', attributes: { mode: 'strict' } } },

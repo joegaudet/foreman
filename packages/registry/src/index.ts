@@ -8,9 +8,16 @@ export type {
   RelationshipFilter,
   RelationshipsOf,
 } from './records'
-export { CREDENTIAL_REF, REGISTRY_KINDS, Registry, isRegistryKind } from './registry'
-export type { RegistryKind, RegistryOptions, SkillFrontmatter } from './registry'
+export {
+  CREDENTIAL_REF,
+  REGISTRY_KINDS,
+  Registry,
+  isRegistryKind,
+  skillAttributes,
+  skillOf,
+} from './registry'
+export type { RegistryKind, RegistryOptions } from './registry'
 export { Resources } from './resources'
 export type { ResourceChange, ResourceRule, ResourcesOptions } from './resources'
-export { checkAttributes, checkWrite, liveryProblem, skillProblem } from './validate'
+export { checkAttributes, checkWrite, liveryProblem } from './validate'
 export type { WriteData } from './validate'

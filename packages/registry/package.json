@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@foreman-ts/protocol": "workspace:*",
+    "@foreman-ts/skills": "workspace:*",
     "ajv": "^8.20.0"
   },
   "devDependencies": {

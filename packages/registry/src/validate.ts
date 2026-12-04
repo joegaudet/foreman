@@ -2,7 +2,7 @@
 // @foreman-ts/protocol, so the checks and the document cannot differ.
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import type { ErrorObject, ValidateFunction } from 'ajv'
-import { RESOURCES, liverySchema, openapiDocument, skillSchema } from '@foreman-ts/protocol'
+import { RESOURCES, liverySchema, openapiDocument } from '@foreman-ts/protocol'
 import type { JsonObject, ResourceType } from '@foreman-ts/protocol'
 import { ResourceError } from './errors'
 import type { AttributesOf, RelationshipsOf } from './records'
@@ -29,7 +29,6 @@ function makeAjv(): Ajv2020 {
   ajv.addFormat('uri-reference', /^\S*$/)
   ajv.addFormat('date-time', ISO_TIME)
   ajv.addSchema({ $id: BASE, components: { schemas: openapiDocument().components.schemas } })
-  ajv.addSchema(skillSchema)
   ajv.addSchema(liverySchema)
   return ajv
 }
@@ -114,14 +113,6 @@ export function checkAttributes<T extends ResourceType>(
 export function liveryProblem(document: JsonObject): string | null {
   const validate = ajv().getSchema(liverySchema.$id)
   if (validate === undefined || validate(document)) return null
-  const first = validate.errors?.[0]
-  return `${first?.instancePath || '/'} ${first?.message ?? 'is not valid'}`
-}
-
-/** Checks a value with the skill JSON Schema (the frontmatter of SKILL.md). */
-export function skillProblem(frontmatter: unknown): string | null {
-  const validate = ajv().getSchema(skillSchema.$id)
-  if (validate === undefined || validate(frontmatter)) return null
   const first = validate.errors?.[0]
   return `${first?.instancePath || '/'} ${first?.message ?? 'is not valid'}`
 }

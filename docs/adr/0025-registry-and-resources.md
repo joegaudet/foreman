@@ -29,9 +29,10 @@ credential reference.
 - **Credential references.** A `credentialRef` has a scheme and a name:
   `^[a-z][a-z0-9-]*:[A-Za-z0-9_./-]{1,200}$`, as `vault:anthropic` or `env:OPENAI_API_KEY`. A
   raw key has no scheme, so the registry refuses it. The vault resolves `vault:` and `env:`.
-- **Skills from SKILL.md.** `importSkill(frontmatter, body)` checks the frontmatter with the
-  skill JSON Schema and keeps the fields that the skill resource has. The `@foreman-ts/skills`
-  package owns the full skill model.
+- **Skills.** `putSkill(skill)` takes a skill of `@foreman-ts/skills`, which owns the skill
+  model and its checks. The resource keeps the fields that the skill resource has (the same
+  fields as the HTTP skill store of `@foreman-ts/store-http`). `skills()` and `skillOf` give
+  skills of the model back. The Node server serves the HTTP skill store, and a test checks it.
 
 ## Consequences
 
