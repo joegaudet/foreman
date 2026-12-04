@@ -1,4 +1,74 @@
 # @foreman-ts/inspector
 
-The inspector panel of Foreman: turns, prompts, cache hits, tool calls, tokens, cost, latency
-and machine state.
+The inspector panel of Foreman (decision 25). It shows the turns of a session, the prompt of
+each turn, the cache hits, the tool calls, the tokens, the cost, the latency and the state of
+each machine. It is a v2 Ember addon on Joinery and Switchyard.
+
+## Use
+
+Put a trace between the connection and the session, then give both to `<Inspector>`:
+
+```gts
+import Component from '@glimmer/component'
+import type Owner from '@ember/owner'
+import { ChatSession, Chat } from '@foreman-ts/ember'
+import type { ChatConnection } from '@foreman-ts/ember'
+import { Inspector, InspectorTrace } from '@foreman-ts/inspector'
+
+export default class Debug extends Component<{ Args: { connection: ChatConnection } }> {
+  trace = new InspectorTrace({ limit: 200 })
+  session: ChatSession
+
+  constructor(owner: Owner, args: { connection: ChatConnection }) {
+    super(owner, args)
+    this.session = ChatSession.for(this, {
+      id: 'session-1',
+      user: { id: 'ana', name: 'Ana' },
+      connection: this.trace.wrap(args.connection),
+    })
+  }
+
+  <template>
+    <Chat @session={{this.session}} />
+    <Inspector @session={{this.session}} @trace={{this.trace}} />
+  </template>
+}
+```
+
+With no trace, the inspector shows all the values except the times and the events.
+
+## What it shows
+
+- **Summary.** The state, the mode and the holder of the session machine, and the totals of the
+  tokens, the cache reads and writes, the cache hit rate and the cost.
+- **Turns.** One row for each turn: author, state of the turn machine, tokens, cache reads,
+  cost and latency, and a total row. A button opens a turn.
+- **One turn.** The fields of the turn, the time of the first token, the prompt (the last user
+  message), the text, and each tool call with its state and latency.
+- **Machines.** The state of the session, outbox and composer machines, and of each turn, tool
+  call and human step.
+- **Events.** The last session events, the newest first, the refused events and the last error
+  of the stream.
+
+The client does not get the full prompt of a turn. The server makes it from the system prompt,
+the skills, the tools and the history. ADR 0061 has the rules for the times.
+
+## Parts
+
+The package exports `Inspector`, its parts (`InspectorSummary`, `InspectorTurns`,
+`InspectorTurn`, `InspectorMachines`, `InspectorEvents`), `InspectorTrace`, `InspectorMachine`,
+`Timeline` and the format functions.
+
+## Tests
+
+`InspectorHarness` of `@foreman-ts/test-support` reads the panel. `TimedEvents` sends session
+events with a clock, so a test can check the latency:
+
+```ts
+const inspector = new InspectorHarness(ember())
+await clock.advance(200).turn$('a1', 'stream')
+await clock.advance(1300).turn$('a1', 'finish')
+await inspector.turns.rows.nth(0).cells.should.include({ latency: '1.5 s' })
+await inspector.turns.open(0)
+await inspector.turn.prompt.should.equal('Name a color.')
+```
