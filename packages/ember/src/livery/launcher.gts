@@ -14,6 +14,7 @@ import { machine } from '@switchyard-ts/ember'
 import type { LauncherMode, LauncherOptions } from '@foreman-ts/livery'
 import { LauncherMachine, LauncherStates } from './launcher-machine.ts'
 import { LAUNCHER_CSS } from './launcher-styles.ts'
+import { styleSheet } from './style-sheet.ts'
 
 // The two icons, in the format of `lucide` (ISC license): `message-circle` and `x`.
 const CHAT_ICON: IconNode = [['path', { d: 'M7.9 20A9 9 0 1 0 4 16.1L2 22Z' }]]
@@ -44,6 +45,8 @@ export interface LauncherSignature {
     header?: string
     /** Open a bubble or a side panel at the start. */
     startOpen?: boolean
+    /** The nonce of a strict Content Security Policy, for the style element of the layout. */
+    nonce?: string
   }
   Blocks: { default: [LauncherYield] }
   Element: HTMLDivElement
@@ -151,12 +154,12 @@ export default class Launcher extends Component<LauncherSignature> {
   }
 
   <template>
-    <style>{{LAUNCHER_CSS}}</style>
     <div
       class='foreman-launcher'
       data-test-launcher
       data-state={{this.state}}
       data-mode={{this.mode}}
+      {{styleSheet LAUNCHER_CSS nonce=@nonce testId='launcher-style'}}
       {{this.moveFocus this.state}}
       ...attributes
     >

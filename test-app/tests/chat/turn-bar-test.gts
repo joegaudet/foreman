@@ -47,6 +47,22 @@ module('Chat | TurnBar', function (hooks) {
     await s.server.lastCommand.should.eql({ type: 'stop', turn: 'a2' })
   })
 
+  test('shows the cost and the tokens of the session', async function () {
+    const session = s.session
+    await render(<template><TurnBar @session={{session}} /></template>)
+    const bar = new TurnBarHarness(ember())
+    await bar.sessionCost.should.equal('')
+    await s.fake.resource({
+      type: 'session',
+      id: 's1',
+      attributes: {
+        costUsd: 0.0123,
+        usage: { inputTokens: 1200, outputTokens: 345, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    })
+    await bar.sessionCost.should.equal('Session: $0.01, 1,200 in, 345 out')
+  })
+
   test('shows a handoff between agents', async function () {
     const session = s.session
     await render(<template><TurnBar @session={{session}} /></template>)

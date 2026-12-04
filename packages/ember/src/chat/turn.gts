@@ -2,7 +2,7 @@
 // machine, the messages (markdown and gen-UI parts), the tool calls, the human steps and the
 // cost.
 import Component from '@glimmer/component'
-import { htmlSafe } from '@ember/template'
+import { modifier } from 'ember-modifier'
 import { Avatar, Badge, Message } from '@ember-joinery/ember'
 import type { BadgeVariant } from '@ember-joinery/ember'
 import { Render } from '@ember-marquetry/ember'
@@ -69,6 +69,15 @@ const initials = (name: string) =>
     .map(word => word.charAt(0).toUpperCase())
     .join('')
 
+/**
+ * Sets `--foreman-accent` on the element through the CSSOM. A strict Content Security Policy
+ * refuses a `style` attribute, but not a CSSOM write, so the turn binds no `style` (ADR 0146).
+ */
+const accentProperty = modifier((element: HTMLElement, [accent]: [string | undefined]) => {
+  if (accent === undefined) element.style.removeProperty('--foreman-accent')
+  else element.style.setProperty('--foreman-accent', accent)
+})
+
 export interface TurnSignature {
   Args: {
     turn: ChatTurn
@@ -106,10 +115,6 @@ export default class Turn extends Component<TurnSignature> {
     return accent !== undefined && SAFE_COLOR.test(accent) ? accent : undefined
   }
 
-  get style() {
-    return this.accent === undefined ? undefined : htmlSafe(`--foreman-accent: ${this.accent}`)
-  }
-
   get cost(): string | null {
     const { costUsd, usage } = this.args.turn
     if (costUsd === null && usage === null) return null
@@ -134,7 +139,7 @@ export default class Turn extends Component<TurnSignature> {
     <article
       class='foreman-turn {{if this.isUser "foreman-turn-user" "foreman-turn-agent"}}'
       aria-label='{{@persona.name}}: {{this.label}}'
-      style={{this.style}}
+      {{accentProperty this.accent}}
       data-state={{@turn.state}}
       data-author={{@turn.author}}
       data-accent={{this.accent}}

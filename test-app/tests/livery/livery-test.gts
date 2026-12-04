@@ -28,6 +28,12 @@ module('Livery | Livery', function (hooks) {
     await h.css.should.contain('color-scheme: dark;')
   })
 
+  test('it gives its style element the nonce of a strict CSP', async function () {
+    await render(<template><Livery @nonce="r4nd0m" /></template>)
+    const h = new LiveryHarness(ember())
+    await h.styleNonce.should.equal('r4nd0m')
+  })
+
   test('it uses the default livery when it gets none', async function () {
     await render(<template><Livery /></template>)
     const h = new LiveryHarness(ember())

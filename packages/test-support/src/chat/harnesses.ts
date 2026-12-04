@@ -323,6 +323,11 @@ export class TurnBarHarness extends ChatPartHarness {
     return this.press('Stop')
   }
 
+  /** The cost and the tokens of the session. Empty before the server gives them. */
+  async sessionCost(): Promise<string> {
+    return (await this.has('foreman-session-cost')) ? this.textOf('foreman-session-cost') : ''
+  }
+
   canStop(): Promise<boolean> {
     return this.enabled('Stop')
   }
