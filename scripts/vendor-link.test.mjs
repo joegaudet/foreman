@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse } from 'yaml'
-import { PIN, checkClosure, expectedOverrides, readConfig, vendorDir } from './vendor-link.mjs'
+import {
+  PIN,
+  buildArgs,
+  checkClosure,
+  expectedOverrides,
+  readConfig,
+  vendorDir,
+} from './vendor-link.mjs'
 
 const config = readConfig()
 
@@ -53,4 +60,15 @@ test('readConfig refuses a commit that is not a full SHA', () => {
       }),
     /full commit SHA/,
   )
+})
+
+test('the source builds one package at a time, so that two tsc --build runs do not write the same files', () => {
+  const args = buildArgs(['--filter', '@dovetail-ts/core...'])
+  assert.deepEqual(args, [
+    '--workspace-concurrency=1',
+    '--filter',
+    '@dovetail-ts/core...',
+    'run',
+    'build',
+  ])
 })

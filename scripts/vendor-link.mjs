@@ -75,6 +75,12 @@ export function checkClosure(packed, prefix) {
   return missing
 }
 
+// The build runs one package at a time. In parallel, `tsc --build --force` in two packages
+// writes the declarations of a shared dependency at the same time, and the build fails.
+export function buildArgs(filters) {
+  return ['--workspace-concurrency=1', ...filters, 'run', 'build']
+}
+
 const run = (command, args, cwd) =>
   execFileSync(command, args, { cwd, stdio: ['ignore', 'inherit', 'inherit'] })
 
@@ -121,7 +127,7 @@ function linkSource(name, source, force) {
   const pnpm = ['--yes', manager ?? 'pnpm']
   const filters = source.packages.flatMap(pkg => ['--filter', `${pkg}...`])
   run('npx', [...pnpm, 'install', '--frozen-lockfile', ...filters], checkout)
-  run('npx', [...pnpm, ...filters, 'run', 'build'], checkout)
+  run('npx', [...pnpm, ...buildArgs(filters)], checkout)
 
   const folders = workspacePackages(checkout)
   const packed = {}
