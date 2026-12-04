@@ -101,6 +101,8 @@ export default class Composer extends Component<ComposerSignature> {
         name: file.name,
         mediaType: file.type || 'application/octet-stream',
         url: URL.createObjectURL(file),
+        // The connection uploads the bytes when it sends the message (ADR 0140).
+        file,
       })),
     ]
     input.value = ''

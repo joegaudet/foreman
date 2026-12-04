@@ -72,6 +72,7 @@
     "@switchyard-ts/graph": "^0.6.0",
     "@types/qunit": "^2.19.14",
     "@warp-drive/core": "^5.9.1",
+    "@warp-drive/ember": "^5.9.1",
     "@warp-drive/json-api": "^5.9.1",
     "@warp-drive/legacy": "^5.9.1",
     "axe-core": "^4.14.0",

@@ -79,6 +79,19 @@
   overflow-wrap: anywhere;
 }
 
+.foreman-inspector-prompt {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foreman-inspector-prompt .foreman-inspector-code {
+  display: block;
+  margin-block-start: 0.25rem;
+}
+
 .foreman-inspector-list {
   margin: 0;
   padding-inline-start: 1.25rem;

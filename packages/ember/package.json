@@ -59,6 +59,7 @@
     "@ember-marquetry/markdown": "^1.0.0",
     "@ember/test-waiters": "^4.1.2",
     "@embroider/addon-shim": "^1.10.3",
+    "@foreman-ts/core": "workspace:*",
     "@foreman-ts/livery": "workspace:*",
     "@foreman-ts/machines": "workspace:*",
     "@foreman-ts/protocol": "workspace:*",

@@ -40,6 +40,15 @@ module('Livery | Launcher', function (hooks) {
     await h.isPanelVisible.should.equal(false)
   })
 
+  test('it gives its style element the nonce of a strict CSP', async function () {
+    await render(
+      <template>
+        <Launcher @mode="inline" @nonce="r4nd0m">Chat</Launcher>
+      </template>,
+    )
+    await new LauncherHarness(ember()).styleNonce.should.equal('r4nd0m')
+  })
+
   test('the close button closes the panel', async function () {
     await render(<template><Launcher @mode="side-panel" @header="Help" /></template>)
     const h = new LauncherHarness(ember())

@@ -1,9 +1,9 @@
-// The connection of the demo: the browser-only mode of decision 4 (ADR 0075). It runs a core
+// The browser-only connection of decision 4 (ADR 0075, ADR 0143). It runs a core
 // `Agent` in the page for each message, and gives the chat the same session events and
 // resources that the Node server sends over Dovetail. It keeps no state on a server, so a new
 // page starts a new session.
 import type { Agent, AgentEvent, ApprovalAnswer } from '@foreman-ts/core'
-import type { ChatCommand, ChatConnection, ChatSink } from '@foreman-ts/ember'
+import type { ChatCommand, ChatConnection, ChatSink } from './connection.ts'
 import type { JsonValue, MessagePart, ProviderMessage } from '@foreman-ts/protocol'
 
 export interface LocalConnectionOptions {
@@ -84,7 +84,7 @@ export class LocalConnection implements ChatConnection {
 
   /** The text of the last answer of the agent. */
   get lastAnswer(): string {
-    const last = this.#history.findLast(message => message.role === 'assistant')
+    const last = [...this.#history].reverse().find(message => message.role === 'assistant')
     return last === undefined
       ? ''
       : textParts(last)

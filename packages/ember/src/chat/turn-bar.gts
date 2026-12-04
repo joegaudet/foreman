@@ -3,6 +3,7 @@
 import Component from '@glimmer/component'
 import { on } from '@ember/modifier'
 import { Button, ButtonGroup } from '@ember-joinery/ember'
+import { formatCost, formatTokens } from './format.ts'
 import type { ChatSession, ChatTurn } from './session.ts'
 
 export interface TurnBarSignature {
@@ -19,6 +20,15 @@ interface BranchPoint {
 }
 
 export default class TurnBar extends Component<TurnBarSignature> {
+  /** The cost and the tokens of the session (`session.costUsd`, `session.usage`), or null. */
+  get sessionCost(): string | null {
+    const { costUsd, usage } = this.args.session
+    if (costUsd === null && usage === null) return null
+    const parts = [formatCost(costUsd ?? 0)]
+    if (usage !== null) parts.push(formatTokens(usage))
+    return `Session: ${parts.join(', ')}`
+  }
+
   get holderText(): string {
     const { session } = this.args
     const name = (id: string) => session.nameOf(id)
@@ -133,6 +143,9 @@ export default class TurnBar extends Component<TurnBarSignature> {
       <p class='foreman-turn-bar-holder' role='status' data-test-foreman-holder>
         {{this.holderText}}
       </p>
+      {{#if this.sessionCost}}
+        <p class='foreman-muted' data-test-foreman-session-cost>{{this.sessionCost}}</p>
+      {{/if}}
       <div class='foreman-row'>
         <Button @variant='outline' @size='sm' disabled={{this.cannotStop}} {{on 'click' this.stop}}>
           Stop

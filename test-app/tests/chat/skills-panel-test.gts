@@ -34,10 +34,40 @@ module('Chat | SkillsPanel', function (hooks) {
     const panel = new SkillsPanelHarness(ember())
     await panel.toggle('SQL helper')
     await panel.isEnabled('SQL helper').should.equal(true)
-    await s.server.lastCommand.should.eql({ type: 'skill', skill: 'sql', enabled: true })
+    await s.server.lastCommand.should.eql({
+      type: 'skill',
+      skill: 'sql',
+      enabled: true,
+      skills: { enabled: ['SQL helper'], disabled: [] },
+    })
     await panel.toggle('SQL helper')
     await panel.isEnabled('SQL helper').should.equal(false)
-    await s.server.lastCommand.should.eql({ type: 'skill', skill: 'sql', enabled: false })
+    await s.server.lastCommand.should.eql({
+      type: 'skill',
+      skill: 'sql',
+      enabled: false,
+      skills: { enabled: [], disabled: ['SQL helper'] },
+    })
+  })
+
+  test('shows the skills that the session turns on and off for itself', async function () {
+    const session = s.session
+    await render(<template><SkillsPanel @session={{session}} /></template>)
+    const panel = new SkillsPanelHarness(ember())
+    await s.fake.resource({
+      type: 'session',
+      id: 's1',
+      attributes: {
+        skills: { enabled: ['SQL helper'], disabled: ['Ember expert', 'House style'] },
+      },
+    })
+    await panel.isEnabled('SQL helper').should.equal(true)
+    await panel.isEnabled('Ember expert').should.equal(false)
+    await panel.isEnabled('House style').should.equal(true)
+    await panel.toggle('Ember expert')
+    await s.server.lastCommand.should.deep.include({
+      skills: { enabled: ['SQL helper', 'Ember expert'], disabled: ['House style'] },
+    })
   })
 
   test('keeps a pinned skill on', async function () {

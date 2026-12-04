@@ -125,14 +125,18 @@ export default class InspectorTurn extends Component<InspectorTurnSignature> {
       {{/if}}
       <h4 class='foreman-inspector-subtitle'>Prompt</h4>
       <p class='foreman-inspector-muted'>
-        This client gets only the messages of the user. The server makes the full prompt from the
-        system prompt, the skills, the tools and the history.
+        The messages of the history before the turn. The server adds the system prompt, the skills
+        and the tools.
       </p>
-      {{#if this.view.prompt}}
-        <pre
-          class='foreman-inspector-code'
-          data-test-foreman-inspector-prompt
-        >{{this.view.prompt}}</pre>
+      {{#if this.view.prompt.length}}
+        <ol class='foreman-inspector-prompt' data-test-foreman-inspector-prompt>
+          {{#each this.view.prompt key='id' as |message|}}
+            <li data-test-foreman-inspector-prompt-message>
+              <strong>{{message.author}}:</strong>
+              <span class='foreman-inspector-code'>{{message.text}}</span>
+            </li>
+          {{/each}}
+        </ol>
       {{else}}
         <p class='foreman-inspector-muted' data-test-foreman-inspector-prompt>
           This client does not have the prompt of this turn.

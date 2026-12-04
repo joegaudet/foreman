@@ -110,6 +110,24 @@ module('Chat | Approval', function (hooks) {
     await approval.state.should.equal('answered')
   })
 
+  test('sends no form with an empty field, and shows the field errors (Formwright)', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await humanStep(s, { kind: 'form', prompt: 'Give the version.', options: ['Version'] })
+    const approval = new ThreadHarness(ember()).turns.nth(0).approvals
+    await approval.submit()
+    await approval.formErrors.should.have.length(1)
+    await s.server.commandTypes.should.eql([])
+    await approval.state.should.equal('open')
+    await approval.fill('Version', '2.0.0')
+    await approval.submit()
+    await s.server.lastCommand.should.eql({
+      type: 'answer',
+      approval: 'p1',
+      answer: { Version: '2.0.0' },
+    })
+  })
+
   test('shows a failure to send, and sends again', async function () {
     const session = s.session
     await render(<template><Thread @session={{session}} /></template>)

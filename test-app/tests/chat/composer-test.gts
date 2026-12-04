@@ -31,6 +31,7 @@ module('Chat | Composer', function (hooks) {
       text: 'Make a plan.',
       parent: null,
       agents: ['planner'],
+      mode: 'strict',
       attachments: [],
     })
     await composer.value.should.equal('')
@@ -86,6 +87,7 @@ module('Chat | Composer', function (hooks) {
     await composer.attachments.should.eql(['data.csv'])
     await composer.write('See the file.')
     await s.server.lastCommand.should.include({ type: 'message', text: 'See the file.' })
+    await s.server.uploads.should.eql(['data.csv'])
     await composer.attachments.should.eql([])
   })
 

@@ -13,6 +13,7 @@ import {
   toLivery,
 } from '@foreman-ts/livery'
 import type { LauncherOptions, Livery as LiveryFile, Persona } from '@foreman-ts/livery'
+import { styleSheet } from './style-sheet.ts'
 
 /** What a livery yields to its block. */
 export interface LiveryYield {
@@ -29,10 +30,12 @@ export interface LiveryYield {
 
 export interface LiverySignature {
   Args: {
-    /** A livery, or its JSON text. Default: the Foreman livery. It throws when it is not valid. */
+    /** A livery, or its YAML or JSON text. Default: the Foreman livery. It throws when it is not valid. */
     livery?: LiveryFile | string
     /** The id of the agent whose persona the livery yields and whose accent it sets. */
     agent?: string
+    /** The nonce of a strict Content Security Policy, for the style element (ADR 0146). */
+    nonce?: string
   }
   Blocks: { default: [LiveryYield] }
   Element: HTMLDivElement
@@ -84,9 +87,9 @@ export default class Livery extends Component<LiverySignature> {
       data-test-livery
       data-livery={{this.livery.name}}
       data-foreman-livery={{this.id}}
+      {{styleSheet this.css nonce=@nonce testId='livery-style'}}
       ...attributes
     >
-      <style data-test-livery-style>{{this.css}}</style>
       <div class='foreman-livery__content' data-test-livery-content>
         {{yield
           (hash

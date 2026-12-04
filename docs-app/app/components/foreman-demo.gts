@@ -12,7 +12,14 @@ import { fn } from '@ember/helper'
 import { on } from '@ember/modifier'
 import type Owner from '@ember/owner'
 import { Button, Input, NativeSelect, Toaster } from '@ember-joinery/ember'
-import { Chat, ChatSession, Launcher, Livery, VoiceButton } from '@foreman-ts/ember'
+import {
+  Chat,
+  ChatSession,
+  Launcher,
+  Livery,
+  LocalConnection,
+  VoiceButton,
+} from '@foreman-ts/ember'
 import type { ChatAgent } from '@foreman-ts/ember'
 import { LoopAgent } from '@foreman-ts/core'
 import type { Agent, Tool } from '@foreman-ts/core'
@@ -21,7 +28,6 @@ import { defaultLivery, exampleLiveries, resolvePersona } from '@foreman-ts/live
 import type { Livery as LiveryFile } from '@foreman-ts/livery'
 import { VoiceSession, webSpeechRecognition, webSpeechSynthesis } from '@foreman-ts/voice'
 import type { SpeechToText, TextToSpeech } from '@foreman-ts/voice'
-import { LocalConnection } from '../demo/local-connection.ts'
 import {
   LIVE_SOURCES,
   defaultModel,

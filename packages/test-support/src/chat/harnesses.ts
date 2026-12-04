@@ -100,14 +100,20 @@ export class ApprovalHarness extends ChatPartHarness {
     return this.textsOf('foreman-approval-choice')
   }
 
-  /** Fills a field of a `form` step. */
+  /** Fills a field of a `form` step. The name of the text box is the label of the field. */
   async fill(field: string, value: string): Promise<void> {
-    await this.elementBy(label(field)).fill(value)
+    await this.elementBy(role('textbox', { name: field })).fill(value)
   }
 
   /** Sends the form of a `form` step. */
   submit(): Promise<void> {
     return this.press('Submit')
+  }
+
+  /** The messages of the fields of a `form` step that are not valid. */
+  async formErrors(): Promise<string[]> {
+    const texts = await this.elementBy(role('alert')).texts()
+    return texts.map(text => text.trim()).filter(text => text !== '')
   }
 
   /** True when the buttons of the step accept a click. */
@@ -323,6 +329,11 @@ export class TurnBarHarness extends ChatPartHarness {
     return this.press('Stop')
   }
 
+  /** The cost and the tokens of the session. Empty before the server gives them. */
+  async sessionCost(): Promise<string> {
+    return (await this.has('foreman-session-cost')) ? this.textOf('foreman-session-cost') : ''
+  }
+
   canStop(): Promise<boolean> {
     return this.enabled('Stop')
   }
@@ -514,6 +525,19 @@ export class ConnectionHarness extends ForemanHarness {
   /** The types of the commands, in order. */
   async commandTypes(): Promise<string[]> {
     return this.connection.sent.map(command => command.type)
+  }
+
+  /**
+   * The names of the attachments of the last message that have their bytes, so the connection
+   * can upload them.
+   */
+  async uploads(): Promise<string[]> {
+    const last = [...this.connection.sent].reverse().find(command => command.type === 'message')
+    const attachments = (last as { attachments?: unknown } | undefined)?.attachments
+    if (!Array.isArray(attachments)) return []
+    return attachments.flatMap((file: { name?: unknown; file?: unknown }) =>
+      file.file instanceof Blob && typeof file.name === 'string' ? [file.name] : [],
+    )
   }
 
   /** True while a session is connected. */

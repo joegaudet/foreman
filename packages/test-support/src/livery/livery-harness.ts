@@ -18,4 +18,9 @@ export class LiveryHarness extends ForemanHarness {
   async css(): Promise<string> {
     return this.elementBy(testId('livery-style')).text()
   }
+
+  /** The `nonce` of the style element, for a strict Content Security Policy, or null. */
+  async styleNonce(): Promise<string | null> {
+    return this.elementBy(testId('livery-style')).attribute('nonce')
+  }
 }

@@ -34,6 +34,35 @@ module('Chat | TurnBar', function (hooks) {
     await bar.state.should.equal('idle')
   })
 
+  test('stops the agent turn that runs, over the stop route', async function () {
+    const session = s.session
+    await render(<template><TurnBar @session={{session}} /></template>)
+    await s.fake.userTurn({ id: 'u1', by: 'ana', text: 'Plan it.' })
+    await s.fake.agentTurn({ id: 'a1', by: 'planner', parent: 'u1', text: 'Step 1', state: 'done' })
+    await s.fake.agentTurn({ id: 'a2', by: 'coder', parent: 'a1', state: 'streaming' })
+    await s.fake.agentTurn({ id: 'a3', by: 'planner', parent: 'u1', state: 'pending' })
+    await s.fake.session$('submit', ['coder'])
+    const bar = new TurnBarHarness(ember())
+    await bar.stop()
+    await s.server.lastCommand.should.eql({ type: 'stop', turn: 'a2' })
+  })
+
+  test('shows the cost and the tokens of the session', async function () {
+    const session = s.session
+    await render(<template><TurnBar @session={{session}} /></template>)
+    const bar = new TurnBarHarness(ember())
+    await bar.sessionCost.should.equal('')
+    await s.fake.resource({
+      type: 'session',
+      id: 's1',
+      attributes: {
+        costUsd: 0.0123,
+        usage: { inputTokens: 1200, outputTokens: 345, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    })
+    await bar.sessionCost.should.equal('Session: $0.01, 1,200 in, 345 out')
+  })
+
   test('shows a handoff between agents', async function () {
     const session = s.session
     await render(<template><TurnBar @session={{session}} /></template>)
@@ -103,6 +132,7 @@ module('Chat | TurnBar', function (hooks) {
       text: 'Name a fruit.',
       parent: null,
       agents: ['planner'],
+      mode: 'strict',
     })
     await composer.state.should.equal('ready')
     await s.fake.userTurn({ id: 'u2', by: 'ana', text: 'Name a fruit.' })

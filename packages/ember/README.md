@@ -21,11 +21,13 @@ import { Chat, ChatSession, Launcher, Livery, VoiceButton } from '@foreman-ts/em
 
 - `ChatSession` is the client copy of one session. It takes a `ChatConnection`.
 - `ForemanFeed` gives the real connection: Dovetail for the events, the JSON:API for the
-  commands. `feed.sink()` is the StoreSink of the Dovetail SyncClient.
+  commands (stop, multi-agent turns, skill toggles for the session, uploads; ADR 0140).
+  `feed.sink()` is the StoreSink of the Dovetail SyncClient.
+- `LocalConnection` runs a core `Agent` in the page, with no server (ADR 0143).
 - `Chat` yields each part (`Thread`, `Composer`, `TurnBar`, `AgentPicker`, `SkillsPanel`,
   `Presence`) when you give it a block.
 - `Livery` applies a livery of `@foreman-ts/livery`. `Launcher` is the shell: bubble, side panel,
-  full page or inline.
+  full page or inline. Under a strict Content Security Policy, give both `@nonce` (ADR 0146).
 - `VoiceButton` and `SpeechIndicator` take a `VoiceSession` of `@foreman-ts/voice`.
 
 Each component has a harness in `@foreman-ts/test-support` and Jig stories in `test-app`. The

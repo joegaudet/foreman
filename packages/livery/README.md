@@ -14,8 +14,9 @@ if (!result.ok) console.log(result.issues) // [{ path: '/launcher/mode', message
 const livery = toLivery(jsonText) // throws InvalidLiveryError
 ```
 
-`liverySchema` is the schema of `@foreman-ts/protocol` (ADR 0013). The package reads JSON. It
-does not read YAML yet (ADR 0040).
+`liverySchema` is the schema of `@foreman-ts/protocol` (ADR 0013). `parseLivery` and `toLivery`
+read YAML or JSON text. The check makes no code at run time, so it works under a strict Content
+Security Policy (ADR 0145).
 
 ## Apply the tokens
 

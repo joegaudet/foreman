@@ -15,6 +15,11 @@ export class LauncherHarness extends ForemanHarness {
     return this.elementBy(testId('launcher-panel'))
   }
 
+  /** The `nonce` of the style element of the layout, for a strict CSP, or null. */
+  async styleNonce(): Promise<string | null> {
+    return this.elementBy(testId('launcher-style')).attribute('nonce')
+  }
+
   /** The launcher mode: `bubble`, `side-panel`, `full-page` or `inline`. */
   async mode(): Promise<string | null> {
     return this.self.attribute('data-mode')

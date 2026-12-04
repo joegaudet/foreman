@@ -20,6 +20,7 @@ import type {
   ParseError,
   PresenceMember,
   SessionEvent,
+  SessionSkills,
   SessionState,
   ToolCallState,
   TurnMode,
@@ -105,6 +106,26 @@ function restore(
   if (machine.state.value !== state) machine.restore({ configuration: [state] })
 }
 
+/**
+ * Sets context fields of a machine with no event. A plain write does not make the state dirty,
+ * so Ember would not render it (ADR 0030). `restore` with the same configuration and the new
+ * context does, and it runs no action.
+ */
+function setContext(
+  machine: {
+    snapshot(): { configuration: string[]; context?: Record<string, unknown> }
+    restore(snapshot: { configuration: string[]; context?: Record<string, unknown> }): unknown
+  },
+  fields: Record<string, unknown>,
+): void {
+  const snapshot = machine.snapshot()
+  machine.restore({ ...snapshot, context: { ...snapshot.context, ...fields } })
+}
+
+/** The machine events that end a turn and a tool call (ADR 0144). */
+const TURN_ENDS: ReadonlySet<string> = new Set(['finish', 'fail', 'cancel'])
+const CALL_ENDS: ReadonlySet<string> = new Set(['succeed', 'fail', 'deny', 'cancel'])
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -153,6 +174,10 @@ export class ChatToolCall {
   /** True when the server cut the output. `outputHandle` fetches all of it. */
   @tracked trimmed = false
   @tracked outputHandle: string | null = null
+  /** The `at` time of the `run` or `approve` event (or the first event), or null. */
+  @tracked startedAt: string | null = null
+  /** The `at` time of the event that ended the call, or null. */
+  @tracked endedAt: string | null = null
 
   readonly id: string
   turnId: string | null
@@ -211,6 +236,15 @@ export class ChatTurn {
   @tracked approvals: readonly ChatApproval[] = []
   @tracked usage: Usage | null = null
   @tracked costUsd: number | null = null
+  /**
+   * The time that the turn left `pending`: `turn.startedAt` of the resource, else the `at` time
+   * of the first event of the turn. Null before it starts.
+   */
+  @tracked startedAt: string | null = null
+  /** The time of the final state: `turn.endedAt`, else the `at` time of the event. */
+  @tracked endedAt: string | null = null
+  /** The `at` time of the first `token.delta` of the turn, or null. */
+  @tracked firstTokenAt: string | null = null
 
   readonly id: string
 
@@ -280,6 +314,12 @@ export class ChatSession {
   @tracked draft = ''
   /** The message of the last command that the server refused, or null. */
   @tracked commandError: string | null = null
+  /** The skill names that the session turns on and off for itself (`session.skills`). */
+  @tracked sessionSkills: SessionSkills = { enabled: [], disabled: [] }
+  /** The token totals of the session (`session.usage`), or null before the server gives them. */
+  @tracked usage: Usage | null = null
+  /** The cost of the session in US dollars (`session.costUsd`), or null. */
+  @tracked costUsd: number | null = null
 
   readonly #connection: ChatConnection
   readonly #tools: Record<string, ClientTool>
@@ -451,13 +491,28 @@ export class ChatSession {
 
   #apply(event: SessionEvent): void {
     switch (event.type) {
-      case 'token.delta':
-        this.#turn(event.turn).message(event.message, 'assistant').appendText(event.text)
+      case 'token.delta': {
+        const turn = this.#turn(event.turn)
+        turn.startedAt ??= event.at
+        turn.firstTokenAt ??= event.at
+        turn.message(event.message, 'assistant').appendText(event.text)
         return
+      }
       case 'machine':
-        if (event.machine === 'session') applyMachineEvent(this.machine, event)
-        else if (event.machine === 'turn') applyMachineEvent(this.#turn(event.id).machine, event)
-        else applyMachineEvent(this.#toolCall(event.id, null).machine, event)
+        if (event.machine === 'session') {
+          applyMachineEvent(this.machine, event)
+        } else if (event.machine === 'turn') {
+          const turn = this.#turn(event.id)
+          turn.startedAt ??= event.at
+          if (TURN_ENDS.has(event.event)) turn.endedAt ??= event.at
+          applyMachineEvent(turn.machine, event)
+        } else {
+          const call = this.#toolCall(event.id, null)
+          if (event.event === 'run' || event.event === 'approve') call.startedAt = event.at
+          else call.startedAt ??= event.at
+          if (CALL_ENDS.has(event.event)) call.endedAt ??= event.at
+          applyMachineEvent(call.machine, event)
+        }
         return
       case 'tool.call': {
         const call = this.#toolCall(event.toolCall, event.turn)
@@ -493,9 +548,12 @@ export class ChatSession {
       case 'session':
         if (raw['id'] !== this.id) return
         if (typeof a['mode'] === 'string' && a['mode'] !== this.machine.mode) {
-          this.machine.mode = a['mode'] as TurnMode
+          setContext(this.machine, { mode: a['mode'] })
         }
         if (typeof a['state'] === 'string') restore(this.machine, a['state'])
+        if (isObject(a['skills'])) this.#applySkills(a['skills'])
+        if (isObject(a['usage'])) this.usage = a['usage'] as unknown as Usage
+        if (typeof a['costUsd'] === 'number') this.costUsd = a['costUsd']
         return
       case 'turn': {
         const turn = this.#turn(id)
@@ -503,6 +561,8 @@ export class ChatSession {
         if (typeof a['authorId'] === 'string') turn.authorId = a['authorId']
         if (isObject(a['usage'])) turn.usage = a['usage'] as unknown as Usage
         if (typeof a['costUsd'] === 'number') turn.costUsd = a['costUsd']
+        if (typeof a['startedAt'] === 'string') turn.startedAt = a['startedAt']
+        if (typeof a['endedAt'] === 'string') turn.endedAt = a['endedAt']
         this.#placeTurn(turn, related(raw, 'parent'))
         if (typeof a['state'] === 'string') restore(turn.machine, a['state'])
         return
@@ -522,7 +582,9 @@ export class ChatSession {
         call.trimmed = a['trimmed'] === true
         call.outputHandle = typeof a['outputHandle'] === 'string' ? a['outputHandle'] : null
         if (typeof a['state'] === 'string') restore(call.machine, a['state'])
-        if (typeof a['error'] === 'string') call.machine.reason = a['error']
+        if (typeof a['error'] === 'string' && a['error'] !== call.machine.reason) {
+          setContext(call.machine, { reason: a['error'] })
+        }
         return
       }
       case 'approval': {
@@ -550,6 +612,20 @@ export class ChatSession {
     const resources = [...(Array.isArray(data) ? data : [data]), ...included]
     const rank = (raw: unknown) => (isObject(raw) && raw['type'] === 'turn' ? 0 : 1)
     for (const raw of [...resources].sort((a, b) => rank(a) - rank(b))) this.upsert(raw)
+  }
+
+  /** Reads `session.skills`, and turns each skill of the lists on or off. A pinned skill stays on. */
+  #applySkills(value: Record<string, unknown>): void {
+    const names = (list: unknown) =>
+      Array.isArray(list) ? list.filter(name => typeof name === 'string') : []
+    const lists = { enabled: names(value['enabled']), disabled: names(value['disabled']) }
+    this.sessionSkills = lists
+    this.skills = this.skills.map(skill => {
+      if (skill.pinned) return skill
+      if (lists.enabled.includes(skill.name)) return { ...skill, enabled: true }
+      if (lists.disabled.includes(skill.name)) return { ...skill, enabled: false }
+      return skill
+    })
   }
 
   /** Calls `listener` for each notification. Returns a function that stops it. */
@@ -665,6 +741,7 @@ export class ChatSession {
         text,
         parent: turn.parentId,
         agents: agentsFor(this.mode, this.selected),
+        mode: this.mode,
       })
       return
     }
@@ -682,13 +759,26 @@ export class ChatSession {
       text,
       parent: this.lastTurn?.id ?? null,
       agents: agentsFor(this.mode, this.selected),
+      mode: this.mode,
       attachments,
     })
   }
 
-  /** Stops the agents that hold the turn. */
+  /**
+   * Stops the agents that hold the turn. The command names the agent turn that runs: the turn
+   * of the holder that has not ended. A multi-agent turn has more turns that wait, so the last
+   * turn is not always the one that runs.
+   */
   stopAgents(): Promise<void> {
-    return this.#command({ type: 'stop' })
+    const ended = ['done', 'error', 'cancelled']
+    const open = this.turns.filter(turn => turn.author === 'agent' && !ended.includes(turn.state))
+    const running =
+      open.find(turn => turn.authorId === this.holder && turn.state !== 'pending') ??
+      open.find(turn => turn.authorId === this.holder) ??
+      open[0]
+    return this.#command(
+      running === undefined ? { type: 'stop' } : { type: 'stop', turn: running.id },
+    )
   }
 
   /** Asks the agent of an agent turn for a new answer: a new branch. */
@@ -743,12 +833,20 @@ export class ChatSession {
   async toggleSkill(id: string, enabled: boolean): Promise<void> {
     const skill = this.skills.find(candidate => candidate.id === id)
     if (skill === undefined || skill.pinned) return
-    const before = this.skills
+    const before = { skills: this.skills, sessionSkills: this.sessionSkills }
+    const without = (list: string[]) => list.filter(name => name !== skill.name)
+    const { enabled: on, disabled: off } = this.sessionSkills
+    this.sessionSkills = enabled
+      ? { enabled: [...without(on), skill.name], disabled: without(off) }
+      : { enabled: without(on), disabled: [...without(off), skill.name] }
     this.skills = this.skills.map(candidate =>
       candidate.id === id ? { ...candidate, enabled } : candidate,
     )
-    await this.#command({ type: 'skill', skill: id, enabled })
+    await this.#command({ type: 'skill', skill: id, enabled, skills: this.sessionSkills })
     // A refused change rolls back.
-    if (this.commandError !== null) this.skills = before
+    if (this.commandError !== null) {
+      this.skills = before.skills
+      this.sessionSkills = before.sessionSkills
+    }
   }
 }

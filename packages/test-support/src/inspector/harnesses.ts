@@ -94,9 +94,15 @@ export class InspectorTurnHarness extends InspectorPartHarness {
     return this.childHarness(InspectorFieldsHarness).cells()
   }
 
-  /** The prompt of the turn: the last user message, or a note when the client has none. */
+  /** The prompt of the turn as text, or a note when the client has none. */
   prompt(): Promise<string> {
     return this.textOf('foreman-inspector-prompt')
+  }
+
+  /** The messages of the prompt, in order: `<author>: <text>`. */
+  async promptMessages(): Promise<string[]> {
+    const texts = await this.textsOf('foreman-inspector-prompt-message')
+    return texts.map(text => text.replace(/\s+/g, ' '))
   }
 
   /** The text that the agent wrote. */

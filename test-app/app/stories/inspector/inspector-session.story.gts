@@ -37,7 +37,7 @@ export const story = {
     await inspector.turns.rows.nth(1).cells.should.include({ author: 'Ada', latency: '1.7 s' })
     await inspector.turns.open(1)
     await inspector.turn.title.should.equal('Turn #2: Ada')
-    await inspector.turn.prompt.should.equal('Add an about page to the app.')
+    await inspector.turn.promptMessages.should.eql(['Ana: Add an about page to the app.'])
     await inspector.turn.toolCalls.should.eql([
       { id: 'c1', name: 'search_docs', state: 'succeeded', latency: '340 ms' },
     ])
