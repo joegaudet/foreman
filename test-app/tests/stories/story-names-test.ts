@@ -18,7 +18,7 @@ const PACKAGES: Record<string, string> = {
   machines: 'Machines',
 }
 
-/** The components of the plan ("Components"), and the exported parts of the inspector. */
+/** The components of the plan ("Components"), the exported parts of the inspector, and the machines. */
 const COMPONENTS = [
   'Ember/Chat',
   'Ember/Thread',
@@ -40,6 +40,9 @@ const COMPONENTS = [
   'Inspector/InspectorTurn',
   'Inspector/InspectorMachines',
   'Inspector/InspectorEvents',
+  'Machines/TurnMachine',
+  'Machines/ToolCallMachine',
+  'Machines/SessionMachine',
 ]
 
 const stories = Object.entries(allStories).map(([file, module]) => ({

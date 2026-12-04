@@ -36,7 +36,8 @@ Jig repo use `<Group>/<Component>/<Variant>` (for example `App/Greeting/Signed i
   with a strict CSP refuses an inline style.
 - **A test checks the rule.** `test-app/tests/stories/story-names-test.ts` checks the pattern
   of each name, that the package of the name is the folder of the file, and that each
-  component of the plan (and each exported part of the inspector) has one story at least.
+  component of the plan, each exported part of the inspector, and the turn, tool-call and
+  session machines have one story at least.
 
 ## Consequences
 
