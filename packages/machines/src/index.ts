@@ -1,3 +1,4 @@
+import type { MachineSnapshot } from '@switchyard-ts/core'
 import type { MachineEvent, MachineName } from '@foreman-ts/protocol'
 import { SessionMachine } from './session'
 import { ToolCallMachine } from './tool-call'
@@ -29,6 +30,19 @@ export function createMachine<N extends MachineName>(name: N): MachineOf[N] {
     'tool-call': () => new ToolCallMachine(),
   }
   return machines[name]()
+}
+
+/**
+ * A machine of the protocol in the state and the context of `snapshot` (the `snapshot()` of a
+ * machine, as JSON). A server restores its machines so after a restart (ADR 0101).
+ */
+export function restoreMachine<N extends MachineName>(
+  name: N,
+  snapshot: MachineSnapshot,
+): MachineOf[N] {
+  const machine = createMachine(name)
+  machine.restore(snapshot)
+  return machine
 }
 
 /**

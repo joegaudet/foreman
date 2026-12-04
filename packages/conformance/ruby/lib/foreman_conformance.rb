@@ -10,6 +10,8 @@ module ForemanConformance
   PARTS = %w[version auth errors rate-limits resources].freeze
   METHODS = %w[GET POST PATCH DELETE].freeze
   AUTHS = %w[valid none invalid limited].freeze
+  # The servers of the gate. Each one has a list of cases that it does not pass yet (ADR 0100).
+  SERVERS = %w[node rails fastapi].freeze
   ID = /\A[a-z0-9]+(-[a-z0-9]+)*\z/
   ISO_TIME = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})\z/
 
@@ -26,8 +28,26 @@ module ForemanConformance
   module_function
 
   # Each case of cases/, sorted by id.
-  def cases(dir = File.join(ROOT, "cases"))
+  def all_cases(dir = File.join(ROOT, "cases"))
     Dir[File.join(dir, "*.json")].map { |file| JSON.parse(File.read(file)) }.sort_by { |c| c["id"] }
+  end
+
+  # The ids of the cases that each server does not pass yet (pending.json, ADR 0100).
+  def pending
+    value = JSON.parse(File.read(File.join(ROOT, "pending.json")))
+    SERVERS.to_h { |server| [server, value.fetch(server, [])] }
+  end
+
+  # The cases that `server` passes: each case that is not in its pending list.
+  def cases_for(server, dir = File.join(ROOT, "cases"))
+    waiting = pending.fetch(server)
+    all_cases(dir).reject { |c| waiting.include?(c["id"]) }
+  end
+
+  # The cases that no server has in its pending list.
+  def cases(dir = File.join(ROOT, "cases"))
+    waiting = pending.values.flatten
+    all_cases(dir).reject { |c| waiting.include?(c["id"]) }
   end
 
   # A fixture of fixtures/: "events" or "matcher".
@@ -73,6 +93,7 @@ module ForemanConformance
     else
       problems << "#{path}.request must be an object"
     end
+    problems << "#{path}.poll must be a boolean" if step.key?("poll") && ![true, false].include?(step["poll"])
     expect = step["expect"]
     if expect.is_a?(Hash)
       status = expect["status"]

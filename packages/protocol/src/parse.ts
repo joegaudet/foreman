@@ -2,7 +2,7 @@
 // and each transport calls it on every event that arrives, before the event goes anywhere
 // else. It returns a new event with only the fields of the protocol.
 import { CLIENT_EVENT_TYPES, NOTIFICATION_KINDS, SERVER_EVENT_TYPES } from './events'
-import type { NotificationEvent, SessionEvent } from './events'
+import type { NotificationEvent, SessionEvent, ToolResumeEvent } from './events'
 import type { JsonObject, JsonValue } from './json'
 import { MACHINE_NAMES, MAX_NAME_LENGTH, checkMachineEvent } from './machines'
 import type { MachineName } from './machines'
@@ -235,6 +235,21 @@ function check(c: Checker, input: unknown, from: ParseOptions['from']): SessionE
       const toolCall = get('toolCall')
       if (turn !== undefined) event.turn = c.name(turn, 'turn')
       if (toolCall !== undefined) event.toolCall = c.name(toolCall, 'toolCall')
+      return event
+    }
+    case 'tool.resume': {
+      const approved = get('approved')
+      if (typeof approved !== 'boolean') c.fail('approved', 'must be a boolean')
+      const event: ToolResumeEvent = {
+        ...envelope,
+        type,
+        toolCall: c.name(get('toolCall'), 'toolCall'),
+        turn: c.name(get('turn'), 'turn'),
+        approval: c.name(get('approval'), 'approval'),
+        approved,
+      }
+      const reason = get('reason')
+      if (reason !== undefined) event.reason = c.string(reason, 'reason')
       return event
     }
     default:

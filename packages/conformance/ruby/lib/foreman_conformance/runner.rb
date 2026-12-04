@@ -22,40 +22,62 @@ module ForemanConformance
     headers
   end
 
-  # Runs the steps of one case, in order, and stops at the first step that fails. `call` gets
+  # The number of times that the runner sends a poll step, and the pause (in seconds) between
+  # two tries.
+  POLL_TRIES = 100
+  POLL_PAUSE = 0.05
+
+  # Sends the request of one step and matches the answer. Gives [:ok, captures] or
+  # [:fail, path, message].
+  def run_step(step, call, captures, tokens)
+    request = step["request"]
+    expect = step["expect"]
+    body = request.key?("body") ? JSON.generate(interpolate(request["body"], captures)) : nil
+    headers = request_headers(request["auth"] || "valid", tokens, body, interpolate(request["headers"] || {}, captures))
+    status, answer_headers, text = call.call({ method: request["method"], path: interpolate(request["path"], captures),
+                                               headers: headers, body: body })
+    return [:fail, "status", "expected #{expect['status']}, got #{status}"] unless status == expect["status"]
+
+    if expect.key?("body")
+      json = begin
+        JSON.parse(text)
+      rescue JSON::ParserError
+        return [:fail, "body", "is not JSON"]
+      end
+      result = match(expect["body"], json, captures)
+      return [:fail, result[:path].empty? ? "body" : "body.#{result[:path]}", result[:message]] unless result[:ok]
+
+      captures = result[:captures]
+    end
+    lower = answer_headers.to_h.transform_keys(&:downcase)
+    (expect["headers"] || {}).each do |name, expected|
+      actual = lower[name.downcase]
+      result = match({ name => expected }, actual.nil? ? {} : { name => actual }, captures)
+      return [:fail, "headers.#{result[:path]}", result[:message]] unless result[:ok]
+
+      captures = result[:captures]
+    end
+    [:ok, captures]
+  end
+
+  # Runs the steps of one case, in order, and stops at the first step that fails. It sends a
+  # poll step again until it matches, POLL_TRIES times at most. `call` gets
   # { method:, path:, headers:, body: } (body is JSON text or nil) and gives
   # [status, headers, body text]. Gives { id:, ok: true } or { id:, ok: false, step:, path:, message: }.
-  def run_case(test_case, call, tokens: DEFAULT_TOKENS)
+  def run_case(test_case, call, tokens: DEFAULT_TOKENS, sleep: ->(seconds) { Kernel.sleep(seconds) })
     captures = {}
     test_case["steps"].each_with_index do |step, index|
-      fail_with = ->(path, message) { { id: test_case["id"], ok: false, step: index, path: path, message: message } }
-      request = step["request"]
-      expect = step["expect"]
-      body = request.key?("body") ? JSON.generate(interpolate(request["body"], captures)) : nil
-      headers = request_headers(request["auth"] || "valid", tokens, body, interpolate(request["headers"] || {}, captures))
-      status, answer_headers, text = call.call({ method: request["method"], path: interpolate(request["path"], captures),
-                                                 headers: headers, body: body })
-      return fail_with.call("status", "expected #{expect['status']}, got #{status}") unless status == expect["status"]
+      tries = step["poll"] == true ? POLL_TRIES : 1
+      result = run_step(step, call, captures, tokens)
+      (tries - 1).times do
+        break if result[0] == :ok
 
-      if expect.key?("body")
-        json = begin
-          JSON.parse(text)
-        rescue JSON::ParserError
-          return fail_with.call("body", "is not JSON")
-        end
-        result = match(expect["body"], json, captures)
-        return fail_with.call(result[:path].empty? ? "body" : "body.#{result[:path]}", result[:message]) unless result[:ok]
-
-        captures = result[:captures]
+        sleep.call(POLL_PAUSE)
+        result = run_step(step, call, captures, tokens)
       end
-      lower = answer_headers.to_h.transform_keys(&:downcase)
-      (expect["headers"] || {}).each do |name, expected|
-        actual = lower[name.downcase]
-        result = match({ name => expected }, actual.nil? ? {} : { name => actual }, captures)
-        return fail_with.call("headers.#{result[:path]}", result[:message]) unless result[:ok]
+      return { id: test_case["id"], ok: false, step: index, path: result[1], message: result[2] } unless result[0] == :ok
 
-        captures = result[:captures]
-      end
+      captures = result[1]
     end
     { id: test_case["id"], ok: true }
   end

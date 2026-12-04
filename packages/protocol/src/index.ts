@@ -15,6 +15,7 @@ export type {
   TokenDeltaEvent,
   ToolCallEvent,
   ToolResultEvent,
+  ToolResumeEvent,
 } from './events'
 export type { JsonObject, JsonValue } from './json'
 export {
@@ -61,6 +62,7 @@ export {
   AGENT_KINDS,
   API_BASE,
   APPROVAL_POLICIES,
+  OPTIONAL_ATTRIBUTES,
   PROVIDER_KINDS,
   RESOURCES,
   RESOURCE_TYPES,
@@ -74,6 +76,8 @@ export type {
   AnyResource,
   ApprovalAttributes,
   ApprovalResource,
+  AttachmentAttributes,
+  AttachmentResource,
   BudgetAttributes,
   BudgetResource,
   HookAttributes,
@@ -97,6 +101,7 @@ export type {
   RuleResource,
   SessionAttributes,
   SessionResource,
+  SessionSkills,
   SkillAttributes,
   SkillResource,
   ToMany,

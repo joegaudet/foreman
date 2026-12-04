@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PARTS = ["version", "auth", "errors", "rate-limits", "resources"]
 METHODS = ["GET", "POST", "PATCH", "DELETE"]
 AUTHS = ["valid", "none", "invalid", "limited"]
+# The servers of the gate. Each one has a list of cases that it does not pass yet (ADR 0100).
+SERVERS = ["node", "rails", "fastapi"]
 ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
 CAPTURE = re.compile(r"\$\{([\w-]+)\}")
@@ -27,11 +29,29 @@ class Mismatch(Exception):
         self.message = message
 
 
-def cases(directory=None):
+def all_cases(directory=None):
     """Each case of cases/, sorted by id."""
     folder = Path(directory) if directory else ROOT / "cases"
     loaded = [json.loads(file.read_text()) for file in folder.glob("*.json")]
     return sorted(loaded, key=lambda c: c["id"])
+
+
+def pending():
+    """The ids of the cases that each server does not pass yet (pending.json, ADR 0100)."""
+    value = json.loads((ROOT / "pending.json").read_text())
+    return {server: value.get(server, []) for server in SERVERS}
+
+
+def cases_for(server, directory=None):
+    """The cases that `server` passes: each case that is not in its pending list."""
+    waiting = pending()[server]
+    return [c for c in all_cases(directory) if c["id"] not in waiting]
+
+
+def cases(directory=None):
+    """The cases that no server has in its pending list."""
+    waiting = {case_id for ids in pending().values() for case_id in ids}
+    return [c for c in all_cases(directory) if c["id"] not in waiting]
 
 
 def fixture(name):
@@ -69,6 +89,8 @@ def _check_step(step, path, problems):
         _check_strings(request.get("headers"), f"{path}.request.headers", problems)
     else:
         problems.append(f"{path}.request must be an object")
+    if "poll" in step and not isinstance(step["poll"], bool):
+        problems.append(f"{path}.poll must be a boolean")
     expect = step.get("expect")
     if isinstance(expect, dict):
         status = expect.get("status")

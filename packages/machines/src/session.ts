@@ -26,6 +26,9 @@ const OPEN = [
 ]
 
 export class SessionMachine extends Machine<SessionStates> {
+  /** The context that a snapshot keeps, for a restore after a restart. */
+  static override persist = ['mode', 'holder', 'queue', 'handoffTo']
+
   /** How the agents take turns. */
   mode: TurnMode = 'strict'
   /** The id of the user or agent that holds the turn, or null. */

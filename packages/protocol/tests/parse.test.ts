@@ -21,6 +21,7 @@ describe('parseEvent', () => {
       'presence',
       'notification',
       'error',
+      'tool.resume',
     ])
     expect(CLIENT_EVENT_TYPES).toEqual(['tool.result'])
   })
@@ -77,12 +78,56 @@ describe('parseEvent', () => {
       },
       { ...envelope, type: 'notification', kind: 'run-done', title: 'The run is done' },
       { ...envelope, type: 'error', code: 'rate-limited', message: 'Too many requests' },
+      {
+        ...envelope,
+        type: 'tool.resume',
+        toolCall: 'c1',
+        turn: 't1',
+        approval: 'ap1',
+        approved: true,
+      },
+      {
+        ...envelope,
+        type: 'tool.resume',
+        toolCall: 'c1',
+        turn: 't1',
+        approval: 'ap1',
+        approved: false,
+        reason: 'The user denied the tool call.',
+      },
     ]
     for (const event of events) expect(parseEvent(event)).toEqual({ ok: true, event })
   })
 
   it('drops the fields that the protocol does not know', () => {
     expect(parseEvent({ ...delta, extra: 'x' })).toEqual({ ok: true, event: delta })
+  })
+
+  it('refuses a tool.resume with no answer, and a tool.resume from a client', () => {
+    const resume = {
+      ...envelope,
+      type: 'tool.resume',
+      toolCall: 'c1',
+      turn: 't1',
+      approval: 'ap1',
+      approved: true,
+    }
+    expect(parseEvent({ ...resume, approved: 'yes' })).toMatchObject({
+      ok: false,
+      error: { path: 'approved', message: 'must be a boolean' },
+    })
+    expect(parseEvent({ ...resume, approval: '' })).toMatchObject({
+      ok: false,
+      error: { path: 'approval', message: 'must be a name' },
+    })
+    expect(parseEvent({ ...resume, reason: 3 })).toMatchObject({
+      ok: false,
+      error: { path: 'reason', message: 'must be a string' },
+    })
+    expect(parseEvent(resume, { from: 'client' })).toMatchObject({
+      ok: false,
+      error: { path: 'type', message: 'a client cannot send tool.resume' },
+    })
   })
 
   it('refuses an event of the other side when `from` is given', () => {

@@ -1,0 +1,51 @@
+{
+  "id": "session-totals",
+  "title": "A session has the token and cost totals of its turns",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${session}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "usage": {
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "cacheReadTokens": 0,
+                "cacheWriteTokens": 0
+              },
+              "costUsd": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

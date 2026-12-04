@@ -76,6 +76,30 @@ class RunnerTest < Minitest::Test
     assert_equal ["headers.content-type", "is missing"], ForemanConformance.run_case(CASE, call).values_at(:path, :message)
   end
 
+  POLLED = {
+    "id" => "turn-poll", "title" => "t", "covers" => ["resources"],
+    "steps" => [{ "poll" => true, "request" => { "method" => "GET", "path" => "/foreman/turns/t1" },
+                  "expect" => { "status" => 200, "body" => { "data" => { "attributes" => { "state" => "done" } } } } }]
+  }.freeze
+
+  def turn(state) = [200, {}, JSON.generate({ "data" => { "id" => "t1", "attributes" => { "state" => state } } })]
+
+  def test_a_poll_step_is_sent_again_with_a_pause_until_it_matches
+    call, requests = server([turn("pending"), [404, {}, ""], turn("done")])
+    pauses = []
+    assert_equal({ id: "turn-poll", ok: true }, ForemanConformance.run_case(POLLED, call, sleep: ->(s) { pauses << s }))
+    assert_equal 3, requests.length
+    assert_equal [0.05, 0.05], pauses
+  end
+
+  def test_a_poll_step_reports_its_last_failure_after_the_last_try
+    call, requests = server(Array.new(ForemanConformance::POLL_TRIES) { turn("pending") })
+    result = ForemanConformance.run_case(POLLED, call, sleep: ->(_) {})
+    assert_equal({ id: "turn-poll", ok: false, step: 0, path: "body.data.attributes.state",
+                   message: 'expected "done", got "pending"' }, result)
+    assert_equal ForemanConformance::POLL_TRIES, requests.length
+  end
+
   def test_run_suite_counts_the_results
     call, = server([[201, { "content-type" => "application/vnd.api+json" }, '{"data":{"id":"s1"}}'],
                     [200, {}, '{"data":{"id":"s1"}}'], [500, {}, ""]])

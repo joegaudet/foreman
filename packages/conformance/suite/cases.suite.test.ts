@@ -6,10 +6,11 @@
 import { describe, expect, it } from 'vitest'
 import { ERROR_CODES, MEDIA_TYPE, RESOURCES, openapiDocument } from '@foreman-ts/protocol'
 import type { ErrorCode } from '@foreman-ts/protocol'
-import { PARTS, loadCases } from '../src/index.ts'
+import { PARTS, loadAllCases } from '../src/index.ts'
 
 const doc = openapiDocument()
-const cases = loadCases()
+// Each case, also the cases that a server has pending: each one must be a valid script.
+const cases = loadAllCases()
 
 /** The OpenAPI path template of a request path: `/foreman/sessions/${s}` is `/foreman/sessions/{id}`. */
 function template(path: string): string | undefined {

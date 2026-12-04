@@ -35,6 +35,12 @@ export interface CaseExpectation {
 }
 
 export interface CaseStep {
+  /**
+   * True to send the request again, with a pause, until the answer matches or the runner has
+   * tried `POLL_TRIES` times. A step waits so for the work of the server that goes on after an
+   * answer, as an agent turn.
+   */
+  poll?: boolean
   request: CaseRequest
   expect: CaseExpectation
 }
@@ -45,3 +51,7 @@ export interface ConformanceCase {
   covers: Part[]
   steps: CaseStep[]
 }
+
+/** The servers of the gate. Each one has a list of cases that it does not pass yet (ADR 0100). */
+export const SERVERS = ['node', 'rails', 'fastapi'] as const
+export type Server = (typeof SERVERS)[number]

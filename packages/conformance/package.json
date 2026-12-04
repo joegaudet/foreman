@@ -26,12 +26,14 @@
     },
     "./cases/*": "./cases/*",
     "./fixtures/*": "./fixtures/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./pending.json": "./pending.json"
   },
   "files": [
     "dist",
     "cases",
     "fixtures",
+    "pending.json",
     "ruby/lib",
     "python/foreman_conformance",
     "CHANGELOG.md",

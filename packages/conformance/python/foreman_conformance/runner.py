@@ -6,6 +6,7 @@ against the FastAPI app in process.
 """
 
 import json
+import time
 
 from . import interpolate, match
 
@@ -24,47 +25,68 @@ def _headers(auth, tokens, body, extra):
     return headers
 
 
-def run_case(case, call, tokens=None):
+# The number of times that the runner sends a poll step, and the pause (in seconds) between two
+# tries.
+POLL_TRIES = 100
+POLL_PAUSE = 0.05
+
+
+def _run_step(step, call, captures, tokens):
+    """Sends the request of one step and matches the answer.
+
+    Gives (True, captures) or (False, path, message).
+    """
+    request = step["request"]
+    expect = step["expect"]
+    body = None
+    if "body" in request:
+        body = json.dumps(interpolate(request["body"], captures), separators=(",", ":"), ensure_ascii=False)
+    headers = _headers(request.get("auth", "valid"), tokens, body, interpolate(request.get("headers", {}), captures))
+    status, answer_headers, text = call(
+        {"method": request["method"], "path": interpolate(request["path"], captures), "headers": headers, "body": body}
+    )
+    if status != expect["status"]:
+        return False, "status", f"expected {expect['status']}, got {status}"
+    if "body" in expect:
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            return False, "body", "is not JSON"
+        result = match(expect["body"], parsed, captures)
+        if not result["ok"]:
+            return False, f"body.{result['path']}" if result["path"] else "body", result["message"]
+        captures = result["captures"]
+    lower = {name.lower(): value for name, value in dict(answer_headers).items()}
+    for name, expected in expect.get("headers", {}).items():
+        actual = lower.get(name.lower())
+        result = match({name: expected}, {} if actual is None else {name: actual}, captures)
+        if not result["ok"]:
+            return False, f"headers.{result['path']}", result["message"]
+        captures = result["captures"]
+    return True, captures
+
+
+def run_case(case, call, tokens=None, sleep=time.sleep):
     """Runs the steps of one case, in order, and stops at the first step that fails.
 
-    `call` gets {"method", "path", "headers", "body"} (body is JSON text or None) and gives
+    It sends a poll step again until it matches, POLL_TRIES times at most. `call` gets
+    {"method", "path", "headers", "body"} (body is JSON text or None) and gives
     (status, headers, body text). Gives {"id", "ok": True} or
     {"id", "ok": False, "step", "path", "message"}.
     """
     tokens = {**DEFAULT_TOKENS, **(tokens or {})}
     captures = {}
     for index, step in enumerate(case["steps"]):
-
-        def fail(path, message, index=index):
-            return {"id": case["id"], "ok": False, "step": index, "path": path, "message": message}
-
-        request = step["request"]
-        expect = step["expect"]
-        body = None
-        if "body" in request:
-            body = json.dumps(interpolate(request["body"], captures), separators=(",", ":"), ensure_ascii=False)
-        headers = _headers(request.get("auth", "valid"), tokens, body, interpolate(request.get("headers", {}), captures))
-        status, answer_headers, text = call(
-            {"method": request["method"], "path": interpolate(request["path"], captures), "headers": headers, "body": body}
-        )
-        if status != expect["status"]:
-            return fail("status", f"expected {expect['status']}, got {status}")
-        if "body" in expect:
-            try:
-                parsed = json.loads(text)
-            except ValueError:
-                return fail("body", "is not JSON")
-            result = match(expect["body"], parsed, captures)
-            if not result["ok"]:
-                return fail(f"body.{result['path']}" if result["path"] else "body", result["message"])
-            captures = result["captures"]
-        lower = {name.lower(): value for name, value in dict(answer_headers).items()}
-        for name, expected in expect.get("headers", {}).items():
-            actual = lower.get(name.lower())
-            result = match({name: expected}, {} if actual is None else {name: actual}, captures)
-            if not result["ok"]:
-                return fail(f"headers.{result['path']}", result["message"])
-            captures = result["captures"]
+        tries = POLL_TRIES if step.get("poll") is True else 1
+        result = _run_step(step, call, captures, tokens)
+        for _ in range(tries - 1):
+            if result[0]:
+                break
+            sleep(POLL_PAUSE)
+            result = _run_step(step, call, captures, tokens)
+        if not result[0]:
+            return {"id": case["id"], "ok": False, "step": index, "path": result[1], "message": result[2]}
+        captures = result[1]
     return {"id": case["id"], "ok": True}
 
 

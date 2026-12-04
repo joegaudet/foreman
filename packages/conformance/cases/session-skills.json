@@ -1,0 +1,118 @@
+{
+  "id": "session-skills",
+  "title": "A session turns skills on and off for itself",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session",
+            "attributes": {
+              "skills": {
+                "enabled": [],
+                "disabled": []
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/foreman/sessions/${session}",
+        "body": {
+          "data": {
+            "type": "session",
+            "id": "${session}",
+            "attributes": {
+              "skills": {
+                "enabled": ["release-notes"],
+                "disabled": ["deploy"]
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "skills": {
+                "enabled": ["release-notes"],
+                "disabled": ["deploy"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${session}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "skills": {
+                "enabled": ["release-notes"],
+                "disabled": ["deploy"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/foreman/sessions/${session}",
+        "body": {
+          "data": {
+            "type": "session",
+            "id": "${session}",
+            "attributes": {
+              "skills": {
+                "enabled": ["Not A Name"],
+                "disabled": []
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 422,
+        "body": {
+          "errors": [
+            {
+              "status": "422",
+              "code": "invalid",
+              "title": "$string",
+              "source": {
+                "pointer": "$prefix:/data/attributes/skills"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

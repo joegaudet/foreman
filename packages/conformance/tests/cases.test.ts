@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { checkCase, loadCases, loadFixture } from '../src/index.ts'
+import {
+  SERVERS,
+  casesFor,
+  checkCase,
+  loadAllCases,
+  loadCases,
+  loadFixture,
+  loadPending,
+} from '../src/index.ts'
 
 const good = {
   id: 'version',
@@ -15,7 +23,7 @@ const good = {
 
 describe('the cases', () => {
   it('loads each case of cases/, sorted by id, with no problem', () => {
-    const cases = loadCases()
+    const cases = loadAllCases()
     expect(cases.length).toBeGreaterThanOrEqual(10)
     expect(cases.map(c => c.id)).toEqual([...cases.map(c => c.id)].sort())
     for (const c of cases) expect(checkCase(c), c.id).toEqual([])
@@ -52,10 +60,42 @@ describe('the cases', () => {
     ])
   })
 
+  it('accepts a poll step, and refuses a poll that is not a boolean', () => {
+    const step = good.steps[0]
+    expect(checkCase({ ...good, steps: [{ ...step, poll: true }] })).toEqual([])
+    expect(checkCase({ ...good, steps: [{ ...step, poll: 'yes' }] })).toEqual([
+      'steps[0].poll must be a boolean',
+    ])
+  })
+
   it('loads the language-neutral fixtures', () => {
     const events = loadFixture('events')
     expect(events).toHaveProperty('valid')
     expect(events).toHaveProperty('invalid')
     expect(loadFixture('matcher')).toHaveProperty('cases')
+    expect(loadFixture('events-next')).toHaveProperty('valid')
+  })
+})
+
+describe('the pending list', () => {
+  const all = loadAllCases().map(c => c.id)
+  const pending = loadPending()
+
+  it('has a list for each server, with ids of cases that exist', () => {
+    expect(Object.keys(pending).sort()).toEqual([...SERVERS].sort())
+    for (const server of SERVERS)
+      for (const id of pending[server]) expect(all, `${server}: ${id}`).toContain(id)
+  })
+
+  it('leaves out the cases that a server has pending', () => {
+    for (const server of SERVERS)
+      expect(casesFor(server).map(c => c.id)).toEqual(
+        all.filter(id => !pending[server].includes(id)),
+      )
+  })
+
+  it('gives with loadCases only the cases that no server has pending', () => {
+    const waiting = new Set(SERVERS.flatMap(server => pending[server]))
+    expect(loadCases().map(c => c.id)).toEqual(all.filter(id => !waiting.has(id)))
   })
 })

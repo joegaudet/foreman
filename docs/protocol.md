@@ -23,47 +23,80 @@ and an item path:
 | PATCH  | `/foreman/<plural>/{id}` | 200, the resource     |
 | DELETE | `/foreman/<plural>/{id}` | 204, no body          |
 
-| Type         | Plural        | Attributes                                                                                    | Relationships                                    |
-| ------------ | ------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `session`    | `sessions`    | `title`, `mode`, `state`\*, `createdAt`\*, `updatedAt`\*                                      | `agents`, `turns`\*, `livery`, `budget`          |
-| `turn`       | `turns`       | `state`\*, `author`, `authorId`, `humanKind`\*, `usage`\*, `costUsd`\*, `createdAt`\*         | `session`, `parent`, `messages`\*, `toolCalls`\* |
-| `message`    | `messages`    | `role`, `parts`, `createdAt`\*                                                                | `turn`                                           |
-| `tool-call`  | `tool-calls`  | `name`, `arguments`, `state`\*, `result`\*, `error`\*, `trimmed`\*, `outputHandle`\*          | `turn`, `tool`                                   |
-| `tool`       | `tools`       | `name`, `description`, `inputSchema`, `execution`, `approval`, `webhookUrl`                   |                                                  |
-| `rule`       | `rules`       | `name`, `body`, `triggers`                                                                    |                                                  |
-| `skill`      | `skills`      | `name`, `description`, `body`, `version`\*, `tools`, `triggers`, `pinned`, `enabled`          | `livery`                                         |
-| `agent`      | `agents`      | `name`, `kind`, `model`, `instructions`, `config`                                             | `provider`, `skills`, `tools`                    |
-| `provider`   | `providers`   | `name`, `kind`, `baseUrl`, `credentialRef`                                                    |                                                  |
-| `mcp-server` | `mcp-servers` | `name`, `transport`, `url`, `command`, `args`                                                 |                                                  |
-| `hook`       | `hooks`       | `name`, `event`, `url`, `enabled`                                                             |                                                  |
-| `livery`     | `liveries`    | `name`, `document`                                                                            |                                                  |
-| `approval`   | `approvals`   | `kind`\*, `state`\*, `prompt`\*, `options`\*, `answer`                                        | `turn`\*, `toolCall`\*                           |
-| `budget`     | `budgets`     | `scope`, `maxInputTokens`, `maxOutputTokens`, `maxCostUsd`, `maxSteps`, `timeoutMs`, `used`\* |                                                  |
+| Type         | Plural        | Attributes                                                                                                                   | Relationships                                              |
+| ------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `session`    | `sessions`    | `title`, `mode`, `state`\*, `createdAt`\*, `updatedAt`\*, `skills`†, `usage`\*†, `costUsd`\*†                                | `agents`, `turns`\*, `livery`, `budget`                    |
+| `turn`       | `turns`       | `state`\*, `author`, `authorId`, `humanKind`\*, `usage`\*, `costUsd`\*, `createdAt`\*, `startedAt`\*†, `endedAt`\*†, `mode`† | `session`, `parent`, `messages`\*, `toolCalls`\*, `agents` |
+| `message`    | `messages`    | `role`, `parts`, `createdAt`\*                                                                                               | `turn`                                                     |
+| `tool-call`  | `tool-calls`  | `name`, `arguments`, `state`\*, `result`\*, `error`\*, `trimmed`\*, `outputHandle`\*                                         | `turn`, `tool`                                             |
+| `tool`       | `tools`       | `name`, `description`, `inputSchema`, `execution`, `approval`, `webhookUrl`                                                  |                                                            |
+| `rule`       | `rules`       | `name`, `body`, `triggers`                                                                                                   |                                                            |
+| `skill`      | `skills`      | `name`, `description`, `body`, `version`\*, `tools`, `triggers`, `pinned`, `enabled`                                         | `livery`                                                   |
+| `agent`      | `agents`      | `name`, `kind`, `model`, `instructions`, `config`                                                                            | `provider`, `skills`, `tools`                              |
+| `provider`   | `providers`   | `name`, `kind`, `baseUrl`, `credentialRef`                                                                                   |                                                            |
+| `mcp-server` | `mcp-servers` | `name`, `transport`, `url`, `command`, `args`                                                                                |                                                            |
+| `hook`       | `hooks`       | `name`, `event`, `url`, `enabled`                                                                                            |                                                            |
+| `livery`     | `liveries`    | `name`, `document`                                                                                                           |                                                            |
+| `approval`   | `approvals`   | `kind`\*, `state`\*, `prompt`\*, `options`\*, `answer`                                                                       | `turn`\*, `toolCall`\*                                     |
+| `budget`     | `budgets`     | `scope`, `maxInputTokens`, `maxOutputTokens`, `maxCostUsd`, `maxSteps`, `timeoutMs`, `used`\*                                |                                                            |
+| `attachment` | `attachments` | `name`, `mediaType`, `size`\*, `url`\*, `createdAt`\*                                                                        | `session`                                                  |
 
 \* Read-only: only the server sets it. A create or an update that sets it gets 422.
+
+† Optional: a server can leave it out (`OPTIONAL_ATTRIBUTES`, ADR 0101). The OpenAPI document
+does not require it.
 
 - A `provider` holds `credentialRef`, the name of the secret in the vault. The API never
   sends or accepts the secret itself (ADR 0009).
 - History operations (edit, regenerate, branch) make a new `turn` with a `parent` (ADR 0003).
 - The `document` of a `livery` follows the livery JSON Schema. The skill JSON Schema checks the
   frontmatter of a `SKILL.md` file. Both are in `packages/protocol/json/`.
+- `session.skills` is `{ "enabled": [...], "disabled": [...] }`: the skill names that the
+  session turns on or off for itself. A new session has two empty lists.
+- `session.usage` and `session.costUsd` are the sums of the turns of the session.
+- `turn.startedAt` is the time that the turn left `pending`. `turn.endedAt` is the time that
+  it got to a final state. Each one is null until then.
+- A multi-agent turn: `POST /foreman/turns` with `author: agent`, the relationship `agents`
+  (the agents, in order) and `mode`. `authorId` is the first agent. The server makes one turn
+  for each agent, and each next turn has the turn before it as `parent`.
+- The message parts are `text`, `ui`, `tool-call`, `file`, `tool-result` (`toolCall`,
+  `result`, `error`) and `thinking` (`text`, `signature`).
 - `RESOURCES` in `@foreman-ts/protocol` has the JSON Schema of each attribute. The TypeScript
   types (`SessionResource` and the others) come from the same definitions.
+
+### Routes that are not resources
+
+| Method | Path                                | Answer                                                             |
+| ------ | ----------------------------------- | ------------------------------------------------------------------ |
+| POST   | `/foreman/turns/{id}/stop`          | 200, the turn. It goes to `cancelled`; its running tool calls too. |
+| GET    | `/foreman/whoami`                   | 200, `{ "data": { "type": "principal", "id": "…" } }`              |
+| POST   | `/foreman/attachments/{id}/content` | 200, the attachment with `size` and `url`. The body is the file.   |
+| GET    | `/foreman/attachments/{id}/content` | 200, the bytes of the file, with its media type.                   |
+
+A stop of a turn that has ended does not change the turn, and the answer is 200. After a stop,
+the session goes to `idle`. A second upload of an attachment gets 409. A file that is larger
+than the limit of the server gets 422.
 
 ## 2. The session events over Dovetail
 
 Each event has the fields `v` (1), `session` (the session id), `seq` (the order of the event,
 from 0) and `at` (an ISO 8601 time), and a `type`:
 
-| Type           | Sender | Fields                                                                                  |
-| -------------- | ------ | --------------------------------------------------------------------------------------- |
-| `token.delta`  | server | `turn`, `message`, `text`: text that the model streams into a message.                  |
-| `machine`      | server | `machine` (`session`, `turn`, `tool-call`), `id`, `event`, `args`: a machine event.     |
-| `tool.call`    | server | `toolCall`, `turn`, `name`, `arguments`: the server asks a client to run a tool.        |
-| `tool.result`  | client | `toolCall`, `ok`, then `result` or `error` (`message`, `code`): the result of the tool. |
-| `presence`     | server | `members` (`id`, `kind`: `user` or `agent`, `name`), `holder`: who holds the turn.      |
-| `notification` | server | `kind` (`run-done`, `approval-needed`, `error`), `title`, `turn`, `toolCall`.           |
-| `error`        | server | `code`, `message`: an error of the stream.                                              |
+| Type           | Sender | Fields                                                                                      |
+| -------------- | ------ | ------------------------------------------------------------------------------------------- |
+| `token.delta`  | server | `turn`, `message`, `text`: text that the model streams into a message.                      |
+| `machine`      | server | `machine` (`session`, `turn`, `tool-call`), `id`, `event`, `args`: a machine event.         |
+| `tool.call`    | server | `toolCall`, `turn`, `name`, `arguments`: the server asks a client to run a tool.            |
+| `tool.result`  | client | `toolCall`, `ok`, then `result` or `error` (`message`, `code`): the result of the tool.     |
+| `presence`     | server | `members` (`id`, `kind`: `user` or `agent`, `name`), `holder`: who holds the turn.          |
+| `notification` | server | `kind` (`run-done`, `approval-needed`, `error`), `title`, `turn`, `toolCall`.               |
+| `error`        | server | `code`, `message`: an error of the stream.                                                  |
+| `tool.resume`  | server | `toolCall`, `turn`, `approval`, `approved`, `reason`?: an approval answer resumes the call. |
+
+After an approval answer, the server sends `tool.resume`. The process that runs the turn (this
+one, another one, or a new one after a restart) runs the call when `approved` is true, and
+denies it when it is false. `restoreMachine(name, snapshot)` in `@foreman-ts/machines` makes a
+machine again from its snapshot after a restart (ADR 0101).
 
 The machine events are the events of ADR 0003. The server is the authority: it sends each
 event, and each client applies it to its copy of the machine (`applyMachineEvent` in
@@ -119,12 +152,15 @@ Each error is a JSON:API error document (`errorDocument`):
 | `forbidden`              | 403    | The `authorize` hook refuses the request.                  |
 | `not-found`              | 404    | No resource has this id.                                   |
 | `conflict`               | 409    | A resource with this id or name exists.                    |
+| `session-busy`           | 409    | A new turn starts while an agent turn of the session runs. |
 | `unsupported-media-type` | 415    | The body is not `application/vnd.api+json`.                |
 | `invalid`                | 422    | An attribute is not valid, or is read-only.                |
 | `rate-limited`           | 429    | The token bucket of the user or of the API key is empty.   |
 | `budget-exceeded`        | 429    | The budget of the session or of the user is spent.         |
 
-A 429 answer has a `Retry-After` header with the number of seconds to wait (ADR 0009).
+A `rate-limited` answer has a `Retry-After` header with the number of seconds to wait
+(ADR 0009). A `budget-exceeded` answer has `Retry-After` only when the budget has a reset time.
+A session budget has no reset time.
 
 ## 4. Auth
 
@@ -144,12 +180,15 @@ read the same files (`packages/conformance/README.md` has the format). The serve
 accepts the token `conformance`, refuses `conformance-invalid`, and gives 429 to each request
 with the token `conformance-limited`.
 
-| Part                  | Cases                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| 1. Resources          | `session-create`, `session-delete`, `session-invalid`, `session-not-found`, `session-read-only`, `provider-no-secret`, `tool-update` |
-| 2. Session events     | `fixtures/events.json`: the valid and invalid events that `parseEvent` of each language must accept or refuse.                       |
-| 3. Version and errors | `version`, `version-unsupported`, `media-type`, `rate-limited`, and the error bodies of the other cases.                             |
-| 4. Auth               | `auth-missing`, `auth-invalid`                                                                                                       |
+| Part                  | Cases                                                                                                                                                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Resources          | `session-create`, `session-delete`, `session-invalid`, `session-not-found`, `session-read-only`, `provider-no-secret`, `tool-update`                                                                                                     |
+| 2. Session events     | `fixtures/events.json`: the valid and invalid events that `parseEvent` of each language must accept or refuse.                                                                                                                           |
+| 3. Version and errors | `version`, `version-unsupported`, `media-type`, `rate-limited`, and the error bodies of the other cases.                                                                                                                                 |
+| 4. Auth               | `auth-missing`, `auth-invalid`, `whoami`                                                                                                                                                                                                 |
+| Wave 7                | `turn-stop`, `attachment-upload`, `session-skills`, `turn-multi-agent`, `message-tool-result`, `message-thinking`, `session-totals`, `turn-times`, `session-busy`, `budget-exceeded`, `approval-resume`, and `fixtures/events-next.json` |
 
 `fixtures/matcher.json` checks that the matchers of the three runners give the same results.
-Each change to the protocol needs a new case or a new fixture.
+Each change to the protocol needs a new case or a new fixture. `pending.json` lists the cases
+that each server does not pass yet (ADR 0100). A server agent removes an id when its server
+passes the case.
