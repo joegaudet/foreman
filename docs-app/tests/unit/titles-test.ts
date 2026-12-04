@@ -13,6 +13,8 @@ module('Unit | title', function () {
     assert.strictEqual(title('nestjs'), 'NestJS')
     assert.strictEqual(title('openfeature'), 'OpenFeature')
     assert.strictEqual(title('admin-api'), 'Admin API')
+    assert.strictEqual(title('fastapi.md'), 'FastAPI')
+    assert.strictEqual(title('generative-ui.md'), 'Generative UI')
   })
 
   test("a section's index page is its overview", function (assert) {

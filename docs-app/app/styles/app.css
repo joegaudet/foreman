@@ -33,6 +33,21 @@
   }
 }
 
+/* The site gives `.dark` to the demo in its frame when the visitor selects the dark theme. */
+:root.dark {
+  --g-bg: #0e120f;
+  --g-surface: #151b17;
+  --g-fg: #e6ebe7;
+  --g-muted: #9ba59e;
+  --g-border: #253029;
+  --g-accent: #fbbf24;
+  --g-accent-soft: rgb(251 191 36 / 0.12);
+  --g-amber: #f59e0b;
+  --g-coral: #fb7185;
+  --g-code-bg: #111612;
+  color-scheme: dark;
+}
+
 /* The tests audit the light colours (tests/helpers). */
 :root.light {
   color-scheme: light;
@@ -525,7 +540,7 @@ html {
 }
 
 .foreman-demo-livery {
-  height: 30rem;
+  height: 27rem;
   border-radius: 0.75rem;
 }
 

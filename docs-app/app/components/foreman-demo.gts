@@ -334,18 +334,20 @@ export default class ForemanDemo extends Component<ForemanDemoSignature> {
       <Livery @livery={{this.livery}} class='foreman-demo-livery' as |l|>
         <Launcher @options={{l.launcher}} @mode='inline' @header={{l.persona.name}}>
           <Chat @session={{this.session}} as |c|>
-            <c.Thread />
-            {{#if this.session.commandError}}
-              <p class='foreman-demo-error' role='alert'>{{this.session.commandError}}</p>
-            {{/if}}
-            <c.TurnBar />
-            <c.Composer>
-              <:actions>
-                {{#if this.voice}}
-                  <VoiceButton @session={{this.voice}} @mode='toggle' />
-                {{/if}}
-              </:actions>
-            </c.Composer>
+            <div class='foreman-chat-main'>
+              <c.Thread />
+              {{#if this.session.commandError}}
+                <p class='foreman-demo-error' role='alert'>{{this.session.commandError}}</p>
+              {{/if}}
+              <c.TurnBar />
+              <c.Composer>
+                <:actions>
+                  {{#if this.voice}}
+                    <VoiceButton @session={{this.voice}} @mode='toggle' />
+                  {{/if}}
+                </:actions>
+              </c.Composer>
+            </div>
           </Chat>
         </Launcher>
       </Livery>

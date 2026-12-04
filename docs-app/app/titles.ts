@@ -2,6 +2,7 @@
 const ACRONYMS: Record<string, string> = {
   api: 'API',
   cli: 'CLI',
+  ui: 'UI',
 }
 
 /** Names with a spelling of their own. */
@@ -9,6 +10,7 @@ const NAMES: Record<string, string> = {
   next: 'Next.js',
   nestjs: 'NestJS',
   openfeature: 'OpenFeature',
+  fastapi: 'FastAPI',
 }
 
 /**
