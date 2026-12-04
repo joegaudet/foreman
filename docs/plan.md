@@ -331,3 +331,46 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   `PATCH /foreman/approvals/{id}` answers an approval. Stop has no HTTP route yet.
 - 2026-12-04, M3: `pnpm build` builds one package at a time (`--workspace-concurrency=1`).
   Parallel `tsc --build --force` runs on shared project references failed at random.
+- 2026-12-04, M4 (ADR 0030): the chat UI has three local Switchyard machines in
+  `@foreman-ts/ember`: `OutboxMachine` (the offline queue), `ApprovalMachine` (the answer of a
+  human step) and `ComposerMachine` (new message or edit). The machines of the server stay in
+  `@foreman-ts/machines`.
+- 2026-12-04, M4 (ADR 0031): `ChatSession` is the client copy of a session on a
+  `ChatConnection`. In a multi-agent reply, the client sends the agents in order. A new turn
+  becomes the chosen branch of its parent.
+- 2026-12-04, M4 (ADR 0032): Foreman renders the Marquetry markdown tree with its own small
+  Joinery renderer, because `@ember-marquetry/chat` is not a dependency. The `options` of a
+  `form` approval are the names of its fields.
+- 2026-12-04, M4 (ADR 0033): `ForemanFeed` is the StoreSink of the Dovetail SyncClient. Commands
+  go over the JSON:API, and tool results go as Dovetail writes. User messages wait in the
+  `OutboxMachine` while offline. The protocol still needs a stop route, a multi-agent agent
+  turn, a skill toggle for one session, and an upload route.
+- 2026-12-04, M4 (ADR 0034): `foremanSchemas(withDefaults)` gives the WarpDrive schemas of
+  session, turn, message, tool-call and approval. The package imports no WarpDrive module.
+- 2026-12-04, M5 (ADR 0035): the voice machine (`VoiceMachine`) is in `@foreman-ts/voice`, not in
+  `@foreman-ts/machines`, because only the client has voice state. The protocol has no voice
+  events.
+- 2026-12-04, M5 (ADR 0036): the voice adapters use an injected `fetch` or WebSocket factory and
+  injected browser APIs. Cloud APIs and local servers are clip adapters (`Transcriber`,
+  `Synthesizer`) joined to the microphone and the player. Realtime uses a WebSocket only, not
+  WebRTC. The WASM option is a loader hook with no shipped build. The API formats and the
+  recordings follow the documented formats as known; they are not checked against a live API.
+- 2026-12-04, M5 (ADR 0037): the SpeechIndicator reads the amplitude on each animation frame
+  into the CSS custom properties `--foreman-indicator-*`. A livery sets the colors and the shape
+  with those properties. VoiceButton and SpeechIndicator take a `VoiceSession`.
+- 2026-12-04, M6 (ADR 0038): the launcher machine (`closed`, `open`, `embedded`) is in
+  `@foreman-ts/ember`, not in `@foreman-ts/machines`. It is a UI machine that is not part of the
+  protocol. The launcher layout is a style element, because the addon build cannot type a CSS
+  import.
+- 2026-12-04, M6 (ADR 0039): a livery maps onto the Joinery tokens. Dark values apply under
+  `.dark`. Density sets `--foreman-density` and `--foreman-space`. `<Livery>` sets
+  `--foreman-accent` and `--foreman-indicator-color` and `--foreman-indicator-track` for the
+  speech indicator. A livery value must not contain `; { } < > \` or `/*`.
+- 2026-12-04, M6 (ADR 0040): `@foreman-ts/livery` reads JSON only, with a small check of the
+  schema keywords. YAML waits for the `yaml` dependency. The default livery uses the Workbench
+  tokens with a stone primary and an amber accent until wave 6 makes the gem.
+- 2026-12-04, wave 3: `@foreman-ts/ember` is a v2 addon that rollup and `@embroider/addon-dev`
+  build, as in Marquetry. It exports each component by name (`Chat`, `Thread`, `VoiceButton`,
+  `Livery`, `Launcher` and the others), not as `Foreman::*` app re-exports. Stories import the
+  harnesses from `test-app/tests/`, because the lint rule `ember/no-test-support-import`
+  refuses `@foreman-ts/test-support` in `app/`.
