@@ -14,6 +14,7 @@ import { PROTOCOL_VERSION, parseEvent } from '@foreman-ts/protocol'
 import type { JsonValue, SessionEvent } from '@foreman-ts/protocol'
 import type { Fetch } from './api'
 import { isObject } from './api'
+import { VERSION } from './version'
 
 /** The resource type of a session event in the store feed. */
 export const EVENT_TYPE = 'foreman-event'
@@ -87,7 +88,7 @@ export class DovetailLink {
       transport: () => new SseTransport({ url, fetch }),
       getToken: () => options.token,
       network: ALWAYS_ONLINE,
-      client: { name: '@foreman-ts/cli', version: '0.0.0' },
+      client: { name: '@foreman-ts/cli', version: VERSION },
       heartbeatInterval: HEARTBEAT_MS,
       ...(options.backoff === undefined ? {} : { backoff: options.backoff }),
       ...(options.clock === undefined ? {} : { clock: options.clock }),

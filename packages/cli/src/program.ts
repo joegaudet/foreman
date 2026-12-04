@@ -11,8 +11,9 @@ import { CliError, CliExit, Context } from './io'
 import type { CliIo } from './io'
 import { KINDS } from './kinds'
 import { kindCommand } from './resources'
+import { VERSION } from './version'
 
-export const VERSION = '0.0.0'
+export { VERSION }
 
 /** Builds the program on a context. */
 export function createProgram(context: Context): Command {
