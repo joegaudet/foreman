@@ -210,7 +210,7 @@ export async function runChat(context: Context, options: ChatOptions): Promise<n
       if (line === null || /^\/(exit|quit)\s*$/.test(line.trim())) break
       if (line.trim() === '') continue
       await chat.send(line)
-      if (!link.isOpen) return 1
+      if (link.isClosed) return 1
     }
     return 0
   } finally {

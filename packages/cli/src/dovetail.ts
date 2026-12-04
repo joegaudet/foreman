@@ -1,12 +1,15 @@
-// A small Dovetail client for the CLI (ADR 0026). It speaks the Dovetail protocol over the SSE
-// route of the server (`/foreman/dovetail/sse`): a GET opens the stream of the server frames,
-// and a POST to `/foreman/dovetail/sse/<connection>` sends each client frame. It uses only the
-// injected `fetch`, so it runs in Node with no `ws` and no Dovetail package, and the tests run it
-// against the server in process.
+// The Dovetail link of the CLI (ADR 0026, ADR 0170). It wraps the `Connection` of
+// `@dovetail-ts/core` on the SSE transport (`/foreman/dovetail/sse`), with the injected `fetch`.
+// The connection connects again after a drop with a backoff, joins its rooms again from the
+// last feed cursor, and sends a ping each 30 s: the server closes a connection that sends no
+// frame for 60 s (ADR 0126).
 //
-// The CLI needs only a part of Dovetail: `hello`, `join` (with `since` to replay the feed of a
-// room), the store feed, and `write`. It has no offline queue and no reconnect. When the stream
-// closes, the link closes.
+// The link gives the CLI what it needs: `join`, `write`, the store feed of each room, the session
+// events after `parseEvent`, and `onClose` when the link stops for good (a close, or a token
+// that the server refuses).
+import { ALWAYS_ONLINE, Connection, ConnectionState } from '@dovetail-ts/core'
+import type { BackoffOptions, Timers } from '@dovetail-ts/core'
+import { SseTransport } from '@dovetail-ts/transport-sse'
 import { PROTOCOL_VERSION, parseEvent } from '@foreman-ts/protocol'
 import type { JsonValue, SessionEvent } from '@foreman-ts/protocol'
 import type { Fetch } from './api'
@@ -18,49 +21,11 @@ export const EVENT_TYPE = 'foreman-event'
 /** The path of the Dovetail routes of a Foreman server. */
 export const DOVETAIL_PATH = '/foreman/dovetail'
 
-/** One event of an SSE stream. */
-export interface SseEvent {
-  event: string
-  data: string
-}
-
-/**
- * A parser of SSE text that comes in parts. It calls `onEvent` for each full event. A comment
- * (`: ping`) and an event with no data do not make an event.
- */
-export function parseSseText(onEvent: (event: SseEvent) => void): (text: string) => void {
-  let buffer = ''
-  let event = ''
-  let data: string[] = []
-  return text => {
-    buffer += text
-    let index = buffer.search(/\r\n|\n|\r/)
-    while (index >= 0) {
-      const line = buffer.slice(0, index)
-      const breakLength = buffer.startsWith('\r\n', index) ? 2 : 1
-      buffer = buffer.slice(index + breakLength)
-      if (line === '') {
-        if (data.length > 0)
-          onEvent({ event: event === '' ? 'message' : event, data: data.join('\n') })
-        event = ''
-        data = []
-      } else if (!line.startsWith(':')) {
-        const colon = line.indexOf(':')
-        const field = colon < 0 ? line : line.slice(0, colon)
-        let value = colon < 0 ? '' : line.slice(colon + 1)
-        if (value.startsWith(' ')) value = value.slice(1)
-        if (field === 'event') event = value
-        else if (field === 'data') data.push(value)
-      }
-      index = buffer.search(/\r\n|\n|\r/)
-    }
-  }
-}
+/** The time between two pings. The server closes a connection with no frame for 60 s. */
+export const HEARTBEAT_MS = 30_000
 
 /** A change of the store feed of a room. */
-export type FeedOp =
-  | { op: 'upsert'; document: { data: unknown } }
-  | { op: 'delete'; ref: { type: string; id: string } }
+export type FeedOp = Parameters<Connection['write']>[2]
 
 /** The result of a tool, as a client sends it. */
 export type ToolResultBody =
@@ -74,14 +39,13 @@ export interface DovetailLinkOptions {
   fetch?: Fetch
   /** The path of the Dovetail routes. Default `/foreman/dovetail`. */
   path?: string
+  /** The steps of the reconnect delay. Default: 500 ms to 30 s. */
+  backoff?: BackoffOptions
+  /** The timers of the backoff, the answers and the heartbeat. Default: the global timers. */
+  clock?: Timers
 }
 
-interface Waiting {
-  resolve(message: Record<string, unknown>): void
-  reject(error: Error): void
-}
-
-/** An error frame or a refused write of the server. */
+/** An error frame, a refused join or a refused write of the server. */
 export class DovetailError extends Error {
   constructor(message: string) {
     super(message)
@@ -89,71 +53,95 @@ export class DovetailError extends Error {
   }
 }
 
-/** One Dovetail connection over SSE. */
-export class DovetailLink {
-  readonly #fetch: Fetch
-  readonly #streamUrl: string
-  readonly #reader: ReadableStreamDefaultReader<Uint8Array>
-  #postUrl = ''
-  #posts: Promise<void> = Promise.resolve()
-  #next = 0
-  #seq = 0
-  #open = true
-  readonly #waiting = new Map<string, Waiting>()
-  readonly #feeds = new Set<(room: string, op: FeedOp) => void>()
-  readonly #events = new Set<(event: SessionEvent) => void>()
-  readonly #closes = new Set<() => void>()
-  #welcome: Waiting | null = null
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-  private constructor(
-    fetch: Fetch,
-    streamUrl: string,
-    reader: ReadableStreamDefaultReader<Uint8Array>,
-  ) {
-    this.#fetch = fetch
-    this.#streamUrl = streamUrl
-    this.#reader = reader
+/** One Dovetail connection over SSE, with reconnect. */
+export class DovetailLink {
+  readonly #connection: Connection
+  readonly #events = new Set<(event: SessionEvent) => void>()
+  readonly #feeds = new Set<(room: string, op: FeedOp) => void>()
+  readonly #closes = new Set<() => void>()
+  #closed = false
+  #writes = 0
+  #seq = 0
+
+  private constructor(connection: Connection) {
+    this.#connection = connection
+    connection.onMessage('feed', message => {
+      for (const op of message.ops) {
+        for (const listener of [...this.#feeds]) listener(message.room, op)
+        if (op.op === 'upsert') this.#event(op.document.data)
+      }
+    })
+    connection.onStateChange(state => {
+      // A refused token does not change on a retry, and a fatal error closes the connection.
+      if (state === ConnectionState.Closed || this.#refused()) this.close()
+    })
   }
 
-  /** Opens the stream, sends `hello` with the token, and waits for `welcome`. */
+  /** Connects, sends `hello` with the token, and resolves at the `welcome`. */
   static async connect(options: DovetailLinkOptions): Promise<DovetailLink> {
     const fetch: Fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init))
-    const base = options.baseUrl.replace(/\/+$/, '')
-    const streamUrl = `${base}${options.path ?? DOVETAIL_PATH}/sse`
-    const response = await fetch(streamUrl, { headers: { accept: 'text/event-stream' } })
-    if (!response.ok || response.body === null)
-      throw new DovetailError(`The Dovetail stream answered ${response.status}.`)
-    const link = new DovetailLink(fetch, streamUrl, response.body.getReader())
-    const opened = new Promise<void>((resolve, reject) => {
-      link.#welcome = { resolve: () => resolve(), reject }
-    })
-    void link.#pump()
-    await opened
-    const welcome = new Promise<Record<string, unknown>>((resolve, reject) => {
-      link.#welcome = { resolve, reject }
-    })
-    link.#send({
-      type: 'hello',
-      versions: [1],
+    const url = `${options.baseUrl.replace(/\/+$/, '')}${options.path ?? DOVETAIL_PATH}/sse`
+    const connection = new Connection({
+      transport: () => new SseTransport({ url, fetch }),
+      getToken: () => options.token,
+      network: ALWAYS_ONLINE,
       client: { name: '@foreman-ts/cli', version: '0.0.0' },
-      ...(options.token === undefined ? {} : { token: options.token }),
+      heartbeatInterval: HEARTBEAT_MS,
+      ...(options.backoff === undefined ? {} : { backoff: options.backoff }),
+      ...(options.clock === undefined ? {} : { clock: options.clock }),
     })
-    await welcome
+    const link = new DovetailLink(connection)
+    await new Promise<void>((resolve, reject) => {
+      const stop = connection.onStateChange(state => {
+        if (state === ConnectionState.Open) {
+          stop()
+          resolve()
+        } else if (link.#closed) {
+          stop()
+          const error = connection.error
+          reject(
+            new DovetailError(
+              error === undefined ? 'The Dovetail link closed.' : `${error.code}: ${error.message}`,
+            ),
+          )
+        }
+      })
+      connection.connect()
+    })
     return link
   }
 
+  /** True when the link can send now. It is false while the link connects again. */
   get isOpen(): boolean {
-    return this.#open
+    return this.#connection.isOpen
   }
 
-  /** Joins a room. With `since` (as `c0`), the server sends the feed of the room after it. */
+  /** True when the link stopped for good. */
+  get isClosed(): boolean {
+    return this.#closed
+  }
+
+  /** Joins a room, now and after each reconnect. With `since` (as `c0`), the feed replays. */
   async join(room: string, since?: string): Promise<void> {
-    await this.#request({ type: 'join', room, ...(since === undefined ? {} : { since }) })
+    try {
+      await this.#connection.join(room, since)
+    } catch (error) {
+      const code = isObject(error) && typeof error['code'] === 'string' ? `${error['code']}: ` : ''
+      throw new DovetailError(`${code}${messageOf(error)}`)
+    }
   }
 
   /** Writes one op to the store feed of a room. It resolves on the ack. */
   async write(room: string, op: FeedOp): Promise<void> {
-    await this.#request({ type: 'write', room, op })
+    const answer = await this.#connection.write(`w${++this.#writes}`, room, op)
+    if (answer.status === 'reject') {
+      const first = answer.reject.errors[0]
+      throw new DovetailError(
+        `${answer.reject.status} ${first?.detail ?? first?.title ?? ''}`.trim(),
+      )
+    }
   }
 
   /** Sends a `tool.result` event to the room of a session. */
@@ -186,136 +174,24 @@ export class DovetailLink {
     return () => this.#events.delete(listener)
   }
 
+  /** Calls `listener` when the link stops for good. A drop and a reconnect do not call it. */
   onClose(listener: () => void): () => void {
     this.#closes.add(listener)
     return () => this.#closes.delete(listener)
   }
 
   close(): void {
-    if (!this.#open) return
-    this.#open = false
-    void this.#reader.cancel().catch(() => {})
-    const error = new DovetailError('The Dovetail link closed.')
-    this.#welcome?.reject(error)
-    for (const waiting of this.#waiting.values()) waiting.reject(error)
-    this.#waiting.clear()
+    if (this.#closed) return
+    this.#closed = true
+    this.#connection.close()
     for (const listener of [...this.#closes]) listener()
   }
 
-  #request(message: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (!this.#open) return Promise.reject(new DovetailError('The Dovetail link is closed.'))
-    const id = `r${++this.#next}`
-    const answer = new Promise<Record<string, unknown>>((resolve, reject) => {
-      this.#waiting.set(id, { resolve, reject })
-    })
-    this.#send({ ...message, id })
-    return answer
-  }
-
-  #send(message: Record<string, unknown>): void {
-    const body = JSON.stringify(message)
-    this.#posts = this.#posts.then(async () => {
-      if (!this.#open || this.#postUrl === '') return
-      try {
-        const response = await this.#fetch(this.#postUrl, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body,
-        })
-        if (!response.ok) this.close()
-      } catch {
-        this.close()
-      }
-    })
-  }
-
-  async #pump(): Promise<void> {
-    const decoder = new TextDecoder()
-    const parse = parseSseText(event => this.#frame(event))
-    try {
-      for (;;) {
-        const { done, value } = await this.#reader.read()
-        if (done) break
-        parse(decoder.decode(value, { stream: true }))
-      }
-    } catch {
-      // The stream failed or the link cancelled it: the link closes below.
-    }
-    this.close()
-  }
-
-  #frame(event: SseEvent): void {
-    let message: unknown
-    try {
-      message = JSON.parse(event.data)
-    } catch {
-      return
-    }
-    if (!isObject(message)) return
-    if (event.event === 'open') {
-      const connection = message['connection']
-      if (typeof connection !== 'string') return
-      this.#postUrl = `${this.#streamUrl}/${encodeURIComponent(connection)}`
-      this.#welcome?.resolve(message)
-      return
-    }
-    if (event.event !== 'message') return
-    switch (message['type']) {
-      case 'welcome':
-        this.#welcome?.resolve(message)
-        this.#welcome = null
-        return
-      case 'ack':
-        this.#answer(message, null)
-        return
-      case 'reject': {
-        const errors = Array.isArray(message['errors']) ? message['errors'] : []
-        const first: unknown = errors[0]
-        const title = isObject(first) && typeof first['title'] === 'string' ? first['title'] : ''
-        this.#answer(message, `${String(message['status'])} ${title}`.trim())
-        return
-      }
-      case 'error': {
-        const text = `${String(message['code'])}: ${String(message['message'])}`
-        if (typeof message['ref'] === 'string') this.#answer(message, text)
-        else if (this.#welcome !== null) {
-          this.#welcome.reject(new DovetailError(text))
-          this.#welcome = null
-        }
-        return
-      }
-      case 'feed':
-        this.#feed(message)
-        return
-    }
-  }
-
-  #answer(message: Record<string, unknown>, error: string | null): void {
-    const ref = message['ref']
-    if (typeof ref !== 'string') return
-    const waiting = this.#waiting.get(ref)
-    if (waiting === undefined) return
-    this.#waiting.delete(ref)
-    if (error === null) waiting.resolve(message)
-    else waiting.reject(new DovetailError(error))
-  }
-
-  #feed(message: Record<string, unknown>): void {
-    const room = message['room']
-    const ops = message['ops']
-    if (typeof room !== 'string' || !Array.isArray(ops)) return
-    for (const op of ops) {
-      if (!isObject(op)) continue
-      if (op['op'] === 'upsert' && isObject(op['document'])) {
-        const feedOp: FeedOp = { op: 'upsert', document: { data: op['document']['data'] } }
-        for (const listener of [...this.#feeds]) listener(room, feedOp)
-        this.#event(op['document']['data'])
-      } else if (op['op'] === 'delete' && isObject(op['ref'])) {
-        const { type, id } = op['ref']
-        if (typeof type !== 'string' || typeof id !== 'string') continue
-        for (const listener of [...this.#feeds]) listener(room, { op: 'delete', ref: { type, id } })
-      }
-    }
+  #refused(): boolean {
+    return (
+      this.#connection.state === ConnectionState.Reconnecting &&
+      this.#connection.error?.code === 'unauthorized'
+    )
   }
 
   /** Gives a `foreman-event` resource to parseEvent, the trust boundary. */
