@@ -3,6 +3,7 @@ export {
   SKILL_META_FIELDS,
   canonicalSkill,
   isSafeFilePath,
+  isSkillName,
   parseSkill,
   skillSchema,
   splitSkill,

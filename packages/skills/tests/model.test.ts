@@ -4,6 +4,7 @@ import {
   InvalidSkillError,
   SKILL_META_FIELDS,
   canonicalSkill,
+  isSkillName,
   parseSkill,
   skillSchema,
   splitSkill,
@@ -65,6 +66,11 @@ describe('the skill model', () => {
       const result = validateSkill({ name: 'a', description: 'b', body: '', files: { [path]: '' } })
       expect(result.ok, path).toBe(false)
     }
+  })
+
+  it('checks a skill name', () => {
+    expect(['a', 'pdf-forms', 'x2'].every(isSkillName)).toBe(true)
+    expect(['', 'A', 'a--b', '-a', 'a/b', '../a', 'a'.repeat(65)].some(isSkillName)).toBe(false)
   })
 
   it('refuses a file that is not text', () => {

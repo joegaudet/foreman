@@ -73,6 +73,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+const NAME = new RegExp(skillSchema.properties.name.pattern)
+
+/** True when `name` is a valid skill name: lower-case letters, digits and single hyphens. */
+export function isSkillName(name: string): boolean {
+  return name.length <= skillSchema.properties.name.maxLength && NAME.test(name)
+}
+
 /** True when `path` is a relative POSIX path inside the folder, and not `SKILL.md`. */
 export function isSafeFilePath(path: string): boolean {
   if (path === '' || path === 'SKILL.md' || path.startsWith('/') || path.includes('\\')) {
