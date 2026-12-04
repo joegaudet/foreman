@@ -316,3 +316,9 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   `openai`. The recorded streams follow the documented formats. They do not come from live
   accounts.
 - 2026-12-04, M1 (ADR 0015): `Usage.inputTokens` includes the cache reads and the cache writes.
+- 2026-12-04, M2 (ADR 0020): the skill model uses `yaml` for the frontmatter. `gray-matter`
+  stays in the root dependencies, but no package uses it. Skill files are text.
+- 2026-12-04, M2 (ADRs 0021 to 0024): each codec reports the fields that its format cannot hold
+  in `lost`. Skill versions are whole numbers in every store, and the git store counts commits.
+  The store contract suite is the public subpath `@foreman-ts/skills/contract`. The npm store
+  reads `foreman.skills` in `package.json`. Real Postgres runs only in `pnpm test:live:store-sql`.
