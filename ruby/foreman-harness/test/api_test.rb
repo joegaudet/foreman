@@ -1,0 +1,250 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require "rack/mock"
+
+class ApiTest < Minitest::Test
+  H = Foreman::Harness
+  MEDIA = "application/vnd.api+json"
+
+  def setup
+    @authorized = []
+    @errors = []
+    @refuse = nil
+    @resources = H::Resources.new
+    principals = { "conformance" => { "id" => "u1" }, "other" => { "id" => "u2" } }
+    @api = H::Api.new(
+      resources: @resources,
+      authenticate: ->(token) { principals[token] },
+      authorize: lambda do |principal, action, resource|
+        @authorized << [principal["id"], action, resource]
+        @refuse != [action, resource["type"]]
+      end,
+      rate_limiter: H::RateLimiter.new(per_user: { capacity: 1000, refill_per_second: 1 }),
+      on_error: ->(error) { @errors << error }
+    )
+    @app = Rack::URLMap.new("/foreman" => @api)
+  end
+
+  def request(method, path, body: nil, token: "conformance", headers: {})
+    env = { "HTTP_ACCEPT" => MEDIA }
+    env["HTTP_AUTHORIZATION"] = "Bearer #{token}" if token
+    env["CONTENT_TYPE"] = MEDIA unless body.nil?
+    headers.each { |name, value| env[name] = value }
+    env[:input] = body.is_a?(String) ? body : JSON.generate(body) unless body.nil?
+    response = Rack::MockRequest.new(@app).request(method, path, env)
+    json = response.body.empty? ? nil : JSON.parse(response.body)
+    [response.status, response.headers, json]
+  end
+
+  def create(type, attributes, relationships: nil, token: "conformance")
+    data = { "type" => type, "attributes" => attributes }
+    data["relationships"] = relationships if relationships
+    request("POST", "/foreman/#{H::Resources.plural(type)}", body: { "data" => data }, token: token)
+  end
+
+  def error_of(json) = json["errors"][0].slice("status", "code")
+  def ref(type, id) = { "data" => { "type" => type, "id" => id } }
+
+  def test_version_needs_no_token
+    status, headers, json = request("GET", "/foreman/version", token: nil)
+    assert_equal 200, status
+    assert_match %r{\Aapplication/json}, headers["content-type"]
+    assert_equal({ "versions" => [1] }, json)
+  end
+
+  def test_the_version_header
+    status, headers, json = request("GET", "/foreman/sessions", headers: { "HTTP_FOREMAN_VERSION" => "2, 1" })
+    assert_equal 200, status
+    assert_equal "1", headers["foreman-version"]
+    assert_equal [], json["data"]
+    status, _, json = request("GET", "/foreman/sessions", headers: { "HTTP_FOREMAN_VERSION" => "99" })
+    assert_equal [400, { "status" => "400", "code" => "unsupported-version" }], [status, error_of(json)]
+    status, _, json = request("GET", "/foreman/sessions", headers: { "HTTP_FOREMAN_VERSION" => "x" })
+    assert_equal [400, { "status" => "400", "code" => "bad-request" }], [status, error_of(json)]
+    assert_equal({ "header" => "Foreman-Version" }, json["errors"][0]["source"])
+  end
+
+  def test_a_request_needs_a_token_that_the_server_accepts
+    status, headers, json = request("GET", "/foreman/tools", token: nil)
+    assert_equal [401, { "status" => "401", "code" => "unauthenticated" }], [status, error_of(json)]
+    assert_equal "Bearer", headers["www-authenticate"]
+    assert_match %r{\Aapplication/vnd\.api\+json}, headers["content-type"]
+    status, = request("GET", "/foreman/tools", token: "bad")
+    assert_equal 401, status
+  end
+
+  def test_the_rate_limit
+    api = H::Api.new(resources: @resources, authenticate: ->(_) { { "id" => "u" } },
+                     rate_limiter: H::RateLimiter.new(per_user: { capacity: 0, refill_per_second: 0.5 }))
+    response = Rack::MockRequest.new(Rack::URLMap.new("/foreman" => api))
+                                .get("/foreman/sessions", "HTTP_AUTHORIZATION" => "Bearer x")
+    assert_equal 429, response.status
+    assert_equal "2", response.headers["retry-after"]
+    assert_equal "rate-limited", JSON.parse(response.body)["errors"][0]["code"]
+  end
+
+  def test_a_body_must_be_json_api
+    status, _, json = request("POST", "/foreman/sessions", body: { "data" => {} },
+                                                           headers: { "CONTENT_TYPE" => "application/json" })
+    assert_equal [415, { "status" => "415", "code" => "unsupported-media-type" }], [status, error_of(json)]
+    status, _, json = request("POST", "/foreman/sessions", body: "{not json")
+    assert_equal [400, { "status" => "400", "code" => "bad-request" }], [status, error_of(json)]
+  end
+
+  def test_a_path_with_no_route_gets_404
+    status, _, json = request("GET", "/foreman/robots")
+    assert_equal [404, { "status" => "404", "code" => "not-found" }], [status, error_of(json)]
+    assert_equal 404, request("PUT", "/foreman/sessions/x")[0]
+    assert_equal 404, request("GET", "/foreman/sessions/a/b")[0]
+  end
+
+  def test_the_resource_operations
+    status, headers, json = create("tool", { "name" => "echo", "approval" => "auto" })
+    assert_equal 201, status
+    id = json["data"]["id"]
+    assert_equal "/foreman/tools/#{id}", headers["location"]
+    assert_equal({ "self" => "/foreman/tools/#{id}" }, json["data"]["links"])
+    assert_equal "echo", request("GET", "/foreman/tools/#{id}")[2]["data"]["attributes"]["name"]
+    assert_equal [id], request("GET", "/foreman/tools")[2]["data"].map { |r| r["id"] }
+    status, _, json = request("PATCH", "/foreman/tools/#{id}",
+                              body: { "data" => { "type" => "tool", "id" => id, "attributes" => { "approval" => "ask" } } })
+    assert_equal [200, "ask"], [status, json["data"]["attributes"]["approval"]]
+    assert_equal [204, nil], request("DELETE", "/foreman/tools/#{id}").values_at(0, 2)
+    status, _, json = request("DELETE", "/foreman/tools/#{id}")
+    assert_equal [404, "not-found"], [status, json["errors"][0]["code"]]
+  end
+
+  def test_the_errors_of_the_resource_service
+    status, _, json = create("session", { "mode" => "chaos" })
+    assert_equal [422, "/data/attributes/mode"], [status, json["errors"][0]["source"]["pointer"]]
+    status, _, json = create("session", { "mode" => "strict", "state" => "closed" })
+    assert_equal [422, "/data/attributes/state"], [status, json["errors"][0]["source"]["pointer"]]
+    status, _, json = request("GET", "/foreman/sessions/conformance-missing")
+    assert_equal [404, "not-found"], [status, json["errors"][0]["code"]]
+  end
+
+  def test_the_authorize_hook
+    create("tool", { "name" => "echo" })
+    @refuse = %w[list tool]
+    status, _, json = request("GET", "/foreman/tools")
+    assert_equal [403, { "status" => "403", "code" => "forbidden" }], [status, error_of(json)]
+    assert_equal ["u1", "list", { "type" => "tool" }], @authorized.last
+    request("GET", "/foreman/sessions/s9")
+    assert_equal ["u1", "read", { "type" => "session", "id" => "s9" }], @authorized.last
+  end
+
+  def test_a_list_takes_a_filter_of_relationships
+    s1 = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    s2 = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    t1 = create("turn", { "author" => "user", "authorId" => "u1" }, relationships: { "session" => ref("session", s1) })
+    create("turn", { "author" => "user", "authorId" => "u1" }, relationships: { "session" => ref("session", s2) })
+    json = request("GET", "/foreman/turns?filter%5Bsession%5D=#{s1}")[2]
+    assert_equal [t1[2]["data"]["id"]], json["data"].map { |r| r["id"] }
+  end
+
+  def test_a_user_turn_is_done_at_once_and_belongs_to_the_user
+    session = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    status, _, json = create("turn", { "author" => "user", "authorId" => "u1" })
+    assert_equal [422, "/data/relationships/session"], [status, json["errors"][0]["source"]["pointer"]]
+    status, _, json = create("turn", { "author" => "user", "authorId" => "u2" },
+                             relationships: { "session" => ref("session", session) })
+    assert_equal [422, "/data/attributes/authorId"], [status, json["errors"][0]["source"]["pointer"]]
+    status, _, json = create("turn", { "author" => "user", "authorId" => "u1" },
+                             relationships: { "session" => ref("session", session) })
+    assert_equal [201, "done"], [status, json["data"]["attributes"]["state"]]
+    turn = json["data"]["id"]
+    status, _, json = request("PATCH", "/foreman/turns/#{turn}", body: { "data" => { "type" => "turn" } })
+    assert_equal [422, "/data/attributes"], [status, json["errors"][0]["source"]["pointer"]]
+  end
+
+  def test_an_agent_turn_needs_an_agent_and_fails_with_no_runner
+    session = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    status, _, json = create("turn", { "author" => "agent", "authorId" => "nope" },
+                             relationships: { "session" => ref("session", session) })
+    assert_equal [422, "/data/attributes/authorId"], [status, json["errors"][0]["source"]["pointer"]]
+    agent = create("agent", { "name" => "helper", "kind" => "loop" })[2]["data"]["id"]
+    status, _, json = create("turn", { "author" => "agent", "authorId" => agent },
+                             relationships: { "session" => ref("session", session) })
+    assert_equal [201, "error"], [status, json["data"]["attributes"]["state"]]
+  end
+
+  def test_an_agent_turn_goes_to_the_run_turn_hook
+    runs = []
+    api = H::Api.new(resources: @resources, authenticate: ->(_) { { "id" => "u1" } },
+                     run_turn: ->(turn, session_id) { runs << [turn["id"], session_id] })
+    @app = Rack::URLMap.new("/foreman" => api)
+    session = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    agent = create("agent", { "name" => "helper", "kind" => "loop" })[2]["data"]["id"]
+    json = create("turn", { "author" => "agent", "authorId" => agent }, relationships: { "session" => ref("session", session) })[2]
+    assert_equal "pending", json["data"]["attributes"]["state"]
+    assert_equal [[json["data"]["id"], session]], runs
+  end
+
+  def test_a_client_adds_only_user_messages_to_its_own_user_turn
+    session = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    turn = create("turn", { "author" => "user", "authorId" => "u1" },
+                  relationships: { "session" => ref("session", session) })[2]["data"]["id"]
+    parts = [{ "type" => "text", "text" => "Hello" }]
+    status, _, json = create("message", { "role" => "user", "parts" => parts })
+    assert_equal [422, "/data/relationships/turn"], [status, json["errors"][0]["source"]["pointer"]]
+    status, = create("message", { "role" => "user", "parts" => parts }, relationships: { "turn" => ref("turn", turn) },
+                                                                          token: "other")
+    assert_equal 422, status
+    status, _, json = create("message", { "role" => "assistant", "parts" => parts }, relationships: { "turn" => ref("turn", turn) })
+    assert_equal [422, "/data/attributes/role"], [status, json["errors"][0]["source"]["pointer"]]
+    status, _, json = create("message", { "role" => "user", "parts" => parts }, relationships: { "turn" => ref("turn", turn) })
+    assert_equal 201, status
+    status, = request("PATCH", "/foreman/messages/#{json['data']['id']}", body: { "data" => { "type" => "message" } })
+    assert_equal 422, status
+  end
+
+  def test_only_the_server_makes_tool_calls_and_approvals
+    status, _, json = create("tool-call", { "name" => "echo" })
+    assert_equal [422, "/data/type"], [status, json["errors"][0]["source"]["pointer"]]
+    status, = create("approval", {})
+    assert_equal 422, status
+  end
+
+  def server_approval
+    session = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    turn = @resources.insert("turn", { "attributes" => { "author" => "agent", "authorId" => "a1" },
+                                       "relationships" => { "session" => ref("session", session) } })
+    @resources.insert("approval", { "attributes" => { "kind" => "approval", "prompt" => "Run it?" },
+                                    "relationships" => { "turn" => ref("turn", turn["id"]) } })
+  end
+
+  def test_an_approval_takes_one_answer
+    answers = []
+    api = H::Api.new(resources: @resources, authenticate: ->(_) { { "id" => "u1" } },
+                     on_answer: ->(approval, approved) { answers << [approval["id"], approved] })
+    @app = Rack::URLMap.new("/foreman" => api)
+    approval = server_approval
+    path = "/foreman/approvals/#{approval['id']}"
+    status, _, json = request("PATCH", path, body: { "data" => { "type" => "approval", "attributes" => { "answer" => "approve" } } })
+    assert_equal [200, "answered", "approve"], [status, json["data"]["attributes"]["state"], json["data"]["attributes"]["answer"]]
+    assert_equal [[approval["id"], true]], answers
+    status, _, json = request("PATCH", path, body: { "data" => { "type" => "approval", "attributes" => { "answer" => "deny" } } })
+    assert_equal [422, "/data/attributes/answer"], [status, json["errors"][0]["source"]["pointer"]]
+  end
+
+  def test_deleting_a_session_deletes_its_turns_and_their_resources
+    approval = server_approval
+    turn = approval["relationships"]["turn"]["data"]["id"]
+    session = @resources.get("turn", turn)["relationships"]["session"]["data"]["id"]
+    message = @resources.insert("message", { "attributes" => { "role" => "assistant" }, "relationships" => { "turn" => ref("turn", turn) } })
+    call = @resources.insert("tool-call", { "attributes" => { "name" => "echo" }, "relationships" => { "turn" => ref("turn", turn) } })
+    assert_equal 204, request("DELETE", "/foreman/sessions/#{session}")[0]
+    [["turn", turn], ["message", message["id"]], ["tool-call", call["id"]], ["approval", approval["id"]],
+     ["session", session]].each { |type, id| assert_nil @resources.get(type, id), type }
+  end
+
+  def test_an_unknown_error_is_500_and_goes_to_on_error
+    api = H::Api.new(resources: @resources, authenticate: ->(_) { { "id" => "u1" } },
+                     authorize: ->(*) { raise "boom" }, on_error: ->(error) { @errors << error })
+    @app = Rack::URLMap.new("/foreman" => api)
+    status, _, json = request("GET", "/foreman/tools")
+    assert_equal [500, "500"], [status, json["errors"][0]["status"]]
+    assert_equal ["boom"], @errors.map(&:message)
+  end
+end

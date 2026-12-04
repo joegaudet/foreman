@@ -1,0 +1,13 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+gemspec
+
+# Dovetail is not on rubygems.org yet. scripts/vendor-link.mjs fetches its pinned commit into
+# .vendor/src/dovetail (ADR 0050).
+gem "dovetail", path: "../../.vendor/src/dovetail/ruby/dovetail"
+
+group :development do
+  gem "minitest", ">= 5.20"
+end

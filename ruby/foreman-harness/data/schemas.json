@@ -1,0 +1,2249 @@
+{
+  "$comment": "A copy of the schemas of packages/protocol/json (openapi.json components and livery.schema.json). A test fails when the copy is not current.",
+  "schemas": {
+    "Usage": {
+      "type": "object",
+      "required": ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cacheReadTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cacheWriteTokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Trigger": {
+      "description": "A rule trigger: a glob of files, a route name, a keyword or an agent id.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["glob"],
+          "additionalProperties": false,
+          "properties": {
+            "glob": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["route"],
+          "additionalProperties": false,
+          "properties": {
+            "route": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["keyword"],
+          "additionalProperties": false,
+          "properties": {
+            "keyword": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["agent"],
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "MessagePart": {
+      "description": "A part of a message: text, a generative UI spec (Marquetry), a tool call or a file.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "text"],
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "spec"],
+          "properties": {
+            "type": {
+              "const": "ui"
+            },
+            "spec": {
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "toolCall"],
+          "properties": {
+            "type": {
+              "const": "tool-call"
+            },
+            "toolCall": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "name", "mediaType", "url"],
+          "properties": {
+            "type": {
+              "const": "file"
+            },
+            "name": {
+              "type": "string"
+            },
+            "mediaType": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        }
+      ]
+    },
+    "ErrorDocument": {
+      "type": "object",
+      "required": ["errors"],
+      "properties": {
+        "errors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/components/schemas/ErrorObject"
+          }
+        }
+      }
+    },
+    "ErrorObject": {
+      "type": "object",
+      "required": ["status", "code", "title"],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "bad-request",
+            "unauthenticated",
+            "forbidden",
+            "not-found",
+            "conflict",
+            "unsupported-media-type",
+            "unsupported-version",
+            "invalid",
+            "rate-limited",
+            "budget-exceeded"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "pointer": {
+              "type": "string"
+            },
+            "parameter": {
+              "type": "string"
+            },
+            "header": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "Version": {
+      "type": "object",
+      "required": ["versions"],
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "SessionAttributes": {
+      "type": "object",
+      "required": ["title", "mode", "state", "createdAt", "updatedAt"],
+      "properties": {
+        "title": {
+          "type": ["string", "null"],
+          "maxLength": 200
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["strict", "round-robin", "moderator", "handoff"]
+        },
+        "state": {
+          "type": "string",
+          "enum": ["idle", "userTurn", "agentTurn", "handoff", "paused", "closed"],
+          "readOnly": true
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true
+        }
+      }
+    },
+    "SessionRelationships": {
+      "type": "object",
+      "properties": {
+        "agents": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "id"],
+                "properties": {
+                  "type": {
+                    "const": "agent"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "turns": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "id"],
+                "properties": {
+                  "type": {
+                    "const": "turn"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "readOnly": true
+        },
+        "livery": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {
+                      "const": "livery"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "budget": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {
+                      "const": "budget"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "SessionResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "session"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/SessionAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/SessionRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "SessionWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "session"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": ["string", "null"],
+                  "maxLength": 200
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": ["strict", "round-robin", "moderator", "handoff"]
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/SessionRelationships"
+            }
+          }
+        }
+      }
+    },
+    "TurnAttributes": {
+      "type": "object",
+      "required": ["state", "author", "authorId", "humanKind", "usage", "costUsd", "createdAt"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "streaming",
+            "awaitingTool",
+            "awaitingHuman",
+            "done",
+            "error",
+            "cancelled"
+          ],
+          "readOnly": true
+        },
+        "author": {
+          "type": "string",
+          "enum": ["user", "agent"]
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "humanKind": {
+          "type": ["string", "null"],
+          "enum": ["approval", "form", "choice", null],
+          "readOnly": true
+        },
+        "usage": {
+          "$ref": "#/components/schemas/Usage",
+          "readOnly": true
+        },
+        "costUsd": {
+          "type": "number",
+          "minimum": 0,
+          "readOnly": true
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true
+        }
+      }
+    },
+    "TurnRelationships": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": ["type", "id"],
+              "properties": {
+                "type": {
+                  "const": "session"
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "parent": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {
+                      "const": "turn"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "messages": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "id"],
+                "properties": {
+                  "type": {
+                    "const": "message"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "readOnly": true
+        },
+        "toolCalls": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "id"],
+                "properties": {
+                  "type": {
+                    "const": "tool-call"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "readOnly": true
+        }
+      }
+    },
+    "TurnResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "turn"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/TurnAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/TurnRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "TurnWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "turn"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "type": "string",
+                  "enum": ["user", "agent"]
+                },
+                "authorId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/TurnRelationships"
+            }
+          }
+        }
+      }
+    },
+    "MessageAttributes": {
+      "type": "object",
+      "required": ["role", "parts", "createdAt"],
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant", "system", "tool"]
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/MessagePart"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true
+        }
+      }
+    },
+    "MessageRelationships": {
+      "type": "object",
+      "properties": {
+        "turn": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": ["type", "id"],
+              "properties": {
+                "type": {
+                  "const": "turn"
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "MessageResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "message"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/MessageAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/MessageRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "MessageWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "message"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": ["user", "assistant", "system", "tool"]
+                },
+                "parts": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MessagePart"
+                  }
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/MessageRelationships"
+            }
+          }
+        }
+      }
+    },
+    "ToolCallAttributes": {
+      "type": "object",
+      "required": ["name", "arguments", "state", "result", "error", "trimmed", "outputHandle"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arguments": {
+          "type": "object"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "proposed",
+            "awaitingApproval",
+            "running",
+            "succeeded",
+            "failed",
+            "denied",
+            "cancelled"
+          ],
+          "readOnly": true
+        },
+        "result": {
+          "readOnly": true
+        },
+        "error": {
+          "type": ["string", "null"],
+          "readOnly": true
+        },
+        "trimmed": {
+          "type": "boolean",
+          "readOnly": true
+        },
+        "outputHandle": {
+          "type": ["string", "null"],
+          "readOnly": true
+        }
+      }
+    },
+    "ToolCallRelationships": {
+      "type": "object",
+      "properties": {
+        "turn": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": ["type", "id"],
+              "properties": {
+                "type": {
+                  "const": "turn"
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "tool": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {
+                      "const": "tool"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "ToolCallResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "tool-call"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/ToolCallAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/ToolCallRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "ToolCallWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "tool-call"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/ToolCallRelationships"
+            }
+          }
+        }
+      }
+    },
+    "ToolAttributes": {
+      "type": "object",
+      "required": ["name", "description", "inputSchema", "execution", "approval", "webhookUrl"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "inputSchema": {
+          "type": "object"
+        },
+        "execution": {
+          "type": "string",
+          "enum": ["server", "webhook", "client", "bridge"]
+        },
+        "approval": {
+          "type": "string",
+          "enum": ["auto", "ask", "deny"]
+        },
+        "webhookUrl": {
+          "type": ["string", "null"],
+          "format": "uri"
+        }
+      }
+    },
+    "ToolRelationships": {
+      "type": "object",
+      "properties": {}
+    },
+    "ToolResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "tool"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/ToolAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/ToolRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "ToolWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "tool"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "inputSchema": {
+                  "type": "object"
+                },
+                "execution": {
+                  "type": "string",
+                  "enum": ["server", "webhook", "client", "bridge"]
+                },
+                "approval": {
+                  "type": "string",
+                  "enum": ["auto", "ask", "deny"]
+                },
+                "webhookUrl": {
+                  "type": ["string", "null"],
+                  "format": "uri"
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/ToolRelationships"
+            }
+          }
+        }
+      }
+    },
+    "RuleAttributes": {
+      "type": "object",
+      "required": ["name", "body", "triggers"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "body": {
+          "type": "string"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Trigger"
+          }
+        }
+      }
+    },
+    "RuleRelationships": {
+      "type": "object",
+      "properties": {}
+    },
+    "RuleResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "rule"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/RuleAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/RuleRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "RuleWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "rule"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "body": {
+                  "type": "string"
+                },
+                "triggers": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Trigger"
+                  }
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/RuleRelationships"
+            }
+          }
+        }
+      }
+    },
+    "SkillAttributes": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "body",
+        "version",
+        "tools",
+        "triggers",
+        "pinned",
+        "enabled"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 64
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "body": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "readOnly": true
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Trigger"
+          }
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SkillRelationships": {
+      "type": "object",
+      "properties": {
+        "livery": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {
+                      "const": "livery"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "SkillResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "skill"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/SkillAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/SkillRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "SkillWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "skill"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                  "maxLength": 64
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "body": {
+                  "type": "string"
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "triggers": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Trigger"
+                  }
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/SkillRelationships"
+            }
+          }
+        }
+      }
+    },
+    "AgentAttributes": {
+      "type": "object",
+      "required": ["name", "kind", "model", "instructions", "config"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["loop", "ag-ui", "a2a", "mcp", "sdk", "acp", "stdio"]
+        },
+        "model": {
+          "type": ["string", "null"]
+        },
+        "instructions": {
+          "type": ["string", "null"]
+        },
+        "config": {
+          "type": "object"
+        }
+      }
+    },
+    "AgentRelationships": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {
+                      "const": "provider"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "skills": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "id"],
+                "properties": {
+                  "type": {
+                    "const": "skill"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "id"],
+                "properties": {
+                  "type": {
+                    "const": "tool"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "AgentResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "agent"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/AgentAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/AgentRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "AgentWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "agent"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["loop", "ag-ui", "a2a", "mcp", "sdk", "acp", "stdio"]
+                },
+                "model": {
+                  "type": ["string", "null"]
+                },
+                "instructions": {
+                  "type": ["string", "null"]
+                },
+                "config": {
+                  "type": "object"
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/AgentRelationships"
+            }
+          }
+        }
+      }
+    },
+    "ProviderAttributes": {
+      "type": "object",
+      "required": ["name", "kind", "baseUrl", "credentialRef"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["anthropic", "openai", "openai-compatible", "ollama", "webllm"]
+        },
+        "baseUrl": {
+          "type": ["string", "null"],
+          "format": "uri"
+        },
+        "credentialRef": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "ProviderRelationships": {
+      "type": "object",
+      "properties": {}
+    },
+    "ProviderResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "provider"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/ProviderAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/ProviderRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "ProviderWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "provider"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["anthropic", "openai", "openai-compatible", "ollama", "webllm"]
+                },
+                "baseUrl": {
+                  "type": ["string", "null"],
+                  "format": "uri"
+                },
+                "credentialRef": {
+                  "type": ["string", "null"]
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/ProviderRelationships"
+            }
+          }
+        }
+      }
+    },
+    "McpServerAttributes": {
+      "type": "object",
+      "required": ["name", "transport", "url", "command", "args"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transport": {
+          "type": "string",
+          "enum": ["stdio", "streamable-http"]
+        },
+        "url": {
+          "type": ["string", "null"],
+          "format": "uri"
+        },
+        "command": {
+          "type": ["string", "null"]
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "McpServerRelationships": {
+      "type": "object",
+      "properties": {}
+    },
+    "McpServerResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "mcp-server"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/McpServerAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/McpServerRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "McpServerWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "mcp-server"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "transport": {
+                  "type": "string",
+                  "enum": ["stdio", "streamable-http"]
+                },
+                "url": {
+                  "type": ["string", "null"],
+                  "format": "uri"
+                },
+                "command": {
+                  "type": ["string", "null"]
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/McpServerRelationships"
+            }
+          }
+        }
+      }
+    },
+    "HookAttributes": {
+      "type": "object",
+      "required": ["name", "event", "url", "enabled"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "event": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "HookRelationships": {
+      "type": "object",
+      "properties": {}
+    },
+    "HookResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "hook"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/HookAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/HookRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "HookWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "hook"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "event": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/HookRelationships"
+            }
+          }
+        }
+      }
+    },
+    "LiveryAttributes": {
+      "type": "object",
+      "required": ["name", "document"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "document": {
+          "type": "object"
+        }
+      }
+    },
+    "LiveryRelationships": {
+      "type": "object",
+      "properties": {}
+    },
+    "LiveryResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "livery"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/LiveryAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/LiveryRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "LiveryWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "livery"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "document": {
+                  "type": "object"
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/LiveryRelationships"
+            }
+          }
+        }
+      }
+    },
+    "ApprovalAttributes": {
+      "type": "object",
+      "required": ["kind", "state", "prompt", "options", "answer"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["approval", "form", "choice"],
+          "readOnly": true
+        },
+        "state": {
+          "type": "string",
+          "enum": ["pending", "answered"],
+          "readOnly": true
+        },
+        "prompt": {
+          "type": "string",
+          "readOnly": true
+        },
+        "options": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          },
+          "readOnly": true
+        },
+        "answer": {}
+      }
+    },
+    "ApprovalRelationships": {
+      "type": "object",
+      "properties": {
+        "turn": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": ["type", "id"],
+              "properties": {
+                "type": {
+                  "const": "turn"
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "readOnly": true
+        },
+        "toolCall": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {
+                      "const": "tool-call"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "readOnly": true
+        }
+      }
+    },
+    "ApprovalResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "approval"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/ApprovalAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/ApprovalRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "ApprovalWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "approval"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "answer": {}
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/ApprovalRelationships"
+            }
+          }
+        }
+      }
+    },
+    "BudgetAttributes": {
+      "type": "object",
+      "required": [
+        "scope",
+        "maxInputTokens",
+        "maxOutputTokens",
+        "maxCostUsd",
+        "maxSteps",
+        "timeoutMs",
+        "used"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": ["session", "user"]
+        },
+        "maxInputTokens": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "maxOutputTokens": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "maxCostUsd": {
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "maxSteps": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "timeoutMs": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "used": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/Usage"
+            },
+            {
+              "type": "object",
+              "required": ["costUsd", "steps"],
+              "properties": {
+                "costUsd": {
+                  "type": "number"
+                },
+                "steps": {
+                  "type": "integer"
+                }
+              }
+            }
+          ],
+          "readOnly": true
+        }
+      }
+    },
+    "BudgetRelationships": {
+      "type": "object",
+      "properties": {}
+    },
+    "BudgetResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "budget"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/BudgetAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/BudgetRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "BudgetWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "budget"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "enum": ["session", "user"]
+                },
+                "maxInputTokens": {
+                  "type": ["integer", "null"],
+                  "minimum": 0
+                },
+                "maxOutputTokens": {
+                  "type": ["integer", "null"],
+                  "minimum": 0
+                },
+                "maxCostUsd": {
+                  "type": ["number", "null"],
+                  "minimum": 0
+                },
+                "maxSteps": {
+                  "type": ["integer", "null"],
+                  "minimum": 0
+                },
+                "timeoutMs": {
+                  "type": ["integer", "null"],
+                  "minimum": 0
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/BudgetRelationships"
+            }
+          }
+        }
+      }
+    }
+  },
+  "livery": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://joegaudet.com/foreman/schemas/livery.schema.json",
+    "title": "Foreman livery",
+    "type": "object",
+    "required": ["name", "tokens", "launcher"],
+    "additionalProperties": false,
+    "properties": {
+      "$schema": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "tokens": {
+        "description": "Values for the Joinery tokens.",
+        "type": "object",
+        "required": ["light", "dark"],
+        "additionalProperties": false,
+        "properties": {
+          "light": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "background": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "foreground": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "primary": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "primaryForeground": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "muted": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "mutedForeground": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "accent": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "accentForeground": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "border": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "ring": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              }
+            }
+          },
+          "dark": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "background": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "foreground": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "primary": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "primaryForeground": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "muted": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "mutedForeground": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "accent": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "accentForeground": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "border": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              },
+              "ring": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CSS color."
+              }
+            }
+          },
+          "fonts": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "type": "string"
+              },
+              "heading": {
+                "type": "string"
+              },
+              "mono": {
+                "type": "string"
+              }
+            }
+          },
+          "radius": {
+            "type": "string",
+            "enum": ["none", "small", "medium", "large", "full"]
+          },
+          "density": {
+            "type": "string",
+            "enum": ["compact", "comfortable", "spacious"]
+          }
+        }
+      },
+      "personas": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["agent", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "description": "The id of the agent.",
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "avatar": {
+              "type": "string",
+              "format": "uri-reference"
+            },
+            "accent": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "greeting": {
+              "type": "string"
+            },
+            "voice": {
+              "description": "The name of a voice of the TTS adapter.",
+              "type": "string"
+            },
+            "indicator": {
+              "type": "string",
+              "enum": ["orb", "bars", "ring", "waveform"]
+            }
+          }
+        }
+      },
+      "launcher": {
+        "type": "object",
+        "required": ["mode"],
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["bubble", "side-panel", "full-page", "inline"]
+          },
+          "logo": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "header": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
