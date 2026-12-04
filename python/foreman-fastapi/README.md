@@ -49,7 +49,7 @@ token and cost totals.
 
 | Option         |                                                                                        |
 | -------------- | -------------------------------------------------------------------------------------- |
-| `provider_for` | `provider_for(agent, provider_record)` gives the provider (`AnthropicProvider`, ...). |
+| `provider_for` | `provider_for(agent, provider_record)` gives the provider (`AnthropicProvider`, ...).  |
 | `vault`        | A `Vault`. With no `provider_for`, the provider record and its `credentialRef` choose. |
 | `tools`        | `{name: callable(arguments)}` for the tools with `execution: server`.                  |
 | `webhooks`     | A `Webhooks` client for the webhook tools and the hooks (allow list, signature).       |
