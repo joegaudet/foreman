@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { httpSkillStore } from '@foreman-ts/store-http'
 import { FakeProvider } from '@foreman-ts/test-support'
-import { loopAgents } from '../src/index.ts'
+import { loopAgents, skillIndex } from '../src/index.ts'
 import { agentTurn, testServer } from './helpers.ts'
 
 describe('the skills of the server', () => {
@@ -44,5 +44,25 @@ describe('the skills of the server', () => {
     const system = provider.requests[0]?.system?.map(block => block.text).join('\n') ?? ''
     expect(system).toContain('pdf')
     expect(system).toContain('Reads PDF files.')
+  })
+
+  it('use the skill lists of the session: enabled names go in, disabled names go out', async () => {
+    const server = testServer()
+    await server.registry.putSkill({ name: 'pdf', description: 'Reads PDF files.', body: 'x' })
+    await server.registry.putSkill({ name: 'deploy', description: 'Deploys.', body: 'x' })
+    await server.registry.putSkill({ name: 'notes', description: 'Notes.', body: 'x' })
+    const notes = (await server.registry.list('skill')).find(s => s.attributes.name === 'notes')
+    await server.registry.resources.patch('skill', notes?.id ?? '', { enabled: false })
+    const agent = await server.registry.create('agent', {
+      data: { type: 'agent', attributes: { name: 'Reader', kind: 'loop' } },
+    })
+    const session = await server.resources.create('session', {
+      data: {
+        type: 'session',
+        attributes: { mode: 'strict', skills: { enabled: ['notes'], disabled: ['deploy'] } },
+      },
+    })
+    const index = await skillIndex(agent, server.registry, session)
+    expect(index.map(entry => entry.name).sort()).toEqual(['notes', 'pdf'])
   })
 })
