@@ -11,6 +11,7 @@ import type {
   HumanKind,
   JsonObject,
   JsonValue,
+  MessagePart,
   SessionEventName,
   SessionState,
   ToolCallEventName,
@@ -24,7 +25,7 @@ import type { AnyRecord, RecordOf, Registry, Resources } from '@foreman-ts/regis
 import { GEN_AI, GEN_AI_OPERATIONS, MODEL_PRICES, costOf, priceOf } from '@foreman-ts/core'
 import type { AgentEvent, PriceTable, Tool, TokenUsage, TurnTracer } from '@foreman-ts/core'
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
-import type { Span, Tracer } from '@opentelemetry/api'
+import type { Link, Span, SpanContext, Tracer } from '@opentelemetry/api'
 import type { ClientToolResult, DovetailBridge } from './bridge'
 import { messageOf, providerHistory } from './core'
 import type { AgentFactory } from './core'
@@ -65,6 +66,8 @@ export interface TurnRun {
   signal: AbortSignal
   /** Streams text into the assistant message of the turn. */
   text(delta: string): Promise<void>
+  /** Adds a thinking part, with its signature, to the assistant message of the turn. */
+  thinking(text: string, signature?: string | null): Promise<void>
   /** Runs a tool with its approval policy, where the tool runs (ADR 0008). */
   callTool(call: ToolCallRequest): Promise<ToolOutcome>
   /**
@@ -127,6 +130,16 @@ interface RunContext {
 interface Live {
   session: SessionMachine
   turns: Map<string, { machine: TurnMachine; abort: AbortController; done: Promise<void> }>
+  /** True after a stop: the next agents of a multi-agent turn do not run. */
+  stopped?: boolean
+}
+
+/** More of an agent turn: the agents of a multi-agent turn, and the span of the request. */
+export interface AgentTurnOptions {
+  /** The agents of the turn, in order. The first one is the author of the turn. */
+  agents?: readonly string[]
+  /** The span of the `POST /foreman/turns` request. The `invoke_agent` span links to it. */
+  link?: SpanContext
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -187,9 +200,57 @@ export class SessionRuntime {
     this.#options.costs?.forgetSession(sessionId)
   }
 
+  /** True while an agent holds the turn of the session: a new turn gets `session-busy`. */
+  isBusy(sessionId: string): boolean {
+    const state = this.#liveOf(sessionId).session.state.value
+    return state === 'agentTurn' || state === 'handoff'
+  }
+
+  /**
+   * Refuses an agent turn with `budget-exceeded` (429) when the budget of the session is
+   * spent. The protocol has no reset time for a budget, so the answer has no `Retry-After`
+   * (ADR 0121).
+   */
+  async checkBudget(sessionId: string): Promise<void> {
+    const budget = await this.#budgetOf(sessionId)
+    if (budget === null) return
+    const { used, maxInputTokens, maxOutputTokens, maxCostUsd, maxSteps } = budget.attributes
+    const spent = (max: number | null, value: number) => max !== null && value >= max
+    if (
+      spent(maxInputTokens, used.inputTokens) ||
+      spent(maxOutputTokens, used.outputTokens) ||
+      spent(maxCostUsd, used.costUsd) ||
+      spent(maxSteps, used.steps)
+    )
+      throw new ResourceError('budget-exceeded', 'The budget of the session is spent.')
+  }
+
+  async #budgetOf(sessionId: string): Promise<RecordOf<'budget'> | null> {
+    const session = await this.#resources.get('session', sessionId)
+    const id = session?.relationships?.budget?.data?.id
+    return id === undefined ? null : this.#resources.get('budget', id)
+  }
+
+  /**
+   * Stops one turn (`POST /foreman/turns/{id}/stop`): the run aborts, its running tool calls
+   * go to `cancelled`, and the session goes to `idle`. A turn that has ended does not change.
+   */
+  async stopTurn(turnId: string): Promise<RecordOf<'turn'>> {
+    await this.#resources.find('turn', turnId)
+    for (const live of this.#live.values()) {
+      const entry = live.turns.get(turnId)
+      if (entry === undefined) continue
+      live.stopped = true
+      entry.abort.abort()
+      await entry.done
+    }
+    return this.#resources.find('turn', turnId)
+  }
+
   /** Stops the agent turns of a session (the `stop` event). */
   async stop(sessionId: string): Promise<void> {
     const live = this.#liveOf(sessionId)
+    live.stopped = true
     for (const turn of live.turns.values()) turn.abort.abort()
     await Promise.allSettled([...live.turns.values()].map(turn => turn.done))
   }
@@ -202,6 +263,7 @@ export class SessionRuntime {
     turn: RecordOf<'turn'>,
     sessionId: string,
     user: string | null = null,
+    options: AgentTurnOptions = {},
   ): Promise<void> {
     const live = this.#liveOf(sessionId)
     const agent = await this.#options.registry.get('agent', turn.attributes.authorId)
@@ -213,14 +275,57 @@ export class SessionRuntime {
       )
     if (!live.session.can.submit)
       throw new ResourceError('conflict', 'The session is not ready for an agent turn.')
-    await this.#sessionEvent(sessionId, 'submit', [[agent.id]])
+    live.stopped = false
+    await this.#sessionEvent(sessionId, 'submit', [[...(options.agents ?? [agent.id])]])
+    this.#runTurn(live, sessionId, turn, agent, user, options.link)
+  }
+
+  /**
+   * Runs one agent turn in the background. When the turn ends and the session machine gives
+   * the turn to the next agent of the queue, the run of the next turn starts. The next turn has
+   * this turn as its parent (ADR 0101).
+   */
+  #runTurn(
+    live: Live,
+    sessionId: string,
+    turn: RecordOf<'turn'>,
+    agent: RecordOf<'agent'>,
+    user: string | null,
+    link: SpanContext | undefined,
+  ): void {
     const machine = new TurnMachine()
     const abort = new AbortController()
     const entry = { machine, abort, done: Promise.resolve() }
     live.turns.set(turn.id, entry)
-    entry.done = this.#traced(sessionId, turn, agent, machine, abort.signal, user).finally(() =>
-      live.turns.delete(turn.id),
-    )
+    entry.done = this.#traced(sessionId, turn, agent, machine, abort.signal, user, link)
+      .finally(() => live.turns.delete(turn.id))
+      .then(() => this.#nextAgent(live, sessionId, turn, user, link))
+  }
+
+  async #nextAgent(
+    live: Live,
+    sessionId: string,
+    previous: RecordOf<'turn'>,
+    user: string | null,
+    link: SpanContext | undefined,
+  ): Promise<void> {
+    const holder = live.session.holder
+    if (live.stopped === true || live.session.state.value !== 'agentTurn' || holder === null) return
+    const agent = await this.#options.registry.get('agent', holder)
+    if (agent === null) {
+      await this.#sessionEvent(sessionId, 'stop', [])
+      return
+    }
+    const turn = await this.#resources.insert('turn', {
+      attributes: { author: 'agent', authorId: agent.id, mode: previous.attributes.mode ?? null },
+      relationships: {
+        session: { data: { type: 'session', id: sessionId } },
+        parent: { data: { type: 'turn', id: previous.id } },
+      },
+    })
+    this.#publish(turn, sessionId)
+    this.#runTurn(live, sessionId, turn, agent, user, link)
+    await this.settled(turn.id)
   }
 
   /** The promise of the run of a turn, or a resolved promise when no run goes on. */
@@ -261,11 +366,15 @@ export class SessionRuntime {
     machine: TurnMachine,
     signal: AbortSignal,
     user: string | null,
+    link: SpanContext | undefined,
   ): Promise<void> {
     const tracer = this.#options.tracer ?? defaultTracer()
     const model = agent.attributes.model
+    // The run outlives the request, so the request span is a link, not the parent.
+    const links: Link[] = link === undefined ? [] : [{ context: link }]
     const span = tracer.startSpan(`${GEN_AI_OPERATIONS.invokeAgent} ${agent.attributes.name}`, {
       kind: SpanKind.INTERNAL,
+      links,
       attributes: otelAttributes({
         [GEN_AI.operationName]: GEN_AI_OPERATIONS.invokeAgent,
         [GEN_AI.agentName]: agent.attributes.name,
@@ -324,6 +433,26 @@ export class SessionRuntime {
       costUsd: current.attributes.costUsd + costUsd,
     })
     this.#publish(changed, sessionId)
+    const session = await this.#resources.get('session', sessionId)
+    if (session !== null) {
+      const total = session.attributes.usage
+      const updated = await this.#resources.patch('session', sessionId, {
+        usage: addUsage(total, usage),
+        costUsd: (session.attributes.costUsd ?? 0) + costUsd,
+      })
+      this.#publish(updated, sessionId)
+    }
+    const budget = await this.#budgetOf(sessionId)
+    if (budget !== null) {
+      const used = budget.attributes.used
+      await this.#resources.patch('budget', budget.id, {
+        used: {
+          ...addUsage(used, usage),
+          costUsd: used.costUsd + costUsd,
+          steps: used.steps + 1,
+        },
+      })
+    }
     this.#options.costs?.add({
       session: sessionId,
       turn: turn.id,
@@ -343,6 +472,17 @@ export class SessionRuntime {
     if (agents !== undefined) return this.#runAgent(agents, context)
     let assistant: RecordOf<'message'> | null = null
     let text = ''
+    const thinking: MessagePart[] = []
+    const assistantMessage = async (): Promise<RecordOf<'message'>> => {
+      if (assistant === null) {
+        assistant = await this.#resources.insert('message', {
+          attributes: { role: 'assistant', parts: [] },
+          relationships: { turn: { data: { type: 'turn', id: turn.id } } },
+        })
+        this.#publish(assistant, sessionId)
+      }
+      return assistant
+    }
     try {
       await turnEvent('stream')
       const runTurn = this.#options.runTurn
@@ -357,20 +497,19 @@ export class SessionRuntime {
         signal,
         text: async delta => {
           if (signal.aborted) return
-          if (assistant === null) {
-            assistant = await this.#resources.insert('message', {
-              attributes: { role: 'assistant', parts: [] },
-              relationships: { turn: { data: { type: 'turn', id: turn.id } } },
-            })
-            this.#publish(assistant, sessionId)
-          }
+          const message = await assistantMessage()
           text += delta
           this.#options.bridge.emit(sessionId, {
             type: 'token.delta',
             turn: turn.id,
-            message: assistant.id,
+            message: message.id,
             text: delta,
           })
+        },
+        thinking: async (thought, signature = null) => {
+          if (signal.aborted) return
+          await assistantMessage()
+          thinking.push({ type: 'thinking', text: thought, signature })
         },
         callTool: call => this.#callTool(context, call),
         addUsage: async (partial, costUsd) => {
@@ -386,7 +525,7 @@ export class SessionRuntime {
       }
       await runTurn(run)
       if (signal.aborted) throw new Cancelled()
-      await this.#finishMessage(sessionId, assistant, text)
+      await this.#finishMessage(sessionId, assistant, thinking, text)
       await turnEvent('finish')
       await this.#sessionEvent(sessionId, 'agentDone', [])
       this.#options.bridge.emit(sessionId, {
@@ -396,7 +535,7 @@ export class SessionRuntime {
         turn: turn.id,
       })
     } catch (error) {
-      await this.#finishMessage(sessionId, assistant, text)
+      await this.#finishMessage(sessionId, assistant, thinking, text)
       if (signal.aborted || error instanceof Cancelled) {
         await turnEvent('cancel')
         if (this.#liveOf(sessionId).session.can.stopAgents)
@@ -597,10 +736,15 @@ export class SessionRuntime {
     this.#publish(record, sessionId)
   }
 
-  async #finishMessage(sessionId: string, assistant: RecordOf<'message'> | null, text: string) {
+  async #finishMessage(
+    sessionId: string,
+    assistant: RecordOf<'message'> | null,
+    thinking: readonly MessagePart[],
+    text: string,
+  ) {
     if (assistant === null) return
     const changed = await this.#resources.patch('message', assistant.id, {
-      parts: text === '' ? [] : [{ type: 'text', text }],
+      parts: [...thinking, ...(text === '' ? [] : [{ type: 'text' as const, text }])],
     })
     this.#publish(changed, sessionId)
   }
@@ -912,6 +1056,16 @@ export class SessionRuntime {
   /** Sends a changed record of a session to the room of the session. */
   #publish(record: AnyRecord, sessionId: string): void {
     this.#options.bridge.publishRecord(sessionId, record)
+  }
+}
+
+/** The sum of a total and the usage of one model request. */
+function addUsage(total: Usage | undefined, usage: TokenUsage): Usage {
+  return {
+    inputTokens: (total?.inputTokens ?? 0) + usage.inputTokens,
+    outputTokens: (total?.outputTokens ?? 0) + usage.outputTokens,
+    cacheReadTokens: (total?.cacheReadTokens ?? 0) + (usage.cacheReadTokens ?? 0),
+    cacheWriteTokens: (total?.cacheWriteTokens ?? 0) + (usage.cacheWriteTokens ?? 0),
   }
 }
 

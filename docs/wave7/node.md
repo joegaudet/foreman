@@ -1,0 +1,10 @@
+# Wave 7b: node
+
+- ADR 0120: the bytes of an attachment go to an `AttachmentStore`; a size limit (422), one
+  upload (409); the stop and content routes take no JSON:API body.
+- ADR 0121: a spent session budget refuses the next agent turn with 429 `budget-exceeded` and
+  no `Retry-After`; each model request adds to `used`.
+- ADR 0122: a multi-agent turn makes the next turn for each agent of the queue, with `parent`;
+  a stop ends the queue; `session-busy` while an agent holds the turn.
+- ADR 0123: the scripted conformance agents are a `RunTurn` (`conformanceTurn`); `TurnRun` has
+  `thinking`; the one-server conformance test deletes the agents and tools between cases.

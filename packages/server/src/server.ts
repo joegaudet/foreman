@@ -24,6 +24,8 @@ import { dispatchHooks } from './hooks'
 import { CostTracker } from './costs'
 import { defaultTracer } from './telemetry'
 import type { Vault } from './vault'
+import { DEFAULT_MAX_ATTACHMENT_BYTES, MemoryAttachmentStore } from './attachments'
+import type { AttachmentStore } from './attachments'
 
 /** The path of the Dovetail routes in the app. */
 export const DOVETAIL_PATH = '/foreman/dovetail'
@@ -69,6 +71,10 @@ export interface ForemanServerOptions {
    * `MODEL_PRICES` of `@foreman-ts/core`. A `LoopAgent` takes its own `price`.
    */
   prices?: PriceTable
+  /** Where the bytes of the attachments stay. Default: memory. */
+  attachments?: AttachmentStore
+  /** The largest attachment, in bytes. Default 10 MiB. */
+  maxAttachmentBytes?: number
   /** Gets each error that the server does not send to a client. */
   onError?(error: unknown): void
 }
@@ -151,6 +157,8 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
       authorize,
       limiter,
       tracer,
+      attachments: options.attachments ?? new MemoryAttachmentStore(),
+      maxAttachmentBytes: options.maxAttachmentBytes ?? DEFAULT_MAX_ATTACHMENT_BYTES,
       ...(options.onError === undefined ? {} : { onError: options.onError }),
     }),
   )
