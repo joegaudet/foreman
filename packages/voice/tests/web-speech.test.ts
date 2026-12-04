@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RECORDED_PHRASE, RECORDED_WEB_SPEECH } from '../../test-support/src/index.ts'
+import { RECORDED_PHRASE, RECORDED_WEB_SPEECH } from '@foreman-ts/test-support'
 import { webSpeechSynthesis, webSpeechRecognition } from '../src/index.ts'
 import type {
   RecognitionLike,

@@ -790,6 +790,9 @@ importers:
         specifier: 0.6.0
         version: 0.6.0(@real-enums/core@2.3.0)
     devDependencies:
+      '@foreman-ts/test-support':
+        specifier: workspace:*
+        version: link:../test-support
       '@real-enums/core':
         specifier: ^2.2.0
         version: 2.3.0

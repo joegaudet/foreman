@@ -4,8 +4,8 @@ import {
   RECORDED_PHRASE,
   RECORDED_TRANSCRIPTS,
   RecordedFetch,
-} from '../../test-support/src/index.ts'
-import type { Recording } from '../../test-support/src/index.ts'
+} from '@foreman-ts/test-support'
+import type { Recording } from '@foreman-ts/test-support'
 import {
   VoiceHttpError,
   deepgramSynthesizer,

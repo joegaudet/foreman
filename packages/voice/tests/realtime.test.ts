@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FakeWebSocket } from '../../test-support/src/index.ts'
+import { FakeWebSocket } from '@foreman-ts/test-support'
 import { decodePcm16, encodePcm16, geminiLive, openAIRealtime } from '../src/index.ts'
 import type { RealtimeEvent, RealtimeSession } from '../src/index.ts'
 

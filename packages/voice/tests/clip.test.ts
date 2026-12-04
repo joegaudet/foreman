@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FakeAmplitudeSource } from '../../test-support/src/index.ts'
+import { FakeAmplitudeSource } from '@foreman-ts/test-support'
 import { clipSpeechToText, clipTextToSpeech, wasmTranscriber } from '../src/index.ts'
 import type { AudioPlayer, Microphone, Synthesizer, Transcriber } from '../src/index.ts'
 

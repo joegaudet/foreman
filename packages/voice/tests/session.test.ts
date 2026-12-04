@@ -5,7 +5,7 @@ import {
   FakeTextToSpeech,
   FakeWebSocket,
   RECORDED_PHRASE,
-} from '../../test-support/src/index.ts'
+} from '@foreman-ts/test-support'
 import { VoiceSession, encodePcm16, openAIRealtime } from '../src/index.ts'
 import type { PcmMicrophone, PcmPlayer } from '../src/index.ts'
 
