@@ -82,4 +82,34 @@ class WebhooksTest < Minitest::Test
     hooks.dispatch({ "type" => "machine" })
     assert_equal 2, errors.length
   end
+
+  # A store that counts its lists of hooks.
+  class CountingStore < H::MemoryStore
+    attr_reader :hook_lists
+
+    def initialize
+      super
+      @hook_lists = 0
+    end
+
+    def list(type)
+      @hook_lists += 1 if type == "hook"
+      super
+    end
+  end
+
+  def test_hooks_do_not_list_the_hooks_for_each_token_and_see_a_changed_hook
+    store = CountingStore.new
+    resources = H::Resources.new(store: store)
+    hooks = H::Hooks.new(resources: resources, webhooks: webhooks, spawn: ->(&work) { work.call })
+    50.times { |index| hooks.dispatch({ "type" => "token.delta", "text" => index.to_s }) }
+    assert_operator store.hook_lists, :<=, 1
+    hook = resources.insert("hook", { "attributes" => { "name" => "deltas", "event" => "token.delta",
+                                                        "url" => "https://tools.example.com/deltas" } })
+    hooks.dispatch({ "type" => "token.delta", "text" => "x" })
+    assert_equal 1, @calls.length
+    resources.patch("hook", hook["id"], { "enabled" => false })
+    hooks.dispatch({ "type" => "token.delta", "text" => "y" })
+    assert_equal 1, @calls.length
+  end
 end

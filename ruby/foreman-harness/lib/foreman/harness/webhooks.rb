@@ -121,12 +121,17 @@ module Foreman
         @webhooks = webhooks
         @spawn = spawn
         @on_error = on_error
+        @lock = Mutex.new
+        @hooks = nil
+        # shortcut: the cache is per process; a hook that another process changes shows here only
+        # after a change in this process. Upgrade to a shared notice (as the broker) when needed.
+        resources.on_change { |change| clear if change[:type] == "hook" }
       end
 
       def attach(bridge) = bridge.on_event { |event| dispatch(event) }
 
       def dispatch(event)
-        hooks = @resources.list("hook").select do |hook|
+        hooks = cached.select do |hook|
           hook["attributes"]["enabled"] && self.class.matches?(hook["attributes"]["event"], event)
         end
         return if hooks.empty?
@@ -139,6 +144,13 @@ module Foreman
           end
         end
       end
+
+      private
+
+      # The hook records, listed once and again only after a hook changes (not for each token).
+      def cached = @lock.synchronize { @hooks ||= @resources.list("hook") }
+
+      def clear = @lock.synchronize { @hooks = nil }
     end
   end
 end

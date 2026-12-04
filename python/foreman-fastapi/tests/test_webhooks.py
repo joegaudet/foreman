@@ -100,6 +100,29 @@ class HooksTest(unittest.TestCase):
         )
         self.assertEqual(1, len(errors))
 
+    def test_a_token_stream_does_not_list_the_hooks_for_each_token(self):
+        resources = Resources()
+        lists = []
+        store_list = resources.store.list
+        resources.store.list = lambda type_: (lists.append(type_), store_list(type_))[1]
+        calls = []
+
+        class Client:
+            def call(self, url, payload):
+                calls.append(url)
+
+        hooks = Hooks(resources, Client(), spawn=lambda work: work())
+        for index in range(50):
+            hooks.dispatch({"type": "token.delta", "text": str(index)})
+        self.assertLessEqual(lists.count("hook"), 1)
+        attributes = {"name": "deltas", "event": "token.delta", "url": "https://h.test/deltas"}
+        hook = resources.create("hook", {"data": {"type": "hook", "attributes": attributes}})
+        hooks.dispatch({"type": "token.delta", "text": "x"})
+        self.assertEqual(["https://h.test/deltas"], calls)
+        resources.patch("hook", hook["id"], {"enabled": False})
+        hooks.dispatch({"type": "token.delta", "text": "y"})
+        self.assertEqual(1, len(calls))
+
 
 class ForemanHooksTest(unittest.TestCase):
     def test_the_server_sends_its_events_to_the_hooks(self):
