@@ -84,7 +84,7 @@ export class LocalConnection implements ChatConnection {
 
   /** The text of the last answer of the agent. */
   get lastAnswer(): string {
-    const last = this.#history.findLast(message => message.role === 'assistant')
+    const last = [...this.#history].reverse().find(message => message.role === 'assistant')
     return last === undefined
       ? ''
       : textParts(last)
