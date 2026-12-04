@@ -128,10 +128,9 @@ cache on each turn (ADR 0072).
 ## Tests
 
 The gate runs the contract suite on the store in memory, on the Scribe adapter with a fake
-client, and on the pgvector store on PGlite. PGlite 0.6 has no `vector` extension in its own
-package, so the gate test puts a small stand-in for the extension in PGlite, in SQL
-(`tests/pgvector-shim.ts`). It has the type `vector(n)` and the operator `<=>`, but no HNSW
-index. The live test runs the store on a real Postgres server with the real extension. The gate
+client, and on the pgvector store on PGlite with the real pgvector extension
+(`@electric-sql/pglite-pgvector`), with the HNSW index. The live test runs the store on a
+Postgres server. The gate
 does not run it:
 
 ```bash
