@@ -45,6 +45,7 @@ const DEFAULTS: { [T in ResourceType]: Partial<AttributesOf[T]> } = {
     maxSteps: null,
     timeoutMs: null,
   },
+  attachment: {},
 }
 
 /** The read-only attributes of a new resource. Only the server sets them. */
@@ -75,6 +76,7 @@ const CREATED: { [T in ResourceType]: (now: string) => Partial<AttributesOf[T]> 
   livery: () => ({}),
   approval: () => ({ state: 'pending', options: null }),
   budget: () => ({ used: { ...NO_USAGE, costUsd: 0, steps: 0 } }),
+  attachment: () => ({}),
 }
 
 /** The read-only attributes that change on each update. */

@@ -88,9 +88,30 @@ export interface ErrorEvent extends EventEnvelope {
   message: string
 }
 
+/**
+ * A person answered the approval of a tool call. The server sends it after the answer, so the
+ * process that runs the turn (this one, another one, or a new one after a restart) resumes the
+ * tool call: it runs the call when `approved` is true, and denies it when it is false.
+ */
+export interface ToolResumeEvent extends EventEnvelope {
+  type: 'tool.resume'
+  toolCall: string
+  turn: string
+  approval: string
+  approved: boolean
+  /** Why the call is denied, when `approved` is false. */
+  reason?: string
+}
+
 /** The events that the server sends. */
 export type ServerEvent =
-  TokenDeltaEvent | MachineEvent | ToolCallEvent | PresenceEvent | NotificationEvent | ErrorEvent
+  | TokenDeltaEvent
+  | MachineEvent
+  | ToolCallEvent
+  | PresenceEvent
+  | NotificationEvent
+  | ErrorEvent
+  | ToolResumeEvent
 
 /** The events that a client sends. */
 export type ClientEvent = ToolResultEvent
@@ -105,6 +126,7 @@ export const SERVER_EVENT_TYPES = [
   'presence',
   'notification',
   'error',
+  'tool.resume',
 ] as const satisfies readonly ServerEvent['type'][]
 
 export const CLIENT_EVENT_TYPES = ['tool.result'] as const satisfies readonly ClientEvent['type'][]

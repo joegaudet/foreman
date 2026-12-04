@@ -1,0 +1,182 @@
+{
+  "id": "session-busy",
+  "title": "A new turn in a session where an agent runs gets 409 session-busy",
+  "covers": ["errors"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/agents",
+        "body": {
+          "data": {
+            "type": "agent",
+            "attributes": {
+              "name": "agent",
+              "kind": "loop",
+              "config": {
+                "conformance": "wait"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:agent"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "agent",
+              "authorId": "${agent}"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:turn"
+          }
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns/${turn}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "state": "streaming"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "agent",
+              "authorId": "${agent}"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 409,
+        "body": {
+          "errors": [
+            {
+              "status": "409",
+              "code": "session-busy",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "user",
+              "authorId": "conformance"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 409,
+        "body": {
+          "errors": [
+            {
+              "status": "409",
+              "code": "session-busy",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns/${turn}/stop"
+      },
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

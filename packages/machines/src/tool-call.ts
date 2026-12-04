@@ -14,6 +14,9 @@ export class ToolCallStates extends State {
 }
 
 export class ToolCallMachine extends Machine<ToolCallStates> {
+  /** The context that a snapshot keeps, for a restore after a restart. */
+  static override persist = ['reason']
+
   /** Why the call was denied or failed, or null. */
   reason: string | null = null
 

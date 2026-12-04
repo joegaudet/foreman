@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runCase, runSuite } from '../src/index.ts'
+import { POLL_TRIES, runCase, runSuite } from '../src/index.ts'
 import type { ConformanceCase, FetchLike } from '../src/index.ts'
 
 const created: ConformanceCase = {
@@ -118,6 +118,52 @@ describe('the runner', () => {
       path: 'body',
       message: 'is not JSON',
     })
+  })
+
+  const polled: ConformanceCase = {
+    id: 'turn-poll',
+    title: 'The runner asks again until the turn is done',
+    covers: ['resources'],
+    steps: [
+      {
+        poll: true,
+        request: { method: 'GET', path: '/foreman/turns/t1' },
+        expect: { status: 200, body: { data: { attributes: { state: 'done' } } } },
+      },
+    ],
+  }
+  const turn = (state: string) => ({
+    status: 200,
+    body: { data: { type: 'turn', id: 't1', attributes: { state } } },
+  })
+
+  it('sends a poll step again, with a pause, until the answer matches', async () => {
+    const server = fakeServer([turn('pending'), { status: 404 }, turn('done')])
+    const pauses: number[] = []
+    const sleep = async (ms: number) => {
+      pauses.push(ms)
+    }
+    const result = await runCase(polled, { baseUrl: 'http://x', fetch: server.fetch, sleep })
+    expect(result).toEqual({ id: 'turn-poll', ok: true })
+    expect(server.requests).toHaveLength(3)
+    expect(pauses).toEqual([50, 50])
+  })
+
+  it('reports the last failure of a poll step after the last try', async () => {
+    const server = fakeServer(Array.from({ length: POLL_TRIES }, () => turn('pending')))
+    const result = await runCase(polled, {
+      baseUrl: 'http://x',
+      fetch: server.fetch,
+      sleep: async () => {},
+    })
+    expect(result).toEqual({
+      id: 'turn-poll',
+      ok: false,
+      step: 0,
+      path: 'body.data.attributes.state',
+      message: 'expected "done", got "pending"',
+    })
+    expect(server.requests).toHaveLength(POLL_TRIES)
   })
 
   it('runs a suite and counts the results', async () => {

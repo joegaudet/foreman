@@ -1,0 +1,160 @@
+{
+  "id": "turn-stop",
+  "title": "A stop cancels a running agent turn, and the session goes idle",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/agents",
+        "body": {
+          "data": {
+            "type": "agent",
+            "attributes": {
+              "name": "agent",
+              "kind": "loop",
+              "config": {
+                "conformance": "wait"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:agent"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "agent",
+              "authorId": "${agent}"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:turn"
+          }
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns/${turn}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "state": "streaming"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns/${turn}/stop"
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "data": {
+            "type": "turn",
+            "id": "${turn}",
+            "attributes": {
+              "state": "cancelled",
+              "endedAt": "$time"
+            }
+          }
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${session}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "state": "idle"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns/conformance-missing/stop"
+      },
+      "expect": {
+        "status": 404,
+        "body": {
+          "errors": [
+            {
+              "status": "404",
+              "code": "not-found",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

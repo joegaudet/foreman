@@ -7,6 +7,10 @@ Node, Ruby and Python servers run the same cases.
 - `fixtures/events.json`: valid and invalid session events. The `parseEvent` of each language
   must accept each valid event as it is, and refuse each invalid input at its path.
 - `fixtures/matcher.json`: the rules of the matcher, for the three runners.
+- `fixtures/events-next.json`: event rows that the Ruby and Python readers do not know yet.
+  TypeScript checks them. Move each row into `events.json` when Ruby and Python accept it.
+- `pending.json`: for each server (`node`, `rails`, `fastapi`), the cases that it does not pass
+  yet (ADR 0100). Remove an id when the server passes the case.
 - `src/`: the TypeScript runner. `ruby/` and `python/`: the readers of the cases and the
   matchers for the Rails gem and the FastAPI package.
 
@@ -23,7 +27,15 @@ The server must:
 - accept the token `conformance` (the cases send `Authorization: Bearer conformance`);
 - refuse the token `conformance-invalid` with 401;
 - answer each request with the token `conformance-limited` with 429 and `Retry-After`;
-- start with no session that has the id `conformance-missing`.
+- start with no session that has the id `conformance-missing`;
+- give the token `conformance` no limit on registry writes;
+- run each agent with `config.conformance` as a script, with no model:
+
+| `config.conformance` | What the agent turn does                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `wait`               | It goes to `streaming` and waits until a stop.                                                                                     |
+| `reply`              | It writes one assistant message with the parts `thinking` (`text` and `signature` are `conformance`) and `text` (`ok`), then ends. |
+| `ask`                | It calls the tool `conformance-ask` with `{}`. With an approval, the call gives the result `"ok"` and the turn ends.               |
 
 ## The format of a case
 
@@ -50,9 +62,19 @@ The server must:
 ```
 
 - `covers`: one or more of `version`, `auth`, `errors`, `rate-limits`, `resources`.
+- `poll`: `true` to send the step again, 50 ms apart, until it matches (100 times at most).
+  Use it for the work that a server does after its answer, as an agent turn.
 - `request.auth`: `valid` (the default), `none`, `invalid` or `limited`.
 - The runner sends `Accept` and `Content-Type: application/vnd.api+json` and
   `Foreman-Version: 1`. `request.headers` replaces them.
+
+## The readers
+
+| TypeScript       | Ruby and Python | Cases                                      |
+| ---------------- | --------------- | ------------------------------------------ |
+| `loadAllCases()` | `all_cases`     | Every case.                                |
+| `casesFor(s)`    | `cases_for(s)`  | Every case that is not in the list of `s`. |
+| `loadCases()`    | `cases`         | Every case that no server has in its list. |
 
 ## The matcher
 

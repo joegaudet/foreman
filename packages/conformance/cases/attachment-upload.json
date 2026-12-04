@@ -1,0 +1,125 @@
+{
+  "id": "attachment-upload",
+  "title": "A client makes an attachment, then uploads and reads its content",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/attachments",
+        "body": {
+          "data": {
+            "type": "attachment",
+            "attributes": {
+              "name": "note.txt",
+              "mediaType": "text/plain"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "type": "attachment",
+            "id": "$capture:attachment",
+            "attributes": {
+              "name": "note.txt",
+              "mediaType": "text/plain",
+              "size": null,
+              "url": null,
+              "createdAt": "$time"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/attachments/${attachment}/content",
+        "headers": {
+          "content-type": "text/plain"
+        },
+        "body": "hello"
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "data": {
+            "type": "attachment",
+            "id": "${attachment}",
+            "attributes": {
+              "size": 7,
+              "url": "$string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/attachments/${attachment}/content"
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "$prefix:text/plain"
+        },
+        "body": "hello"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/attachments/conformance-missing/content"
+      },
+      "expect": {
+        "status": 404,
+        "body": {
+          "errors": [
+            {
+              "status": "404",
+              "code": "not-found",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

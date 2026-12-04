@@ -13,6 +13,9 @@ describe('schemaFields', () => {
       { kind: 'field', name: 'usage' },
       { kind: 'field', name: 'costUsd' },
       { kind: 'field', name: 'createdAt' },
+      { kind: 'field', name: 'startedAt' },
+      { kind: 'field', name: 'endedAt' },
+      { kind: 'field', name: 'mode' },
       {
         kind: 'belongsTo',
         name: 'session',

@@ -9,12 +9,22 @@ describe('JSON:API error objects', () => {
       forbidden: 403,
       'not-found': 404,
       conflict: 409,
+      'session-busy': 409,
       'unsupported-media-type': 415,
       'unsupported-version': 400,
       invalid: 422,
       'rate-limited': 429,
       'budget-exceeded': 429,
     })
+  })
+
+  it('has a title for session-busy and budget-exceeded', () => {
+    expect(errorDocument('session-busy').errors[0]).toEqual({
+      status: '409',
+      code: 'session-busy',
+      title: 'Session busy',
+    })
+    expect(errorDocument('budget-exceeded').errors[0]?.title).toBe('Budget exceeded')
   })
 
   it('makes an error document with the status and the code', () => {

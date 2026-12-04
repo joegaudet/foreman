@@ -3,6 +3,7 @@
 import type {
   AgentAttributes,
   ApprovalAttributes,
+  AttachmentAttributes,
   BudgetAttributes,
   HookAttributes,
   LiveryAttributes,
@@ -35,6 +36,7 @@ export interface AttributesOf {
   livery: LiveryAttributes
   approval: ApprovalAttributes
   budget: BudgetAttributes
+  attachment: AttachmentAttributes
 }
 
 /** One stored resource of type `T`. */
@@ -81,6 +83,7 @@ export class MemoryRecordStore implements RecordStore {
     livery: new Map(),
     approval: new Map(),
     budget: new Map(),
+    attachment: new Map(),
   }
 
   async list<T extends ResourceType>(type: T): Promise<RecordOf<T>[]> {

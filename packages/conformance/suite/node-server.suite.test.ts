@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { createForemanServer } from '../../server/src/index.ts'
 import type { Principal } from '../../server/src/index.ts'
-import { DEFAULT_TOKENS, loadCases, runCase } from '../src/index.ts'
+import { DEFAULT_TOKENS, casesFor, runCase } from '../src/index.ts'
 import type { FetchLike } from '../src/index.ts'
 
 const BASE_URL = 'http://foreman.test'
@@ -29,7 +29,8 @@ function serverUnderTest() {
   return { server, fetch }
 }
 
-const cases = loadCases()
+// The cases of `pending.json` that the Node server does not pass yet are left out (ADR 0100).
+const cases = casesFor('node')
 
 describe('the Node server', () => {
   it('runs each case of the suite', () => {

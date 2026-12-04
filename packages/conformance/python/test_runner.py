@@ -4,9 +4,10 @@ It sends the requests of a case to a server and matches each answer, with the sa
 the TypeScript runner (packages/conformance/src/runner.ts).
 """
 
+import json
 import unittest
 
-from foreman_conformance.runner import client_call, run_case, run_suite
+from foreman_conformance.runner import POLL_TRIES, client_call, run_case, run_suite
 
 CASE = {
     "id": "two-steps",
@@ -34,6 +35,23 @@ CASE = {
 }
 
 JSON_API = {"content-type": "application/vnd.api+json"}
+
+POLLED = {
+    "id": "turn-poll",
+    "title": "t",
+    "covers": ["resources"],
+    "steps": [
+        {
+            "poll": True,
+            "request": {"method": "GET", "path": "/foreman/turns/t1"},
+            "expect": {"status": 200, "body": {"data": {"attributes": {"state": "done"}}}},
+        }
+    ],
+}
+
+
+def _turn(state):
+    return 200, {}, json.dumps({"data": {"id": "t1", "attributes": {"state": state}}})
 
 
 def _server(answers):
@@ -94,6 +112,25 @@ class RunnerTest(unittest.TestCase):
         call, _ = _server([(201, {}, '{"data":{"id":"s1"}}')])
         result = run_case(CASE, call)
         self.assertEqual(("headers.content-type", "is missing"), (result["path"], result["message"]))
+
+    def test_a_poll_step_is_sent_again_with_a_pause_until_it_matches(self):
+        call, requests = _server([_turn("pending"), (404, {}, ""), _turn("done")])
+        pauses = []
+        self.assertEqual({"id": "turn-poll", "ok": True}, run_case(POLLED, call, sleep=pauses.append))
+        self.assertEqual(3, len(requests))
+        self.assertEqual([0.05, 0.05], pauses)
+
+    def test_a_poll_step_reports_its_last_failure_after_the_last_try(self):
+        call, requests = _server([_turn("pending") for _ in range(POLL_TRIES)])
+        expected = {
+            "id": "turn-poll",
+            "ok": False,
+            "step": 0,
+            "path": "body.data.attributes.state",
+            "message": 'expected "done", got "pending"',
+        }
+        self.assertEqual(expected, run_case(POLLED, call, sleep=lambda _: None))
+        self.assertEqual(POLL_TRIES, len(requests))
 
     def test_run_suite_counts_the_results(self):
         call, _ = _server([(201, JSON_API, '{"data":{"id":"s1"}}'), (200, {}, '{"data":{"id":"s1"}}'), (500, {}, "")])

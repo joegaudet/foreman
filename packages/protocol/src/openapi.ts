@@ -2,7 +2,14 @@
 // so the document and the types cannot differ. `json/openapi.json` is a copy for Ruby, Python
 // and other tools; a unit test checks that the copy is current.
 import { ERROR_CODES } from './errors'
-import { API_BASE, RESOURCES, RESOURCE_TYPES, SHARED_SCHEMAS, resourcePath } from './resources'
+import {
+  API_BASE,
+  OPTIONAL_ATTRIBUTES,
+  RESOURCES,
+  RESOURCE_TYPES,
+  SHARED_SCHEMAS,
+  resourcePath,
+} from './resources'
 import type { JsonSchema, RelationshipDefinition, ResourceType } from './resources'
 import { MEDIA_TYPE, PROTOCOL_VERSION, VERSION_HEADER } from './version'
 
@@ -51,10 +58,12 @@ function resourceSchemas(type: ResourceType): Record<string, JsonSchema> {
   const attributes: Record<string, JsonSchema> = definition.attributes
   const relationships: Record<string, RelationshipDefinition> = definition.relationships
   const writable = Object.keys(attributes).filter(key => attributes[key]?.['readOnly'] !== true)
+  const optional: readonly string[] =
+    (OPTIONAL_ATTRIBUTES as Partial<Record<ResourceType, readonly string[]>>)[type] ?? []
   return {
     [`${name}Attributes`]: {
       type: 'object',
-      required: Object.keys(attributes),
+      required: Object.keys(attributes).filter(key => !optional.includes(key)),
       properties: attributes,
     },
     [`${name}Relationships`]: {
@@ -150,7 +159,10 @@ function resourcePaths(type: ResourceType): Record<string, Record<string, JsonSc
         responses: {
           '201': { description: `The new ${type}.`, ...body(one) },
           ...errorAnswers({
-            '409': 'A resource with this id or name exists.',
+            '409':
+              type === 'turn'
+                ? 'A turn with this id exists, or the session is busy (`session-busy`).'
+                : 'A resource with this id or name exists.',
             '415': `The body is not ${MEDIA_TYPE}.`,
             '422': 'An attribute is not valid.',
           }),
@@ -194,6 +206,74 @@ function resourcePaths(type: ResourceType): Record<string, Record<string, JsonSc
   }
 }
 
+const one = (type: ResourceType) => ({
+  type: 'object',
+  required: ['data'],
+  properties: { data: ref(`${pascal(type)}Resource`) },
+})
+
+const BYTES = { '*/*': { schema: { type: 'string', format: 'binary' } } }
+
+/** The routes that are not the routes of a resource: stop, whoami and uploads (ADR 0101). */
+function actionPaths(): OpenApiDocument['paths'] {
+  const id = { $ref: '#/components/parameters/id' }
+  return {
+    [`${resourcePath('turn')}/{id}/stop`]: {
+      post: {
+        operationId: 'stopTurn',
+        tags: ['turn'],
+        description:
+          'Stops a turn. The turn goes to `cancelled`, and each tool call of the turn that runs goes to `cancelled`. A turn that has ended does not change.',
+        parameters: [id],
+        responses: {
+          '200': { description: 'The turn.', ...body(one('turn')) },
+          ...errorAnswers({ '404': 'No turn has this id.' }),
+        },
+      },
+    },
+    [`${API_BASE}/whoami`]: {
+      get: {
+        operationId: 'getWhoami',
+        tags: ['auth'],
+        responses: {
+          '200': { description: 'The principal of the token.', ...body(ref('PrincipalDocument')) },
+          ...errorAnswers({}),
+        },
+      },
+    },
+    [`${resourcePath('attachment')}/{id}/content`]: {
+      get: {
+        operationId: 'getAttachmentContent',
+        tags: ['attachment'],
+        parameters: [id],
+        responses: {
+          '200': { description: 'The bytes of the file, with its media type.', content: BYTES },
+          ...errorAnswers({ '404': 'No attachment has this id, or it has no content.' }),
+        },
+      },
+      post: {
+        operationId: 'uploadAttachment',
+        tags: ['attachment'],
+        description:
+          'Uploads the bytes of the file. The body is the file, with any media type. The server sets `size` and `url`.',
+        parameters: [id],
+        requestBody: { required: true, content: BYTES },
+        responses: {
+          '200': {
+            description: 'The attachment with its size and URL.',
+            ...body(one('attachment')),
+          },
+          ...errorAnswers({
+            '404': 'No attachment has this id.',
+            '409': 'The attachment has content.',
+            '422': 'The file is larger than the limit of the server.',
+          }),
+        },
+      },
+    },
+  }
+}
+
 /** The OpenAPI 3.1 document of the Foreman HTTP API. */
 export function openapiDocument(): OpenApiDocument {
   const schemas: Record<string, JsonSchema> = {
@@ -226,6 +306,18 @@ export function openapiDocument(): OpenApiDocument {
       required: ['versions'],
       properties: { versions: { type: 'array', items: { type: 'integer', minimum: 1 } } },
     },
+    PrincipalDocument: {
+      description: 'The principal of the token of the request.',
+      type: 'object',
+      required: ['data'],
+      properties: {
+        data: {
+          type: 'object',
+          required: ['type', 'id'],
+          properties: { type: { const: 'principal' }, id: { type: 'string' } },
+        },
+      },
+    },
   }
   const paths: OpenApiDocument['paths'] = {
     [`${API_BASE}/version`]: {
@@ -247,6 +339,7 @@ export function openapiDocument(): OpenApiDocument {
     Object.assign(schemas, resourceSchemas(type))
     Object.assign(paths, resourcePaths(type))
   }
+  Object.assign(paths, actionPaths())
   return {
     openapi: '3.1.0',
     info: {

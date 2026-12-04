@@ -58,6 +58,7 @@ export const BENCHDOG_SUBJECTS: Readonly<Record<ResourceType, string>> = {
   livery: 'Livery',
   approval: 'Approval',
   budget: 'Budget',
+  attachment: 'Attachment',
 }
 
 export interface BenchdogAuthorizeOptions {

@@ -22,6 +22,9 @@ const ACTIVE = [
 ]
 
 export class TurnMachine extends Machine<TurnStates> {
+  /** The context that a snapshot keeps, for a restore after a restart. */
+  static override persist = ['pendingTools', 'humanKind', 'error']
+
   /** The ids of the tool calls that have no result yet. */
   pendingTools: readonly string[] = []
   /** The kind of the human step, in the `awaitingHuman` state. */
