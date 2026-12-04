@@ -322,3 +322,12 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   in `lost`. Skill versions are whole numbers in every store, and the git store counts commits.
   The store contract suite is the public subpath `@foreman-ts/skills/contract`. The npm store
   reads `foreman.skills` in `package.json`. Real Postgres runs only in `pnpm test:live:store-sql`.
+- 2026-12-04, M3 (ADR 0026): session events go over Dovetail as `foreman-event` resources in the
+  store feed of the room `session:<id>`. A client sends `tool.result` as a Dovetail write. The
+  Dovetail routes are at `/foreman/dovetail`.
+- 2026-12-04, M3 (ADR 0025): a `credentialRef` must be `<scheme>:<name>` (for example `vault:`
+  or `env:`). The registry refuses a raw key.
+- 2026-12-04, M3 (ADR 0027): `POST /foreman/turns` with `author: 'agent'` starts an agent turn.
+  `PATCH /foreman/approvals/{id}` answers an approval. Stop has no HTTP route yet.
+- 2026-12-04, M3: `pnpm build` builds one package at a time (`--workspace-concurrency=1`).
+  Parallel `tsc --build --force` runs on shared project references failed at random.

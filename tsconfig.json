@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
+    { "path": "./packages/agent-mcp" },
     { "path": "./packages/conformance" },
     { "path": "./packages/core" },
     { "path": "./packages/machines" },
@@ -8,6 +9,8 @@
     { "path": "./packages/provider-anthropic" },
     { "path": "./packages/provider-ollama" },
     { "path": "./packages/provider-openai" },
+    { "path": "./packages/registry" },
+    { "path": "./packages/server" },
     { "path": "./packages/skills" },
     { "path": "./packages/store-browser" },
     { "path": "./packages/store-fs" },
