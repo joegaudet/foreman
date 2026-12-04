@@ -11,6 +11,7 @@ import { VoiceSession } from '@foreman-ts/voice'
 import type { TOC } from '@ember/component/template-only'
 import {
   FakeAmplitudeSource,
+  FakeMediaQuery,
   FakeSpeechToText,
   FakeTextToSpeech,
   ForemanHarness,
@@ -159,5 +160,56 @@ module('Voice | SpeechIndicator', function (hooks) {
     await session.listen()
     await settled()
     await host.text.should.equal('listening')
+  })
+  test('stops and starts the animation when prefers-reduced-motion changes', async function () {
+    const { session, microphone, frames } = setup(0.8)
+    const motion = new FakeMediaQuery(false)
+    await render(
+      <template>
+        <SpeechIndicator
+          @machine={{session.machine}}
+          @amplitude={{session.amplitude}}
+          @frames={{frames}}
+          @matchMedia={{motion.matchMedia}}
+        />
+      </template>,
+    )
+    const indicator = new SpeechIndicatorHarness(ember())
+    await indicator.isReducedMotion.should.equal(false)
+    await session.listen()
+    await settled()
+    frames.tick()
+    await indicator.level.should.equal(0.8)
+
+    motion.set(true)
+    await settled()
+    await indicator.isReducedMotion.should.equal(true)
+    await indicator.level.should.equal(0.5)
+    microphone.set(0.2)
+    frames.tick()
+    await indicator.level.should.equal(0.5)
+
+    motion.set(false)
+    await settled()
+    await indicator.isReducedMotion.should.equal(false)
+    frames.tick()
+    await indicator.level.should.equal(0.2)
+  })
+  test('puts its CSS in a style element with the nonce, for a strict CSP', async function () {
+    const { session, frames } = setup()
+    await render(
+      <template>
+        <SpeechIndicator
+          @machine={{session.machine}}
+          @amplitude={{session.amplitude}}
+          @preset="bars"
+          @frames={{frames}}
+          @nonce="n0nce-1"
+        />
+      </template>,
+    )
+    const indicator = new SpeechIndicatorHarness(ember())
+    await indicator.styleNonce.should.equal('n0nce-1')
+    await indicator.preset.should.equal('bars')
   })
 })

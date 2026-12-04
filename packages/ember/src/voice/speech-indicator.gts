@@ -2,13 +2,15 @@
 // on each animation frame and writes it into CSS custom properties of its element, so it does
 // not render again on each frame. The state comes from the voice machine.
 import Component from '@glimmer/component'
-import { htmlSafe } from '@ember/template'
-import type { SafeString } from '@ember/template'
+import { tracked } from '@glimmer/tracking'
+import { registerDestructor } from '@ember/destroyable'
+import type Owner from '@ember/owner'
 import { modifier } from 'ember-modifier'
 import type { ComponentLike } from '@glint/template'
 import { SwitchyardAnnouncer } from '@switchyard-ts/ember'
 import type { INDICATOR_PRESETS } from '@foreman-ts/protocol'
 import type { AmplitudeSource, VoiceMachine, VoiceState } from '@foreman-ts/voice'
+import { styleSheet } from '../livery/style-sheet.ts'
 
 /** A preset of the indicator, as in the livery persona. */
 export type IndicatorPreset = (typeof INDICATOR_PRESETS)[number]
@@ -40,10 +42,20 @@ export interface SpeechIndicatorSignature {
     /** A host component in place of the preset. It gets `@state`, `@amplitude` and `@level`. */
     component?: ComponentLike<SpeechIndicatorSlotSignature>
     frames?: FrameScheduler
-    /** The default is the `prefers-reduced-motion` media query. */
+    /**
+     * True or false fixes the motion. With no value, the indicator follows the
+     * `prefers-reduced-motion` media query, and a change of it while the indicator shows.
+     */
     reducedMotion?: boolean
+    /** The default is `window.matchMedia`. Tests give a fake. */
+    matchMedia?: MatchMedia
     /** Other labels, for each state. */
     labels?: Partial<Record<VoiceState, string>>
+    /**
+     * The nonce of a strict Content Security Policy, for the style element of the indicator.
+     * With no nonce, the host must allow inline style elements.
+     */
+    nonce?: string
   }
   Element: HTMLDivElement
 }
@@ -87,48 +99,70 @@ const browserFrames: FrameScheduler = {
   cancel: id => cancelAnimationFrame(id),
 }
 
-const prefersReducedMotion = (): boolean =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+/** The part of `window.matchMedia` that the indicator uses. */
+export type MatchMedia = (query: string) => {
+  readonly matches: boolean
+  addEventListener(type: 'change', listener: (event: { matches: boolean }) => void): void
+  removeEventListener(type: 'change', listener: (event: { matches: boolean }) => void): void
+}
+
+const browserMatchMedia = (): MatchMedia | undefined =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? query => window.matchMedia(query)
+    : undefined
 
 const LEVEL = 'var(--foreman-indicator-level, 0)'
 const SIZE = 'var(--foreman-indicator-size, 3rem)'
 const RADIUS = 'var(--foreman-indicator-radius, 9999px)'
 const STROKE = 'var(--foreman-indicator-stroke, 3px)'
 
-const css = (rules: string): SafeString => htmlSafe(rules.replace(/\s+/g, ' ').trim())
+const ROOT = '.foreman-speech-indicator'
 
-const ORB_STYLE = css(`
-  display: block; width: 100%; height: 100%; border-radius: ${RADIUS};
-  background: currentColor;
-  transform: scale(calc(0.55 + 0.45 * ${LEVEL}));
-  opacity: calc(0.6 + 0.4 * ${LEVEL});
-  box-shadow: 0 0 calc(${LEVEL} * 1.25rem) currentColor;
-`)
+/**
+ * The CSS of the indicator, in one style element with the nonce of the host (ADR 0146, ADR
+ * 0162). Rules on the data attributes give the color of the state, the size of the preset and
+ * the motion, so the template binds no `style`. Only the custom properties of the level change
+ * on each frame, through the CSSOM.
+ */
+const SPEECH_INDICATOR_CSS = [
+  `${ROOT} { display: inline-grid; place-items: center; vertical-align: middle;
+    width: ${SIZE}; height: ${SIZE}; }`,
+  `${ROOT}[data-preset='waveform'] { width: calc(${SIZE} * 2); }`,
+  ...Object.entries(COLOR).map(
+    ([state, color]) => `${ROOT}[data-state='${state}'] { color: ${color}; }`,
+  ),
+  `${ROOT}[data-motion='full'] { transition: color 150ms linear; }`,
+  `${ROOT}[data-motion='full'] .foreman-speech-indicator-orb,
+    ${ROOT}[data-motion='full'] .foreman-speech-indicator-ring {
+    transition: transform 80ms linear, opacity 80ms linear; }`,
+  `${ROOT} .foreman-speech-indicator-orb { display: block; width: 100%; height: 100%;
+    border-radius: ${RADIUS}; background: currentColor;
+    transform: scale(calc(0.55 + 0.45 * ${LEVEL})); opacity: calc(0.6 + 0.4 * ${LEVEL});
+    box-shadow: 0 0 calc(${LEVEL} * 1.25rem) currentColor; }`,
+  `${ROOT} .foreman-speech-indicator-ring { display: block; width: 100%; height: 100%;
+    box-sizing: border-box; border-radius: ${RADIUS}; border: ${STROKE} solid currentColor;
+    background: var(--foreman-indicator-track, transparent);
+    transform: scale(calc(0.7 + 0.3 * ${LEVEL})); }`,
+  `${ROOT} .foreman-speech-indicator-bars { display: flex; align-items: center;
+    justify-content: center; gap: var(--foreman-indicator-gap, 12%); width: 100%;
+    height: 100%; }`,
+  `${ROOT} .foreman-speech-indicator-bar { display: block; width: 12%;
+    border-radius: ${RADIUS}; background: currentColor; }`,
+  ...Array.from(
+    { length: BANDS },
+    (_, band) => `${ROOT} .foreman-speech-indicator-bar:nth-child(${band + 1}) {
+    height: calc(18% + 82% * var(--foreman-indicator-band-${band}, ${LEVEL})); }`,
+  ),
+  `${ROOT} .foreman-speech-indicator-wave { display: block; width: 100%; height: 100%;
+    overflow: visible; }`,
+  `${ROOT} .foreman-speech-indicator-wave polyline { fill: none; stroke: currentColor;
+    stroke-width: ${STROKE}; stroke-linecap: round; stroke-linejoin: round;
+    vector-effect: non-scaling-stroke; }`,
+]
+  .join('\n')
+  .replace(/[ ]*\n[ ]+/g, ' ')
 
-const RING_STYLE = css(`
-  display: block; width: 100%; height: 100%; box-sizing: border-box;
-  border-radius: ${RADIUS}; border: ${STROKE} solid currentColor;
-  background: var(--foreman-indicator-track, transparent);
-  transform: scale(calc(0.7 + 0.3 * ${LEVEL}));
-`)
-
-const BARS_STYLE = css(`
-  display: flex; align-items: center; justify-content: center;
-  gap: var(--foreman-indicator-gap, 12%); width: 100%; height: 100%;
-`)
-
-const BAR_STYLES = Array.from({ length: BANDS }, (_, band) =>
-  css(`
-    display: block; width: 12%; border-radius: ${RADIUS}; background: currentColor;
-    height: calc(18% + 82% * var(--foreman-indicator-band-${band}, ${LEVEL}));
-  `),
-)
-
-const WAVE_STYLE = css(`display: block; width: 100%; height: 100%; overflow: visible`)
-const WAVE_LINE_STYLE = css(`fill: none; stroke: currentColor; stroke-width: ${STROKE};
-  stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke`)
+const BAR_INDEXES = Array.from({ length: BANDS }, (_, band) => band)
 
 const FLAT_WAVE = Array.from(
   { length: WAVE_POINTS },
@@ -185,6 +219,19 @@ const draw = modifier<DrawSignature>((element, [amplitude, frames, state, reduce
 })
 
 export default class SpeechIndicator extends Component<SpeechIndicatorSignature> {
+  /** The `prefers-reduced-motion` setting of the user, which can change while it shows. */
+  @tracked prefersReducedMotion = false
+
+  constructor(owner: Owner, args: SpeechIndicatorSignature['Args']) {
+    super(owner, args)
+    const query = (args.matchMedia ?? browserMatchMedia())?.('(prefers-reduced-motion: reduce)')
+    if (!query) return
+    this.prefersReducedMotion = query.matches
+    const change = (event: { matches: boolean }) => (this.prefersReducedMotion = event.matches)
+    query.addEventListener('change', change)
+    registerDestructor(this, () => query.removeEventListener('change', change))
+  }
+
   get state(): VoiceState {
     return this.args.machine.value
   }
@@ -194,7 +241,7 @@ export default class SpeechIndicator extends Component<SpeechIndicatorSignature>
   }
 
   get reduced(): boolean {
-    return this.args.reducedMotion ?? prefersReducedMotion()
+    return this.args.reducedMotion ?? this.prefersReducedMotion
   }
 
   get frames(): FrameScheduler {
@@ -207,19 +254,6 @@ export default class SpeechIndicator extends Component<SpeechIndicatorSignature>
 
   get label(): string {
     return this.labels[this.state]
-  }
-
-  get style(): SafeString {
-    const width = this.preset === 'waveform' ? `calc(${SIZE} * 2)` : SIZE
-    return css(`
-      display: inline-grid; place-items: center; vertical-align: middle;
-      width: ${width}; height: ${SIZE}; color: ${COLOR[this.state]};
-      ${this.reduced ? '' : 'transition: color 150ms linear;'}
-    `)
-  }
-
-  get childStyle(): SafeString | undefined {
-    return this.reduced ? undefined : css('transition: transform 80ms linear, opacity 80ms linear')
   }
 
   get isOrb(): boolean {
@@ -235,12 +269,14 @@ export default class SpeechIndicator extends Component<SpeechIndicatorSignature>
     return this.preset === 'waveform'
   }
 
-  barStyles = BAR_STYLES
+  bars = BAR_INDEXES
+  css = SPEECH_INDICATOR_CSS
 
   level = (): number => this.args.amplitude.level()
 
   <template>
     <div
+      class='foreman-speech-indicator'
       data-test-speech-indicator
       data-state={{this.state}}
       data-preset={{this.preset}}
@@ -248,31 +284,31 @@ export default class SpeechIndicator extends Component<SpeechIndicatorSignature>
       data-level='0.00'
       role='img'
       aria-label={{this.label}}
-      style={{this.style}}
+      {{styleSheet this.css nonce=@nonce testId='speech-indicator-style'}}
       {{draw @amplitude this.frames this.state this.reduced this.preset}}
       ...attributes
     >
       {{#if @component}}
         <@component @state={{this.state}} @amplitude={{@amplitude}} @level={{this.level}} />
       {{else if this.isBars}}
-        <span style={{BARS_STYLE}}>
-          {{#each this.barStyles as |barStyle|}}
-            <span style={{barStyle}}></span>
+        <span class='foreman-speech-indicator-bars'>
+          {{#each this.bars}}
+            <span class='foreman-speech-indicator-bar'></span>
           {{/each}}
         </span>
       {{else if this.isRing}}
-        <span style={{RING_STYLE}}></span>
+        <span class='foreman-speech-indicator-ring'></span>
       {{else if this.isWaveform}}
         <svg
+          class='foreman-speech-indicator-wave'
           viewBox='0 0 100 40'
           preserveAspectRatio='none'
-          style={{WAVE_STYLE}}
           aria-hidden='true'
         >
-          <polyline points={{FLAT_WAVE}} style={{WAVE_LINE_STYLE}} />
+          <polyline points={{FLAT_WAVE}} />
         </svg>
       {{else if this.isOrb}}
-        <span style={{ORB_STYLE}}></span>
+        <span class='foreman-speech-indicator-orb'></span>
       {{/if}}
     </div>
     <SwitchyardAnnouncer @machine={{@machine}} @messages={{this.labels}} />
