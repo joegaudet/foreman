@@ -1,6 +1,6 @@
 // The default livery (ADR 0040): the Workbench tokens (the `ember-workbench/site.css` of the
-// site repo) and the Foreman colors. The planned gem is a clipboard with an amber check mark,
-// so the clipboard stone is the primary color and amber is the accent.
+// site repo) and the Foreman colors. The gem is a clipboard with an amber check mark on a blue
+// tile, so the blue of the gem is the primary color and amber is the accent.
 import type { Livery } from './model'
 
 /** The tokens of the Ember Workbench site, light and dark, and its fonts. */
@@ -24,12 +24,13 @@ export const WORKBENCH_TOKENS = {
 } as const
 
 /**
- * The Foreman colors: the stone of the clipboard, and the amber of the check mark (the amber
- * of the Workbench gems). Wave 6 makes the gem. If its colors change, change them here.
+ * The Foreman colors: the blue of the gem tile (the `--foreman` tint of the Workbench page),
+ * and the amber of the check mark (the amber of the Workbench gems). The gem spec is in
+ * `ember-workbench/_src/gems/build.mjs` of the site repo. If its colors change, change them here.
  */
 export const FOREMAN_COLORS = {
-  light: { primary: '#44403c', primaryForeground: '#ffffff' },
-  dark: { primary: '#e7e5e4', primaryForeground: '#1c1917' },
+  light: { primary: '#1e40af', primaryForeground: '#ffffff' },
+  dark: { primary: '#93c5fd', primaryForeground: '#172554' },
   amber: {
     /** The persona accent and the ring in the light theme. */
     accent: '#d97706',

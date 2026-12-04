@@ -53,6 +53,11 @@ describe('defaultLivery', () => {
     expect(defaultLivery.tokens.fonts?.mono).toBe(WORKBENCH_TOKENS.mono)
   })
 
+  it('uses the blue of the Foreman gem as the primary color', () => {
+    expect(FOREMAN_COLORS.light).toEqual({ primary: '#1e40af', primaryForeground: '#ffffff' })
+    expect(FOREMAN_COLORS.dark).toEqual({ primary: '#93c5fd', primaryForeground: '#172554' })
+  })
+
   it('uses the Foreman colors and an amber accent', () => {
     expect(defaultLivery.tokens.light.primary).toBe(FOREMAN_COLORS.light.primary)
     expect(defaultLivery.tokens.light.ring).toBe(FOREMAN_COLORS.amber.light)
