@@ -41,7 +41,10 @@ const user = (text: string): ProviderMessage => ({
 describe('AcpAgent', () => {
   describe('the agent contract suite', () => {
     for (const c of agentContract({
-      create: context => acpAgent(context.scenario),
+      create: context => {
+        const agent = acpAgent(context.scenario)
+        return { agent, dispose: () => agent.close() }
+      },
       scenarios: ['text', 'history', 'tool', 'error', 'cancel', 'approval'],
       timeoutMs: 10_000,
     }))
@@ -82,6 +85,50 @@ describe('AcpAgent', () => {
     expect(result.messages.at(-1)?.message.content).toEqual([
       { type: 'text', text: 'The call was allowed.' },
     ])
+  })
+
+  it('keeps the session open between turns, and sends only the new message', async () => {
+    let stderr = ''
+    const agent = acpAgent('session', text => (stderr += text))
+    const first = await collect(agent.run({ turnId: 't1', history: [user('Hi')] }))
+    const second = await collect(
+      agent.run({
+        turnId: 't2',
+        history: [
+          user('Hi'),
+          { role: 'assistant', content: [{ type: 'text', text: 'Prompt 1: Hi' }] },
+          user('Again'),
+        ],
+      }),
+    )
+    expect(first.result.messages[0].message.content).toEqual([
+      { type: 'text', text: 'Prompt 1: Hi' },
+    ])
+    expect(second.result.messages[0].message.content).toEqual([
+      { type: 'text', text: 'Prompt 2: Again' },
+    ])
+    expect(stderr.match(/session cwd=/g)).toHaveLength(1)
+    await agent.close()
+    await expect.poll(() => stderr, { timeout: 5000 }).toContain('stdin closed')
+  })
+
+  it('closes the session when the turn stops, and the next turn makes a new one', async () => {
+    let stderr = ''
+    const agent = acpAgent('cancel', text => (stderr += text))
+    const controller = new AbortController()
+    for await (const event of agent.run(
+      { turnId: 't1', history: [user('Hi')] },
+      { signal: controller.signal },
+    ))
+      if (event.type === 'text-delta') controller.abort()
+    await expect.poll(() => stderr, { timeout: 5000 }).toContain('stdin closed')
+    const next = agent.run(
+      { turnId: 't2', history: [user('Hi')] },
+      { signal: AbortSignal.timeout(1000) },
+    )
+    await collect(next)
+    expect(stderr.match(/session cwd=/g)).toHaveLength(2)
+    await agent.close()
   })
 
   it('fails the turn when the command does not start', async () => {

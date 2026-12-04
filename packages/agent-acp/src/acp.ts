@@ -21,9 +21,9 @@ import type {
   TurnResult,
 } from '@foreman-ts/core'
 import { toJsonObject } from './json'
-import type { CommandConfig } from './process'
+import type { AgentProcess, CommandConfig } from './process'
 import { startProcess, webStreams } from './process'
-import { promptOf } from './prompt'
+import { lastUserText, promptOf } from './prompt'
 import { AsyncQueue } from './queue'
 
 export interface AcpAgentConfig extends CommandConfig {
@@ -53,70 +53,135 @@ function contentText(content: readonly ToolCallContent[] | null | undefined): st
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-/** A Foreman agent on a CLI agent over ACP. */
+/** The open process and session of an agent (ADR 0153). */
+interface Live {
+  child: AgentProcess
+  connection: ReturnType<ReturnType<typeof client>['connect']>
+  sessionId: string
+  state: LiveState
+}
+
+interface LiveState {
+  /** The queue of the turn that runs, or null between turns. */
+  queue: AsyncQueue<Item> | null
+  closed: boolean
+}
+
+/** Stops the process of a session. */
+function closeLive(live: Live, graceMs = 0) {
+  if (live.state.closed) return
+  live.state.closed = true
+  live.child.child.stdin.end()
+  const timer = setTimeout(() => live.child.kill(), graceMs)
+  void live.child.exited.then(() => clearTimeout(timer))
+}
+
+/** Starts the process, then `initialize` and `session/new`. */
+async function openLive(config: AcpAgentConfig, signal: AbortSignal): Promise<Live> {
+  const { process: child, started } = startProcess(config)
+  const state: LiveState = { queue: null, closed: false }
+  const app = client({ name: 'foreman' })
+    .onNotification(methods.client.session.update, ({ params }) => {
+      state.queue?.push({ kind: 'update', update: params.update })
+    })
+    .onRequest(
+      methods.client.session.requestPermission,
+      ({ params }) =>
+        new Promise<RequestPermissionResponse>(answer => {
+          if (state.queue) state.queue.push({ kind: 'permission', request: params, answer })
+          else answer({ outcome: { outcome: 'cancelled' } })
+        }),
+    )
+  const streams = webStreams(child.child)
+  const live: Live = {
+    child,
+    connection: app.connect(ndJsonStream(streams.input, streams.output)),
+    sessionId: '',
+    state,
+  }
+  void child.exited.then(code => {
+    state.closed = true
+    state.queue?.push({
+      kind: 'error',
+      error: new Error(
+        `The agent process stopped with the code ${code}${child.stderrTail() ? `: ${child.stderrTail()}` : ''}`,
+      ),
+    })
+  })
+  try {
+    await started
+    await live.connection.agent.request(methods.agent.initialize, {
+      protocolVersion: PROTOCOL_VERSION,
+      clientCapabilities: {},
+      clientInfo: { name: 'foreman', version: '0.0.0' },
+    })
+    const session = await live.connection.agent.request(methods.agent.session.new, {
+      cwd: config.cwd ?? process.cwd(),
+      mcpServers: config.mcpServers ?? [],
+    })
+    live.sessionId = session.sessionId
+  } catch (error) {
+    closeLive(live)
+    throw error
+  }
+  if (signal.aborted) closeLive(live)
+  return live
+}
+
+/**
+ * A Foreman agent on a CLI agent over ACP. The process and its session stay open between
+ * turns. `close()` stops them; a stopped turn or an error stops them too.
+ * Shortcut: one session for each agent, and one turn at a time; key sessions by the Foreman
+ * session when one agent serves many sessions.
+ */
 export class AcpAgent implements Agent {
   readonly name: string
   readonly config: AcpAgentConfig
+  #live: Live | null = null
 
   constructor(config: AcpAgentConfig) {
     this.name = config.name
     this.config = config
   }
 
+  /** Stops the process and its session. The next turn starts a new one. */
+  close(): void {
+    const live = this.#live
+    this.#live = null
+    if (live) closeLive(live, this.config.cancelGraceMs ?? 2000)
+  }
+
   run(input: TurnInput, options: RunOptions = {}): AsyncGenerator<AgentEvent, TurnResult> {
     const config = this.config
+    const take = () => {
+      const live = this.#live
+      return live && !live.state.closed ? live : null
+    }
+    const keep = (live: Live | null) => (this.#live = live)
     return runAgentTurn(input, options, {}, async function* (turn: AgentTurn) {
-      const { process: child, started } = startProcess(config)
+      const open = take()
+      const live = open ?? (await openLive(config, turn.signal))
+      keep(live)
       const queue = new AsyncQueue<Item>()
-      const app = client({ name: 'foreman' })
-        .onNotification(methods.client.session.update, ({ params }) => {
-          queue.push({ kind: 'update', update: params.update })
-        })
-        .onRequest(
-          methods.client.session.requestPermission,
-          ({ params }) =>
-            new Promise<RequestPermissionResponse>(answer =>
-              queue.push({ kind: 'permission', request: params, answer }),
-            ),
-        )
-      let sessionId: string | null = null
-      const onAbort = () => {
-        const id = sessionId
-        if (id !== null)
-          void connection.agent
-            .notify(methods.agent.session.cancel, { sessionId: id })
-            .catch(() => undefined)
-        const timer = setTimeout(() => child.kill(), config.cancelGraceMs ?? 2000)
-        void child.exited.then(() => clearTimeout(timer))
+      live.state.queue = queue
+      const stop = () => {
+        keep(null)
+        // Close stdin after the cancel is written, then kill after the grace time.
+        void live.connection.agent
+          .notify(methods.agent.session.cancel, { sessionId: live.sessionId })
+          .catch(() => undefined)
+          .finally(() => closeLive(live, config.cancelGraceMs ?? 2000))
       }
-      const streams = webStreams(child.child)
-      const connection = app.connect(ndJsonStream(streams.input, streams.output))
-      turn.signal.addEventListener('abort', onAbort, { once: true })
-      void child.exited.then(code =>
-        queue.push({
-          kind: 'error',
-          error: new Error(
-            `The agent process stopped with the code ${code}${child.stderrTail() ? `: ${child.stderrTail()}` : ''}`,
-          ),
-        }),
-      )
+      turn.signal.addEventListener('abort', stop, { once: true })
+      let ok = false
       try {
-        await started
-        await connection.agent.request(methods.agent.initialize, {
-          protocolVersion: PROTOCOL_VERSION,
-          clientCapabilities: {},
-          clientInfo: { name: 'foreman', version: '0.0.0' },
-        })
-        const session = await connection.agent.request(methods.agent.session.new, {
-          cwd: config.cwd ?? process.cwd(),
-          mcpServers: config.mcpServers ?? [],
-        })
-        sessionId = session.sessionId
-        if (turn.signal.aborted) onAbort()
-        connection.agent
+        // A new session gets the earlier messages as a transcript; an open one has them.
+        live.connection.agent
           .request(methods.agent.session.prompt, {
-            sessionId: session.sessionId,
-            prompt: [{ type: 'text', text: promptOf(input.history) }],
+            sessionId: live.sessionId,
+            prompt: [
+              { type: 'text', text: open ? lastUserText(input.history) : promptOf(input.history) },
+            ],
           })
           .then(
             response => queue.push({ kind: 'stop', response }),
@@ -127,6 +192,7 @@ export class AcpAgent implements Agent {
           if (item.kind === 'stop') {
             if (item.response.stopReason === 'refusal')
               throw new Error('The agent refused the prompt.')
+            ok = true
             return
           }
           if (item.kind === 'error') throw new Error(errorText(item.error))
@@ -186,10 +252,12 @@ export class AcpAgent implements Agent {
           }
         }
       } finally {
-        turn.signal.removeEventListener('abort', onAbort)
-        if (!turn.signal.aborted) {
-          child.child.stdin.end()
-          child.kill()
+        turn.signal.removeEventListener('abort', stop)
+        live.state.queue = null
+        // An error can leave the session in a bad state: the next turn starts a new one.
+        if (!ok && !turn.signal.aborted) {
+          keep(null)
+          closeLive(live)
         }
       }
     })

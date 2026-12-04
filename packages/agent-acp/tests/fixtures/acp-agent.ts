@@ -11,6 +11,8 @@ import type { SessionUpdate } from '@agentclientprotocol/sdk'
 
 const scenario = process.argv[2] ?? 'text'
 let onCancel = () => {}
+let prompts = 0
+process.stdin.on('end', () => process.stderr.write('stdin closed\n'))
 
 const app = agent({ name: 'fake-acp-agent' })
   .onRequest(methods.agent.initialize, () => ({
@@ -41,7 +43,11 @@ const app = agent({ name: 'fake-acp-agent' })
         status,
         rawInput: { query: 'foreman' },
       })
+    prompts += 1
     switch (scenario) {
+      case 'session':
+        await say(`Prompt ${prompts}: ${prompt}`)
+        return { stopReason: 'end_turn' }
       case 'text':
         await say('Hello ')
         await say('from the agent.')

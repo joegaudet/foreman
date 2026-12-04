@@ -6,3 +6,5 @@
   approvals of a served agent.
 - [ADR 0152](../adr/0152-a2a-input-required-in-the-next-turn.md): an A2A task that waits for
   input continues in the next turn of its context.
+- [ADR 0153](../adr/0153-acp-sessions-kept-open.md): an ACP session stays open between
+  turns; stop, an error and `close()` end it.
