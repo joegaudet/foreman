@@ -124,4 +124,20 @@ module('Chat | TurnBar', function (hooks) {
     await composer.state.should.equal('ready')
     await composer.value.should.equal('')
   })
+
+  test('gives the turn to each agent in order in the round robin mode', async function () {
+    const session = s.session
+    await render(<template><TurnBar @session={{session}} /></template>)
+    const bar = new TurnBarHarness(ember())
+    await s.fake.session$('setMode', 'round-robin')
+    await s.fake.session$('submit', ['planner', 'coder', 'critic'])
+    await bar.holder.should.equal('Ada the planner holds the turn. Next: Coder, Critic.')
+    await s.fake.session$('agentDone')
+    await bar.holder.should.equal('Coder holds the turn. Next: Critic.')
+    await s.fake.session$('agentDone')
+    await bar.holder.should.equal('Critic holds the turn.')
+    await s.fake.session$('agentDone')
+    await bar.state.should.equal('idle')
+    await bar.holder.should.equal('Nobody holds the turn.')
+  })
 })

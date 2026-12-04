@@ -134,12 +134,7 @@ export default class TurnBar extends Component<TurnBarSignature> {
         {{this.holderText}}
       </p>
       <div class='foreman-row'>
-        <Button
-          @variant='destructive'
-          @size='sm'
-          disabled={{this.cannotStop}}
-          {{on 'click' this.stop}}
-        >
+        <Button @variant='outline' @size='sm' disabled={{this.cannotStop}} {{on 'click' this.stop}}>
           Stop
         </Button>
         <Button
