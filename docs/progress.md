@@ -2,16 +2,16 @@
 
 The cloud coordinator updates this file. See `docs/remote.md`.
 
-LOCK: wave 6 since 2026-12-04T12:09:41Z
+LOCK: DONE
 
-| Wave | Milestones | Status  | Merge SHA | Gate counts                                                                                                                                                                                                                             | Notes                                                                                                                                             |
-| ---- | ---------- | ------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | M0         | done    | e9bd24a   | format pass; build 4/4; lint 0 problems; typecheck 0 errors; unit 100/100 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 75/75                                                            | Branch `wave1/m0` at 6ce1d8c. ADRs 0012 to 0014.                                                                                                  |
-| 2    | M1–M3      | done    | 01ccc0d   | format pass; build 16/16; lint 0 problems; typecheck 0 errors; unit 597/597 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90 (15 on the Node server)                                  | Branches `wave2/core` 0b0c08e, `wave2/skills` 36cd472, `wave2/server` 923bf09. Last commit eb66f19. ADRs 0015 to 0029.                            |
-| 3    | M4–M6      | done    | c086f64   | format pass; build 19/19; lint 0 problems; typecheck 0 errors; unit 767/767 + scripts 17/17; ember 96/96; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90                                                        | Scaffold abeb5b8. Branches `wave3/chat` 76db1e0, `wave3/voice` 9040f35, `wave3/livery` f81d865. ADRs 0030 to 0040.                                |
-| 4    | M7–M9      | done    | 0581edb   | format pass; build 24/24; lint 0 problems; typecheck 0 errors; unit 957/957 + scripts 17/17; ember 96/96; guide 14/14; ruby 42 + 100 + 20 runs, 0 failures; python 43/43 + 132/132; conformance 90/90 + Rails 15/15 + FastAPI 15/15     | Scaffold 57f8926. Branches `wave4/adapters` 6891675, `wave4/polyglot` 2756299, `wave4/cli` 91f95c5. ADRs 0041 to 0059.                            |
-| 5    | M10        | done    | c723f38   | format pass; build 29/29; lint 0 problems; typecheck 0 errors; unit 1113/1113 + scripts 17/17; ember 109/109; guide 14/14; ruby 42 + 105 + 21 runs, 0 failures; python 43/43 + 138/138; conformance 90/90 + Rails 15/15 + FastAPI 15/15 | Scaffold f708db1. Branches `wave5/memory` 87df498, `wave5/inspector` 54cb215, `wave5/evals` 3e4e5d7. ADRs 0060, 0061, 0065 to 0068, 0070 to 0074. |
-| 6    | M11–M12    | pending |           |                                                                                                                                                                                                                                         |                                                                                                                                                   |
+| Wave | Milestones | Status | Merge SHA | Gate counts                                                                                                                                                                                                                             | Notes                                                                                                                                                                       |
+| ---- | ---------- | ------ | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | M0         | done   | e9bd24a   | format pass; build 4/4; lint 0 problems; typecheck 0 errors; unit 100/100 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 75/75                                                            | Branch `wave1/m0` at 6ce1d8c. ADRs 0012 to 0014.                                                                                                                            |
+| 2    | M1–M3      | done   | 01ccc0d   | format pass; build 16/16; lint 0 problems; typecheck 0 errors; unit 597/597 + scripts 16/16; ember 3/3; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90 (15 on the Node server)                                  | Branches `wave2/core` 0b0c08e, `wave2/skills` 36cd472, `wave2/server` 923bf09. Last commit eb66f19. ADRs 0015 to 0029.                                                      |
+| 3    | M4–M6      | done   | c086f64   | format pass; build 19/19; lint 0 problems; typecheck 0 errors; unit 767/767 + scripts 17/17; ember 96/96; guide 14/14; ruby 36 runs, 0 failures; python 36/36; conformance 90/90                                                        | Scaffold abeb5b8. Branches `wave3/chat` 76db1e0, `wave3/voice` 9040f35, `wave3/livery` f81d865. ADRs 0030 to 0040.                                                          |
+| 4    | M7–M9      | done   | 0581edb   | format pass; build 24/24; lint 0 problems; typecheck 0 errors; unit 957/957 + scripts 17/17; ember 96/96; guide 14/14; ruby 42 + 100 + 20 runs, 0 failures; python 43/43 + 132/132; conformance 90/90 + Rails 15/15 + FastAPI 15/15     | Scaffold 57f8926. Branches `wave4/adapters` 6891675, `wave4/polyglot` 2756299, `wave4/cli` 91f95c5. ADRs 0041 to 0059.                                                      |
+| 5    | M10        | done   | c723f38   | format pass; build 29/29; lint 0 problems; typecheck 0 errors; unit 1113/1113 + scripts 17/17; ember 109/109; guide 14/14; ruby 42 + 105 + 21 runs, 0 failures; python 43/43 + 138/138; conformance 90/90 + Rails 15/15 + FastAPI 15/15 | Scaffold f708db1. Branches `wave5/memory` 87df498, `wave5/inspector` 54cb215, `wave5/evals` 3e4e5d7. ADRs 0060, 0061, 0065 to 0068, 0070 to 0074.                           |
+| 6    | M11–M12    | done   | e195909   | format pass; build 29/29; lint 0 problems; typecheck 0 errors; unit 1114/1114 + scripts 22/22; ember 151/151; guide 51/51; ruby 42 + 105 + 21 runs, 0 failures; python 43/43 + 138/138; conformance 90/90 + Rails 15/15 + FastAPI 15/15 | Branches `wave6/docs` 22147c1 (merge 8a5efa5), `wave6/stories` fabe273. Last commit 7705c26. Site PR joegaudet.github.io#31, Jig PR jig#13 (CI 5/5). ADRs 0075, 0090, 0095. |
 
 ## Open items for the maintainer
 
@@ -139,3 +139,47 @@ LOCK: wave 6 since 2026-12-04T12:09:41Z
   and saw 4 tests fail). The three inspector stories, the evals round-trip test and the sample
   recording test passed at their first run. The Node telemetry tests failed first partly because
   the test was wrong. The memory type test of `pg` passed before the code (tsc checks it).
+- Wave 6: the cloud machine had Node 22 again. The coordinator used Node 24.22.3 and pnpm
+  10.28.0 from `/opt/node24`.
+- Wave 6: the site PR (joegaudet.github.io#31) adds Foreman to `footer/family.json` as a bench
+  tool with a `site` (its own commit, 3145c55). The site rule was "only shipped tools in the
+  family", and the footer test now allows a bench tool with a `site`. Merge the PR only when
+  `joegaudet.com/foreman/` is live, or drop that commit. The homepage and the sitemaps do not
+  list Foreman until it ships. The site repo has no CI on the PR.
+- Wave 6: the site link check could not reach `joegaudet.com` and the social hosts (the agent
+  proxy blocked them): 39 "fetch failed" (38 before). Playwright 28/28, footer 19/19,
+  workbench CLI 8/8. Playwright used the pre-installed Chromium through
+  `PLAYWRIGHT_BROWSERS_PATH`; the committed config did not change. `render-cards.sh` has the
+  macOS Chrome path, so the agent used a wrapper; only the Foreman card and `og-image.png` are
+  committed.
+- Wave 6: the `workbench` CLI had no plugin mechanism. The site PR adds a plugin table, and
+  `workbench foreman <args>` finds `@foreman-ts/cli/workbench` from the current folder. It does
+  not use `commands()`, `summary` or `version` yet. ADR 0058 can add: "install
+  `@foreman-ts/cli` in the repo where you use the workbench CLI". Please agree.
+- Wave 6: the Jig PR (jig#13) links to `joegaudet.com/foreman/stories/`. Merge it after the
+  stories are live. The footers of Jig and the other Workbench repos do not show Foreman until
+  each repo runs `footer.mjs --from` again.
+- Wave 6: `scripts/setup-foreman.sh` and `scripts/ship-foreman.sh` are written and tested with
+  `--dry-run` only. They were not run. No `setup-dovetail.sh` or `ship-scribe.sh` was
+  available as a model (ADR 0095). Foreman has no release workflow, so the workflow name
+  `release.yml` for trusted publishing is a guess. Please check both scripts.
+- Wave 6: the maintainer must still add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the
+  `release-workbench` skill, and copy `scripts/ship-foreman.sh` to `~/dev/ship-foreman.sh`.
+- Wave 6: the live demo was never run against a real provider. It has no multi-agent turns,
+  history operations, gen-UI parts or approvals (it refuses them with a message). The docs
+  agent proposes to move `LocalConnection` (the browser-only connection) from `docs-app` into
+  `@foreman-ts/ember`. The guide groups providers and adapters on feature pages, with no page
+  for each one.
+- Wave 6: the stories now have one name pattern, `<Package>/<Component>/<Variant>` (ADR 0090),
+  and write no inline styles. The wave 3 items about story names and the bound-style warning
+  are closed. `<Livery>` and `<Launcher>` still write `<style>` elements, and
+  `<SpeechIndicator>` and `<Turn>` bind `style` with `htmlSafe`, so a strict CSP must allow
+  inline styles.
+- Wave 6: the story name test (`test-app/tests/stories/story-names-test.ts`) and the demo
+  `live.ts` unit test use QUnit `assert` on plain data, because `.should` exists only on
+  harness values.
+- Wave 6: TDD was not complete. `live.ts` and the `titles.ts` change were written before their
+  tests. The `/demo` acceptance test passed at its first run. `LocalConnection` and the
+  recordings have no unit tests of their own (the demo tests cover them). The new stories
+  failed against an empty template first, but they cover components that already existed. The
+  Jig link has no test (the Jig repo has none for that section).
