@@ -1,0 +1,103 @@
+import { module, test } from 'qunit'
+import { setupRenderingTest } from 'ember-qunit'
+import { render } from '@ember/test-helpers'
+import { ember } from '@harnessed-ts/ember'
+import { Composer } from '@foreman-ts/ember'
+import { ComposerHarness } from '@foreman-ts/test-support'
+import { setupSession } from './setup.ts'
+import type { Setup } from './setup.ts'
+
+module('Chat | Composer', function (hooks) {
+  setupRenderingTest(hooks)
+  let s: Setup
+  hooks.beforeEach(function () {
+    s = setupSession()
+  })
+  hooks.afterEach(function () {
+    s.session.stop()
+  })
+
+  test('sends a message to the selected agent, and clears the field', async function () {
+    const session = s.session
+    await render(<template><Composer @session={{session}} /></template>)
+    const composer = new ComposerHarness(ember())
+    await composer.state.should.equal('ready')
+    await composer.canSend.should.equal(false)
+    await composer.type('Make a plan.')
+    await composer.canSend.should.equal(true)
+    await composer.send()
+    await s.server.lastCommand.should.eql({
+      type: 'message',
+      text: 'Make a plan.',
+      parent: null,
+      agents: ['planner'],
+      attachments: [],
+    })
+    await composer.value.should.equal('')
+  })
+
+  test('sends with the Enter key, after the last turn of the path', async function () {
+    const session = s.session
+    await render(<template><Composer @session={{session}} /></template>)
+    await s.fake.userTurn({ id: 'u1', by: 'ana', text: 'Hi' })
+    await s.fake.agentTurn({ id: 'a1', by: 'planner', parent: 'u1', text: 'Hello' })
+    const composer = new ComposerHarness(ember())
+    await composer.type('Next step?')
+    await composer.pressEnter()
+    await s.server.lastCommand.should.include({ type: 'message', text: 'Next step?', parent: 'a1' })
+  })
+
+  test('locks while an agent holds the turn', async function () {
+    const session = s.session
+    await render(<template><Composer @session={{session}} /></template>)
+    await s.fake.session$('submit', ['planner'])
+    const composer = new ComposerHarness(ember())
+    await composer.state.should.equal('locked')
+    await composer.note.should.equal('Ada the planner holds the turn.')
+    await composer.isWritable.should.equal(false)
+    await composer.canSend.should.equal(false)
+    await s.fake.session$('agentDone')
+    await composer.state.should.equal('ready')
+    await composer.isWritable.should.equal(true)
+  })
+
+  test('queues messages offline, and sends them when the connection opens', async function () {
+    const session = s.session
+    await render(<template><Composer @session={{session}} /></template>)
+    const composer = new ComposerHarness(ember())
+    await s.fake.online(false)
+    await composer.state.should.equal('offline')
+    await composer.note.should.equal('You are offline. Messages wait until the connection opens.')
+    await composer.write('First')
+    await composer.write('Second')
+    await composer.queued.should.eql(['First', 'Second'])
+    await s.server.commands.should.eql([])
+    await s.fake.online(true)
+    await composer.state.should.equal('ready')
+    await composer.queued.should.eql([])
+    await s.server.commandTypes.should.eql(['message', 'message'])
+  })
+
+  test('attaches files', async function () {
+    const session = s.session
+    await render(<template><Composer @session={{session}} /></template>)
+    const composer = new ComposerHarness(ember())
+    await composer.attach(new File(['a,b'], 'data.csv', { type: 'text/csv' }))
+    await composer.attachments.should.eql(['data.csv'])
+    await composer.write('See the file.')
+    await s.server.lastCommand.should.include({ type: 'message', text: 'See the file.' })
+    await composer.attachments.should.eql([])
+  })
+
+  test('gives a place for more actions, for example a voice button', async function () {
+    const session = s.session
+    await render(
+      <template>
+        <Composer @session={{session}}>
+          <:actions><button type="button">Talk</button></:actions>
+        </Composer>
+      </template>,
+    )
+    await new ComposerHarness(ember()).actions.should.equal('Talk')
+  })
+})

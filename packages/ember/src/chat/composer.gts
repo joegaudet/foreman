@@ -1,0 +1,169 @@
+// <Foreman::Composer>: the text field, the attachments and a slot for more actions (for example
+// the voice button of M5). It locks while an agent holds the turn (the session machine), it
+// queues messages while the connection is closed (the OutboxMachine), and it edits an earlier
+// message in the `editing` state of the ComposerMachine.
+import Component from '@glimmer/component'
+import { tracked } from '@glimmer/tracking'
+import { on } from '@ember/modifier'
+import { guidFor } from '@ember/object/internals'
+import { Badge, Button, Label, Textarea } from '@ember-joinery/ember'
+import type { ChatAttachment } from './connection.ts'
+import type { ChatSession } from './session.ts'
+
+/** `ready`, `locked`, `offline` or `editing`: from the machines of the session. */
+export type ComposerState = 'ready' | 'locked' | 'offline' | 'editing'
+
+export interface ComposerSignature {
+  Args: {
+    session: ChatSession
+    /** The placeholder of the text field. */
+    placeholder?: string
+  }
+  Blocks: {
+    /** More actions beside Send, for example `<VoiceButton>`. */
+    actions: []
+  }
+  Element: HTMLFormElement
+}
+
+export default class Composer extends Component<ComposerSignature> {
+  /** The files that go with the next message. */
+  @tracked attachments: readonly ChatAttachment[] = []
+
+  id = guidFor(this)
+
+  get state(): ComposerState {
+    const { session } = this.args
+    if (session.editOf !== null) return 'editing'
+    if (session.agentsHoldTurn) return 'locked'
+    if (session.isOffline) return 'offline'
+    return 'ready'
+  }
+
+  get isLocked(): boolean {
+    return this.state === 'locked'
+  }
+
+  get isEditing(): boolean {
+    return this.state === 'editing'
+  }
+
+  get note(): string | null {
+    const { session } = this.args
+    switch (this.state) {
+      case 'locked': {
+        const holder = session.holder
+        return holder === null
+          ? 'An agent holds the turn.'
+          : `${session.nameOf(holder)} holds the turn.`
+      }
+      case 'offline':
+        return 'You are offline. Messages wait until the connection opens.'
+      case 'editing':
+        return 'You edit an earlier message. The answer makes a new branch.'
+      case 'ready':
+        return null
+    }
+  }
+
+  get cannotSend(): boolean {
+    return this.isLocked || this.args.session.draft.trim() === ''
+  }
+
+  setDraft = (value: string): void => {
+    this.args.session.draft = value
+  }
+
+  submit = (event: Event): void => {
+    event.preventDefault()
+    if (this.cannotSend) return
+    const { session } = this.args
+    const text = session.draft.trim()
+    const attachments = [...this.attachments]
+    session.draft = ''
+    this.attachments = []
+    void session.send(text, attachments)
+  }
+
+  /** Enter sends; Shift and Enter add a new line. */
+  keydown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+    this.submit(event)
+  }
+
+  attach = (event: Event): void => {
+    const input = event.target
+    if (!(input instanceof HTMLInputElement)) return
+    const files = [...(input.files ?? [])]
+    this.attachments = [
+      ...this.attachments,
+      ...files.map(file => ({
+        name: file.name,
+        mediaType: file.type || 'application/octet-stream',
+        url: URL.createObjectURL(file),
+      })),
+    ]
+    input.value = ''
+  }
+
+  cancelEdit = (): void => {
+    this.args.session.cancelEdit()
+  }
+
+  <template>
+    <form
+      class='foreman-composer'
+      aria-label='Write a message'
+      data-state={{this.state}}
+      data-test-foreman-composer
+      {{on 'submit' this.submit}}
+      ...attributes
+    >
+      {{#if this.note}}
+        <p class='foreman-muted' role='status' data-test-foreman-composer-note>{{this.note}}</p>
+      {{/if}}
+      {{#if @session.queued.length}}
+        <ul class='foreman-plain-list' aria-label='Messages that wait to send'>
+          {{#each @session.queued as |message|}}
+            <li class='foreman-row'>
+              <Badge @variant='outline'>Waiting</Badge>
+              <span data-test-foreman-queued>{{message.text}}</span>
+            </li>
+          {{/each}}
+        </ul>
+      {{/if}}
+      <Label for='{{this.id}}-message' class='foreman-visually-hidden'>Message</Label>
+      <Textarea
+        id='{{this.id}}-message'
+        placeholder={{if @placeholder @placeholder 'Write a message'}}
+        disabled={{this.isLocked}}
+        @value={{@session.draft}}
+        @onValueChange={{this.setDraft}}
+        {{on 'keydown' this.keydown}}
+      />
+      {{#if this.attachments.length}}
+        <ul class='foreman-row foreman-plain-list' aria-label='Attached files'>
+          {{#each this.attachments as |file|}}
+            <li><Badge @variant='secondary' data-test-foreman-attachment>{{file.name}}</Badge></li>
+          {{/each}}
+        </ul>
+      {{/if}}
+      <div class='foreman-row foreman-row-end'>
+        <Label for='{{this.id}}-files' class='foreman-attach'>Attach files</Label>
+        <input
+          id='{{this.id}}-files'
+          class='foreman-visually-hidden'
+          type='file'
+          multiple
+          disabled={{this.isLocked}}
+          {{on 'change' this.attach}}
+        />
+        <span class='foreman-row' data-test-foreman-composer-actions>{{yield to='actions'}}</span>
+        {{#if this.isEditing}}
+          <Button @variant='ghost' type='button' {{on 'click' this.cancelEdit}}>Cancel edit</Button>
+        {{/if}}
+        <Button type='submit' disabled={{this.cannotSend}}>Send</Button>
+      </div>
+    </form>
+  </template>
+}
