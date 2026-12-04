@@ -15,7 +15,8 @@ module Foreman
         "session" => "sessions", "turn" => "turns", "message" => "messages", "tool-call" => "tool-calls",
         "tool" => "tools", "rule" => "rules", "skill" => "skills", "agent" => "agents",
         "provider" => "providers", "mcp-server" => "mcp-servers", "hook" => "hooks",
-        "livery" => "liveries", "approval" => "approvals", "budget" => "budgets"
+        "livery" => "liveries", "approval" => "approvals", "budget" => "budgets",
+        "attachment" => "attachments"
       }.freeze
       REGISTRY_KINDS = %w[tool rule skill agent provider mcp-server hook livery].freeze
       # A credential reference: a scheme and a name, as vault:anthropic. Never a raw key.
@@ -24,7 +25,8 @@ module Foreman
 
       # The value of each writable attribute that a create body can leave out.
       DEFAULTS = {
-        "session" => { "title" => nil },
+        "session" => { "title" => nil, "skills" => { "enabled" => [], "disabled" => [] } },
+        "turn" => { "mode" => nil },
         "message" => { "parts" => [] },
         "tool-call" => { "arguments" => {} },
         "tool" => { "description" => "", "inputSchema" => { "type" => "object" }, "execution" => "server",
@@ -42,10 +44,14 @@ module Foreman
 
       # The read-only attributes of a new resource. Only the server sets them.
       CREATED = {
-        "session" => ->(now) { { "state" => "idle", "createdAt" => now, "updatedAt" => now } },
-        "turn" => lambda do |now|
-          { "state" => "pending", "humanKind" => nil, "usage" => NO_USAGE.dup, "costUsd" => 0, "createdAt" => now }
+        "session" => lambda do |now|
+          { "state" => "idle", "usage" => NO_USAGE.dup, "costUsd" => 0, "createdAt" => now, "updatedAt" => now }
         end,
+        "turn" => lambda do |now|
+          { "state" => "pending", "humanKind" => nil, "usage" => NO_USAGE.dup, "costUsd" => 0, "createdAt" => now,
+            "startedAt" => nil, "endedAt" => nil }
+        end,
+        "attachment" => ->(now) { { "size" => nil, "url" => nil, "createdAt" => now } },
         "message" => ->(now) { { "createdAt" => now } },
         "tool-call" => lambda do |_|
           { "state" => "proposed", "result" => nil, "error" => nil, "trimmed" => false, "outputHandle" => nil }
@@ -91,15 +97,14 @@ module Foreman
 
       # The resources of `type`. With `filter` ({ relationship => id }), only the resources with
       # those relationships.
-      def list(type, filter = {})
-        records = @store.list(type)
-        return records if filter.empty?
+      def list(type, filter = {}) = page(type, filter)[0]
 
-        records.select do |record|
-          filter.all? do |name, id|
-            identifiers(record["relationships"][name]).any? { |identifier| identifier["id"] == id }
-          end
-        end
+      # A page of the resources of `type`: [records, the cursor of the next page or nil]. A store
+      # with `query` filters in its database (ADR 0132); else the filter runs here.
+      def page(type, filter = {}, after: nil, limit: nil)
+        return @store.query(type, filter: filter, after: after, limit: limit) if @store.respond_to?(:query)
+
+        MemoryStore.select(@store.list(type), filter, after, limit)
       end
 
       def get(type, id) = @store.get(type, id)

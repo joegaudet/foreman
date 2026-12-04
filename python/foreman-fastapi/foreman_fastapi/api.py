@@ -7,9 +7,9 @@ foreman-harness gem. `routes.py` connects it to FastAPI.
 
 import json
 import re
-from urllib.parse import parse_qsl, unquote
+from urllib.parse import parse_qsl, unquote, urlencode
 
-from . import protocol, schema, telemetry
+from . import protocol, runtime, schema, telemetry
 from .events import loads
 from .principal import principal_id
 from .rate_limit import RateLimiter
@@ -20,15 +20,38 @@ from .schema import ResourceError
 NO_RUNNER = "This server has no agent runner."
 _BEARER = re.compile(r"\ABearer\s+(\S+)\s*\Z", re.IGNORECASE)
 _FILTER = re.compile(r"\Afilter\[([\w-]+)\]\Z")
+# The routes below an item that are not resources: POST /turns/{id}/stop and
+# POST|GET /attachments/{id}/content.
+_ACTIONS = {"turn": "stop", "attachment": "content"}
+# The largest page of a list (`page[size]`). With no `page[size]`, a list has each resource.
+MAX_PAGE_SIZE = 1000
+# The largest attachment that the server takes by default: 10 MiB.
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+
+class MemoryContentStore:
+    """The bytes of the attachments, in memory. A host can give a store on disk or S3 with the
+    same `put(id, media_type, data)` and `get(id)` (gives (media_type, data) or None)."""
+
+    def __init__(self):
+        self._items = {}
+
+    def put(self, id, media_type, data):
+        self._items[id] = (media_type, data)
+
+    def get(self, id):
+        return self._items.get(id)
 
 
 class Response:
     """An answer: the status, the headers and the body (bytes, or None)."""
 
-    def __init__(self, status, body=None, media_type=protocol.MEDIA_TYPE, headers=None):
+    def __init__(self, status, body=None, media_type=protocol.MEDIA_TYPE, headers=None, raw=None):
         self.status = status
         self.headers = dict(headers or {})
-        self.body = None
+        self.body = raw
+        if raw is not None:
+            self.headers["content-type"] = media_type
         if body is not None:
             self.headers["content-type"] = media_type
             self.body = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -59,11 +82,15 @@ def _route_of(path):
     if path == "/version":
         return protocol.API_BASE + path, None
     segments = path.split("/")[1:]
+    if segments == ["whoami"]:
+        return protocol.API_BASE + path, None
     type_ = type_of_plural(segments[0]) if segments else None
-    if type_ is None or len(segments) > 2:
+    action = _ACTIONS.get(type_) if len(segments) == 3 and segments[1] else None
+    if type_ is None or (len(segments) > 2 and segments[2] != action):
         return protocol.API_BASE + "/*", None
-    item = len(segments) == 2 and segments[1] != ""
-    return f"{protocol.API_BASE}/{segments[0]}" + ("/{id}" if item else ""), type_
+    item = len(segments) >= 2 and segments[1] != ""
+    tail = f"/{action}" if len(segments) == 3 else ""
+    return f"{protocol.API_BASE}/{segments[0]}" + ("/{id}" if item else "") + tail, type_
 
 
 def _present(record):
@@ -82,9 +109,11 @@ class Api:
     - `on_answer(approval, approved)` gets each answer of an approval.
     - `on_error(error)` gets each error that the API does not send to the client.
 
-    `bridge` (a Bridge) gets the machine event of an agent turn that fails. `tracer` is an
-    OpenTelemetry tracer (see telemetry.py): each request gets a server span, and each run of
-    `run_turn` gets an `invoke_agent` span.
+    `runtime` (a Runtime) runs the agent turns when there is no `run_turn` hook (ADR 0130).
+    `bridge` (a Bridge) gets the machine events. `tracer` is an OpenTelemetry tracer (see
+    telemetry.py): each request gets a server span, and each run of `run_turn` gets an
+    `invoke_agent` span. `content_store` keeps the bytes of the attachments, up to
+    `max_attachment_bytes` for each one.
     """
 
     def __init__(
@@ -98,8 +127,14 @@ class Api:
         on_error=None,
         bridge=None,
         tracer=None,
+        runtime=None,
+        content_store=None,
+        max_attachment_bytes=MAX_ATTACHMENT_BYTES,
     ):
         self.resources = resources
+        self.runtime = runtime
+        self._contents = content_store or MemoryContentStore()
+        self._max_attachment_bytes = max_attachment_bytes
         self._tracer = tracer
         self._authenticate = authenticate
         self._authorize = authorize or (lambda *_: True)
@@ -158,16 +193,27 @@ class Api:
         if not decision["ok"]:
             return _problem("rate-limited", "Too many requests.", headers={"retry-after": str(decision["retry_after"])})
 
-        if method in ("POST", "PATCH") and (headers.get("content-type") or "").strip() != protocol.MEDIA_TYPE:
+        resource_route = len(segments) <= 2
+        if resource_route and method in ("POST", "PATCH") and (headers.get("content-type") or "").strip() != protocol.MEDIA_TYPE:
             return _problem(
                 "unsupported-media-type", f"The body must be {protocol.MEDIA_TYPE}.", {"header": "Content-Type"}
             )
 
-        response = self._route(method, path, query, segments, type_, principal, body)
+        response = self._route(method, path, query, segments, type_, principal, body, headers)
         response.headers["foreman-version"] = str(version)
         return response
 
-    def _route(self, method, path, query, segments, type_, principal, body):
+    def _route(self, method, path, query, segments, type_, principal, body, headers):
+        if segments == ["whoami"] and method == "GET":
+            return Response(200, {"data": {"type": "principal", "id": principal_id(principal)}})
+        if type_ is not None and len(segments) == 3 and segments[1] and segments[2] == _ACTIONS.get(type_):
+            id = unquote(segments[1])
+            if type_ == "turn" and method == "POST":
+                return self._stop(id, principal)
+            if type_ == "attachment" and method == "POST":
+                return self._upload(id, principal, headers, body)
+            if type_ == "attachment" and method == "GET":
+                return self._download(id, principal)
         if type_ is not None and len(segments) == 1:
             if method == "GET":
                 return self._list(type_, query, principal)
@@ -201,12 +247,21 @@ class Api:
     def _list(self, type_, query, principal):
         if not self._allowed(principal, "list", type_):
             return self._forbidden()
-        filter = {}
-        for key, value in parse_qsl(query or "", keep_blank_values=True):
+        filter, params = {}, parse_qsl(query or "", keep_blank_values=True)
+        for key, value in params:
             match = _FILTER.match(key)
             if match:
                 filter[match.group(1)] = value
-        return Response(200, {"data": [_present(r) for r in self.resources.list(type_, filter)]})
+        page = dict(params)
+        size, after = page.get("page[size]"), page.get("page[after]")
+        if size is not None and not (size.isdigit() and 1 <= int(size) <= MAX_PAGE_SIZE):
+            return _problem("bad-request", f"page[size] must be 1 to {MAX_PAGE_SIZE}.", {"parameter": "page[size]"})
+        records, next_id = self.resources.page(type_, filter, after, None if size is None else int(size))
+        body = {"data": [_present(r) for r in records]}
+        if next_id is not None:
+            kept = [(key, value) for key, value in params if key != "page[after]"] + [("page[after]", next_id)]
+            body["links"] = {"next": f"{resource_path(type_)}?{urlencode(kept)}"}
+        return Response(200, body)
 
     def _create(self, type_, body, principal):
         if not self._allowed(principal, "create", type_):
@@ -237,6 +292,42 @@ class Api:
         if not deleted:
             return _problem("not-found", f"No {type_} has the id {id}.")
         return Response(204)
+
+    def _stop(self, id, principal):
+        """Stop: the turn, its running tool calls and the session (ADR 0101)."""
+        if not self._allowed(principal, "update", "turn", id):
+            return self._forbidden()
+        self.resources.find("turn", id)
+        if self.runtime is not None:
+            self.runtime.stop(id)
+            with self.runtime.lock:
+                turn = runtime.cancel_turn(self.resources, self._bridge, id)
+        else:
+            turn = runtime.cancel_turn(self.resources, self._bridge, id)
+        return Response(200, {"data": _present(turn)})
+
+    def _upload(self, id, principal, headers, body):
+        if not self._allowed(principal, "update", "attachment", id):
+            return self._forbidden()
+        attachment = self.resources.find("attachment", id)
+        if attachment["attributes"]["size"] is not None:
+            raise ResourceError("conflict", "The attachment has its content.")
+        data = body or b""
+        if len(data) > self._max_attachment_bytes:
+            raise ResourceError("invalid", f"The file is larger than {self._max_attachment_bytes} bytes.")
+        media_type = (headers.get("content-type") or attachment["attributes"]["mediaType"]).strip()
+        self._contents.put(id, media_type, data)
+        url = resource_path("attachment", id) + "/content"
+        return Response(200, {"data": _present(self.resources.patch("attachment", id, {"size": len(data), "url": url}))})
+
+    def _download(self, id, principal):
+        if not self._allowed(principal, "read", "attachment", id):
+            return self._forbidden()
+        self.resources.find("attachment", id)
+        content = self._contents.get(id)
+        if content is None:
+            raise ResourceError("not-found", f"The attachment {id} has no content.")
+        return Response(200, media_type=content[0], raw=content[1])
 
     # The rules of each type (ADR 0027).
 
@@ -273,15 +364,39 @@ class Api:
         if attributes.get("author") == "agent" and isinstance(author_id, str):
             if self.resources.get("agent", author_id) is None:
                 raise ResourceError("invalid", f"No agent has the id {author_id}.", "/data/attributes/authorId")
+        session = self.resources.get("session", session_id)
+        if session is not None and session["attributes"]["state"] in runtime.BUSY:
+            raise ResourceError("session-busy", "An agent turn of the session runs.")
+        agent_turn = attributes.get("author") == "agent"
+        if agent_turn and session is not None and runtime.budget_spent(runtime.budget_of(self.resources, session)):
+            raise ResourceError("budget-exceeded", "The budget of the session is spent.")
         turn = self.resources.create("turn", body)
         if turn["attributes"]["author"] == "user":
-            return self.resources.patch("turn", turn["id"], {"state": "done"})
+            now = self.resources.now()
+            return self.resources.patch("turn", turn["id"], {"state": "done", "startedAt": now, "endedAt": now})
         if self._run_turn:
             return self._start_turn(turn, session_id)
+        if self.runtime is not None:
+            return self._submit(turn, session_id)
         if self._bridge:
             event = {"type": "machine", "machine": "turn", "id": turn["id"], "event": "fail", "args": [NO_RUNNER]}
             self._bridge.emit(session_id, event)
         return self.resources.patch("turn", turn["id"], {"state": "error"})
+
+    def _submit(self, turn, session_id):
+        """The session takes the agents of the turn, and the runtime runs them (ADR 0130)."""
+        agents = [ref["id"] for ref in ((turn["relationships"].get("agents") or {}).get("data") or [])]
+        agents = agents or [turn["attributes"]["authorId"]]
+        with self.runtime.lock:
+            session = self.resources.find("session", session_id)
+            mode = turn["attributes"].get("mode")
+            if mode is not None and session["attributes"]["state"] == "idle" and mode != session["attributes"]["mode"]:
+                session = runtime.fire(self.resources, self._bridge, session, "setMode", mode, session_id=session_id)
+            runtime.fire(
+                self.resources, self._bridge, session, "submit", agents, session_id=session_id, mode=session["attributes"]["mode"]
+            )
+        self.runtime.start(turn, session_id, agents)
+        return self.resources.find("turn", turn["id"])
 
     def _start_turn(self, turn, session_id):
         """Calls the run_turn hook in an `invoke_agent` span. The span ends when the hook returns,
@@ -333,9 +448,26 @@ class Api:
             raise ResourceError("invalid", "The approval has an answer.", "/data/attributes/answer")
         answer = (data.get("attributes") or {}).get("answer")
         answered = self.resources.patch("approval", id, {"answer": answer, "state": "answered"})
+        approved = answer is True or answer in ("approve", "approved")
         if self._on_answer:
-            self._on_answer(answered, answer is True or answer in ("approve", "approved"))
+            self._on_answer(answered, approved)
+        self._resume(answered, approved)
         return answered
+
+    def _resume(self, approval, approved):
+        """Sends `tool.resume` to the room of the session, and wakes the waiting tool call."""
+        tool_call = ((approval["relationships"].get("toolCall") or {}).get("data") or {}).get("id")
+        turn_id = ((approval["relationships"].get("turn") or {}).get("data") or {}).get("id")
+        if tool_call is None or turn_id is None:
+            return
+        reason = None if approved else runtime.DENIED
+        turn = self.resources.get("turn", turn_id)
+        session_id = ((turn or {}).get("relationships", {}).get("session") or {}).get("data", {}).get("id")
+        if self._bridge is not None and session_id is not None:
+            event = {"type": "tool.resume", "toolCall": tool_call, "turn": turn_id, "approval": approval["id"], "approved": approved}
+            self._bridge.emit(session_id, {**event, **({"reason": reason} if reason else {})})
+        if self.runtime is not None:
+            self.runtime.resume(approval["id"], approved, reason)
 
     def _delete_session(self, id):
         """Deletes a session with its turns, messages, tool calls and approvals."""

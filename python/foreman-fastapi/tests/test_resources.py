@@ -42,7 +42,8 @@ class ResourcesTest(unittest.TestCase):
         return caught.exception
 
     def test_the_types_and_their_plurals(self):
-        self.assertEqual(14, len(TYPES))
+        self.assertEqual(15, len(TYPES))
+        self.assertEqual("attachments", plural("attachment"))
         self.assertEqual("mcp-servers", plural("mcp-server"))
         self.assertEqual("tool-call", type_of_plural("tool-calls"))
         self.assertIsNone(type_of_plural("nope"))
@@ -62,6 +63,9 @@ class ResourcesTest(unittest.TestCase):
                     "state": "idle",
                     "createdAt": "2026-12-04T10:00:00.000Z",
                     "updatedAt": "2026-12-04T10:00:00.000Z",
+                    "skills": {"enabled": [], "disabled": []},
+                    "usage": {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0},
+                    "costUsd": 0,
                 },
                 "relationships": {},
             },
@@ -70,6 +74,14 @@ class ResourcesTest(unittest.TestCase):
         self.assertEqual(session, self.resources.find("session", "id-1"))
         self.assertEqual([("create", "session", "id-1")], [(c["op"], c["type"], c["id"]) for c in self.changes])
         self.assertEqual(session, self.changes[-1]["record"])
+
+    def test_a_new_turn_has_no_times_and_no_mode(self):
+        session = self.resources.create("session", _body("session", {"mode": "strict"}))
+        turn = self.resources.create(
+            "turn",
+            _body("turn", {"author": "user", "authorId": "u1"}, relationships={"session": {"data": {"type": "session", "id": session["id"]}}}),
+        )
+        self.assertEqual((None, None, None), tuple(turn["attributes"][k] for k in ("startedAt", "endedAt", "mode")))
 
     def test_create_needs_each_required_attribute(self):
         self.refused("invalid", "/data/attributes/mode", lambda: self.resources.create("session", _body("session")))

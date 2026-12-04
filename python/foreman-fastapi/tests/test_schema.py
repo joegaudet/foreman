@@ -104,6 +104,11 @@ class SchemaTest(unittest.TestCase):
             "invalid", "/data/attributes/title", lambda: s.check_write("session", _body("session", {"title": "x" * 201}))
         )
 
+    def test_a_format_does_not_apply_to_null(self):
+        times = {"type": ["string", "null"], "format": "date-time"}
+        self.assertIsNone(s.validate(times, None, "/startedAt"))
+        self.assertEqual("format", s.validate(times, "today", "/startedAt").keyword)
+
     def test_a_pattern_matches_the_whole_value_as_in_javascript(self):
         for name in ("echo\n", "echo\nbad name", "bad name\necho"):
             self.refused(

@@ -73,7 +73,7 @@
       ]
     },
     "MessagePart": {
-      "description": "A part of a message: text, a generative UI spec (Marquetry), a tool call or a file.",
+      "description": "A part of a message: text, a generative UI spec (Marquetry), a tool call, a file, the result of a tool call, or the thinking of the model.",
       "oneOf": [
         {
           "type": "object",
@@ -129,6 +129,40 @@
               "format": "uri"
             }
           }
+        },
+        {
+          "description": "The result of a tool call, for the history of the model.",
+          "type": "object",
+          "required": ["type", "toolCall"],
+          "properties": {
+            "type": {
+              "const": "tool-result"
+            },
+            "toolCall": {
+              "type": "string",
+              "minLength": 1
+            },
+            "result": {},
+            "error": {
+              "type": ["string", "null"]
+            }
+          }
+        },
+        {
+          "description": "The thinking of the model. The provider checks the signature.",
+          "type": "object",
+          "required": ["type", "text"],
+          "properties": {
+            "type": {
+              "const": "thinking"
+            },
+            "text": {
+              "type": "string"
+            },
+            "signature": {
+              "type": ["string", "null"]
+            }
+          }
         }
       ]
     },
@@ -160,6 +194,7 @@
             "forbidden",
             "not-found",
             "conflict",
+            "session-busy",
             "unsupported-media-type",
             "unsupported-version",
             "invalid",
@@ -202,6 +237,25 @@
         }
       }
     },
+    "PrincipalDocument": {
+      "description": "The principal of the token of the request.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "const": "principal"
+            },
+            "id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
     "SessionAttributes": {
       "type": "object",
       "required": ["title", "mode", "state", "createdAt", "updatedAt"],
@@ -227,6 +281,38 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time",
+          "readOnly": true
+        },
+        "skills": {
+          "type": "object",
+          "required": ["enabled", "disabled"],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "maxLength": 64
+              }
+            },
+            "disabled": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "maxLength": 64
+              }
+            }
+          }
+        },
+        "usage": {
+          "$ref": "#/components/schemas/Usage",
+          "readOnly": true
+        },
+        "costUsd": {
+          "type": "number",
+          "minimum": 0,
           "readOnly": true
         }
       }
@@ -381,6 +467,29 @@
                 "mode": {
                   "type": "string",
                   "enum": ["strict", "round-robin", "moderator", "handoff"]
+                },
+                "skills": {
+                  "type": "object",
+                  "required": ["enabled", "disabled"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                        "maxLength": 64
+                      }
+                    },
+                    "disabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                        "maxLength": 64
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -434,6 +543,20 @@
           "type": "string",
           "format": "date-time",
           "readOnly": true
+        },
+        "startedAt": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "readOnly": true
+        },
+        "endedAt": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "readOnly": true
+        },
+        "mode": {
+          "type": ["string", "null"],
+          "enum": ["strict", "round-robin", "moderator", "handoff", null]
         }
       }
     },
@@ -526,6 +649,27 @@
             }
           },
           "readOnly": true
+        },
+        "agents": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "id"],
+                "properties": {
+                  "type": {
+                    "const": "agent"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -581,6 +725,10 @@
                 "authorId": {
                   "type": "string",
                   "minLength": 1
+                },
+                "mode": {
+                  "type": ["string", "null"],
+                  "enum": ["strict", "round-robin", "moderator", "handoff", null]
                 }
               }
             },
@@ -2023,6 +2171,121 @@
             },
             "relationships": {
               "$ref": "#/components/schemas/BudgetRelationships"
+            }
+          }
+        }
+      }
+    },
+    "AttachmentAttributes": {
+      "type": "object",
+      "required": ["name", "mediaType", "size", "url", "createdAt"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mediaType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "readOnly": true
+        },
+        "url": {
+          "type": ["string", "null"],
+          "readOnly": true
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true
+        }
+      }
+    },
+    "AttachmentRelationships": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": ["type", "id"],
+              "properties": {
+                "type": {
+                  "const": "session"
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "AttachmentResource": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "properties": {
+        "type": {
+          "const": "attachment"
+        },
+        "id": {
+          "type": "string"
+        },
+        "attributes": {
+          "$ref": "#/components/schemas/AttachmentAttributes"
+        },
+        "relationships": {
+          "$ref": "#/components/schemas/AttachmentRelationships"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "AttachmentWrite": {
+      "description": "The body of a create or an update. The server sets the read-only fields.",
+      "type": "object",
+      "required": ["data"],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "attachment"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "mediaType": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "relationships": {
+              "$ref": "#/components/schemas/AttachmentRelationships"
             }
           }
         }

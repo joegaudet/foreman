@@ -11,7 +11,7 @@ from datetime import datetime
 
 MAX_NAME_LENGTH = 256
 DEFAULT_LIMITS = {"max_event_bytes": 1024 * 1024, "max_name_length": MAX_NAME_LENGTH, "max_depth": 32}
-SERVER_TYPES = ["token.delta", "machine", "tool.call", "presence", "notification", "error"]
+SERVER_TYPES = ["token.delta", "machine", "tool.call", "presence", "notification", "error", "tool.resume"]
 CLIENT_TYPES = ["tool.result"]
 NOTIFICATION_KINDS = ["run-done", "approval-needed", "error"]
 TURN_MODES = ["strict", "round-robin", "moderator", "handoff"]
@@ -221,6 +221,8 @@ class _Checker:
             }
         if kind == "tool.result":
             return self.tool_result(source)
+        if kind == "tool.resume":
+            return self.tool_resume(source)
         if kind == "presence":
             return self.presence(source)
         if kind == "notification":
@@ -268,6 +270,20 @@ class _Checker:
         if "code" in error:
             copy["code"] = self.name(error["code"], "error.code")
         return {"type": "tool.result", "toolCall": tool_call, "ok": False, "error": copy}
+
+    def tool_resume(self, source):
+        event = {
+            "type": "tool.resume",
+            "toolCall": self.name(source.get("toolCall"), "toolCall"),
+            "turn": self.name(source.get("turn"), "turn"),
+            "approval": self.name(source.get("approval"), "approval"),
+        }
+        if not isinstance(source.get("approved"), bool):
+            self.fail("approved", "must be true or false")
+        event["approved"] = source["approved"]
+        if "reason" in source:
+            event["reason"] = self.string(source["reason"], "reason")
+        return event
 
     def presence(self, source):
         members = source.get("members")

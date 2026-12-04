@@ -16,8 +16,11 @@ from starlette.concurrency import run_in_threadpool
 from .api import Api
 from .bridge import Bridge
 from .dovetail import DovetailServer, dovetail_routes
+from .hooks import Hooks
+from .providers import provider_for as vault_provider_for
 from .rate_limit import RateLimiter
 from .resources import Resources
+from .runtime import Runtime
 
 # The path of the Dovetail routes in the app.
 DOVETAIL_PATH = "/foreman/dovetail"
@@ -29,7 +32,14 @@ class Foreman:
     """The server of Foreman for a FastAPI app.
 
     `authenticate`, `authorize`, `run_turn`, `on_answer` and `on_error` are the hooks of Api.
-    `tracer` is an OpenTelemetry tracer for the spans of the API (ADR 0065).
+    `tracer` is an OpenTelemetry tracer for the spans of the API and of the runtime (ADR 0065).
+
+    With no `run_turn` hook, the built-in runtime runs the agent turns (ADR 0130): give
+    `runtime`, or the options of a Runtime (`provider_for`, `tools`, `webhooks`, `prices`,
+    `max_steps`). With a `vault` and no `provider_for`, the provider of each agent comes from
+    its provider record and the vault. `content_store` and `max_attachment_bytes` are the
+    options of the uploads. With `webhooks` (a Webhooks client), the hooks of the registry get
+    the session events; `hook_spawn` runs each send (default: a new thread).
     `store` is a record store (default: memory), or give `resources`. `clock` and `ids` are the
     time and the ids of new resources, for tests. `dovetail` gives more options to the
     DovetailServer, as `limits`.
@@ -52,6 +62,16 @@ class Foreman:
         ids=None,
         dovetail=None,
         tracer=None,
+        runtime=None,
+        provider_for=None,
+        tools=None,
+        webhooks=None,
+        prices=None,
+        max_steps=20,
+        content_store=None,
+        max_attachment_bytes=None,
+        vault=None,
+        hook_spawn=None,
     ):
         self.authenticate = authenticate
         self.authorize = authorize or (lambda *_: True)
@@ -62,6 +82,25 @@ class Foreman:
         )
         self.bridge.server = self.dovetail
         self.bridge.track(self.resources)
+        self.vault = vault
+        if provider_for is None and vault is not None:
+            provider_for = vault_provider_for(vault)
+        if webhooks is not None:
+            Hooks(self.resources, webhooks, on_error=on_error, spawn=hook_spawn).attach(self.bridge)
+        if runtime is None and run_turn is None and provider_for is not None:
+            runtime = Runtime(
+                self.resources,
+                bridge=self.bridge,
+                provider_for=provider_for,
+                tools=tools,
+                webhooks=webhooks,
+                tracer=tracer,
+                prices=prices,
+                max_steps=max_steps,
+                on_error=on_error,
+            )
+        self.runtime = runtime
+        limits = {} if max_attachment_bytes is None else {"max_attachment_bytes": max_attachment_bytes}
         self.api = Api(
             self.resources,
             authenticate,
@@ -72,6 +111,9 @@ class Foreman:
             on_error=on_error,
             bridge=self.bridge,
             tracer=tracer,
+            runtime=runtime,
+            content_store=content_store,
+            **limits,
         )
         self.router = self._routes()
 

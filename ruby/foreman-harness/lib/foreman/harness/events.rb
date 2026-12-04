@@ -11,7 +11,7 @@ module Foreman
     module Events
       MAX_NAME_LENGTH = 256
       DEFAULT_LIMITS = { max_event_bytes: 1024 * 1024, max_name_length: MAX_NAME_LENGTH, max_depth: 32 }.freeze
-      SERVER_TYPES = %w[token.delta machine tool.call presence notification error].freeze
+      SERVER_TYPES = %w[token.delta machine tool.call presence notification error tool.resume].freeze
       CLIENT_TYPES = %w[tool.result].freeze
       NOTIFICATION_KINDS = %w[run-done approval-needed error].freeze
       TURN_MODES = %w[strict round-robin moderator handoff].freeze
@@ -199,6 +199,7 @@ module Foreman
           when "tool.result" then tool_result(source)
           when "presence" then presence(source)
           when "notification" then notification(source)
+          when "tool.resume" then tool_resume(source)
           else
             { "type" => "error", "code" => name(source["code"], "code"), "message" => string(source["message"], "message") }
           end
@@ -249,6 +250,15 @@ module Foreman
             copy
           end
           { "type" => "presence", "members" => list, "holder" => holder.nil? ? nil : name(holder, "holder") }
+        end
+
+        def tool_resume(source)
+          event = { "type" => "tool.resume", "toolCall" => name(source["toolCall"], "toolCall"),
+                    "turn" => name(source["turn"], "turn"), "approval" => name(source["approval"], "approval") }
+          fail("approved", "must be true or false") unless [true, false].include?(source["approved"])
+          event["approved"] = source["approved"]
+          event["reason"] = string(source["reason"], "reason") if source.key?("reason")
+          event
         end
 
         def notification(source)

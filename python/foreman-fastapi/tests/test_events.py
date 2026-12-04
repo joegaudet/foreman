@@ -9,7 +9,7 @@ import math
 import unittest
 
 from foreman_fastapi.events import parse_event
-from support import fixture
+from support import FIXTURES, fixture
 
 
 def _event(**fields):
@@ -40,10 +40,12 @@ def _invalid(row):
     return test
 
 
-for _row in fixture("events")["valid"]:
-    setattr(FixtureTest, "test_accepts_" + _row["name"].replace(" ", "_"), _valid(_row))
-for _row in fixture("events")["invalid"]:
-    setattr(FixtureTest, "test_refuses_" + _row["name"].replace(" ", "_"), _invalid(_row))
+# events-next.json has the rows of wave 7 until they move into events.json (ADR 0100).
+for _name in [name for name in ("events", "events-next") if (FIXTURES / f"{name}.json").exists()]:
+    for _row in fixture(_name)["valid"]:
+        setattr(FixtureTest, "test_accepts_" + _row["name"].replace(" ", "_"), _valid(_row))
+    for _row in fixture(_name)["invalid"]:
+        setattr(FixtureTest, "test_refuses_" + _row["name"].replace(" ", "_"), _invalid(_row))
 
 
 class EventsTest(unittest.TestCase):

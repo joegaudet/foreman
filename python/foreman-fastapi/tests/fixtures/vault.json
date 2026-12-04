@@ -1,0 +1,7 @@
+{
+  "$comment": "A secret that the Node vault sealed with the host key (32 bytes of 7, as base64).",
+  "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+  "name": "anthropic",
+  "secret": "sk-test-secret",
+  "sealed": "{\"v\":1,\"alg\":\"A256GCM\",\"key\":\"{\\\"iv\\\":\\\"9zjDSAm5uvuNCBV8\\\",\\\"tag\\\":\\\"js7dZyU0f1dqlToq4khERA==\\\",\\\"data\\\":\\\"8BZ5ifrRZfN/OxLjS++LMcQyR+MKehuGZ/SNwPesAIY=\\\"}\",\"iv\":\"uC+iHANNn1L9BtLv\",\"tag\":\"b4m3mPqD1/PhjdgDer6udw==\",\"data\":\"Q8kM+lBZ/FftcF3L0r4=\"}"
+}

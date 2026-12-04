@@ -3,16 +3,21 @@
 Dovetail has no Python package. This module has the server side of the Dovetail wire protocol
 (version 1) that Foreman needs: hello and welcome, ping, rooms with the authorize hook, the
 store feed with cursors and `since`, writes with ack and reject, the doc relay and awareness.
-It follows the rules of the Dovetail Ruby gem. It has no notification store: a write to a
-per-user room gets a reject. The routes carry the frames over SSE and WebSocket.
+It follows the rules of the Dovetail Ruby gem, also for the notifications: `notify` stores a
+notification and sends it to the per-user room, and a write to the own per-user room changes
+only `readAt`, `seenAt` and `archivedAt`. A broker (MemoryBroker, PostgresBroker) sends the
+feeds and the relays of a room to the servers of the other processes. The routes carry the
+frames over SSE and WebSocket, and give the notifications over HTTP.
 """
 
 import asyncio
+import copy
 import json
 import re
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Request, WebSocket
 from fastapi import Response as HttpResponse
@@ -28,6 +33,137 @@ USER_ROOM_PREFIX = "user:"
 BASE64 = re.compile(r"\A(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?\Z")
 # A comment line keeps an idle SSE stream open through proxies.
 HEARTBEAT_SECONDS = 15
+NOTIFICATION_TYPE = "notification"
+NOTIFICATION_FILTERS = {
+    "all": lambda n: n["attributes"]["archivedAt"] is None,
+    "unread": lambda n: n["attributes"]["archivedAt"] is None and n["attributes"]["readAt"] is None,
+    "archived": lambda n: n["attributes"]["archivedAt"] is not None,
+}
+NOTIFICATION_TIMES = ("readAt", "seenAt", "archivedAt")
+
+
+class MemoryNotificationStore:
+    """The notifications of each user, in memory. The same interface as the store of the
+    Dovetail Ruby gem: add, get, list, update, mark_all_read and unread_count."""
+
+    def __init__(self):
+        self._users = {}
+        self._lock = threading.Lock()
+
+    def add(self, user_id, notification):
+        with self._lock:
+            self._users.setdefault(user_id, []).append(copy.deepcopy(notification))
+
+    def _find(self, user_id, id):
+        return next((n for n in self._users.get(user_id, []) if n["id"] == id), None)
+
+    def get(self, user_id, id):
+        with self._lock:
+            return copy.deepcopy(self._find(user_id, id))
+
+    def list(self, user_id, filter="all", before=None, limit=20):
+        """A page, the newest first: {"data", "next"}. `next` is the `before` of the older page."""
+        limit = min(100, max(1, int(limit)))
+        with self._lock:
+            items = [n for n in reversed(self._users.get(user_id, [])) if NOTIFICATION_FILTERS[filter](n)]
+            if before is not None:
+                at = next((i for i, n in enumerate(items) if n["id"] == before), None)
+                items = [] if at is None else items[at + 1 :]
+            data = copy.deepcopy(items[:limit])
+            return {"data": data, "next": data[-1]["id"] if len(items) > limit else None}
+
+    def update(self, user_id, id, changes):
+        """Changes the times of a notification. None when the user has no such notification."""
+        with self._lock:
+            found = self._find(user_id, id)
+            if found is None:
+                return None
+            found["attributes"].update({k: v for k, v in changes.items() if k in NOTIFICATION_TIMES})
+            return copy.deepcopy(found)
+
+    def mark_all_read(self, user_id, at):
+        with self._lock:
+            changed = [n for n in self._users.get(user_id, []) if NOTIFICATION_FILTERS["unread"](n)]
+            for notification in changed:
+                notification["attributes"]["readAt"] = at
+            return copy.deepcopy(changed)
+
+    def unread_count(self, user_id):
+        with self._lock:
+            return len([n for n in self._users.get(user_id, []) if NOTIFICATION_FILTERS["unread"](n)])
+
+
+class MemoryBroker:
+    """A broker in one process, for tests: each server on it gets the messages of the others."""
+
+    def __init__(self):
+        self._subscribers = []
+
+    def subscribe(self, callback):
+        self._subscribers.append(callback)
+
+    def publish(self, payload):
+        for callback in list(self._subscribers):
+            callback(payload)
+
+    def close(self):
+        pass
+
+
+class PostgresBroker:
+    """A broker on Postgres `LISTEN` and `NOTIFY`, for servers in more than one process.
+
+    `connect()` gives a new connection with the API of psycopg 3 in autocommit mode, as
+    `lambda: psycopg.connect(url, autocommit=True)`. The broker does not import psycopg.
+
+    shortcut: Postgres refuses a NOTIFY payload of 8000 bytes or more, so a large feed does not
+    reach the other processes; send large documents by reference when a host needs them.
+    """
+
+    def __init__(self, connect, channel="foreman_dovetail", poll_seconds=1.0, on_error=None):
+        self._connect = connect
+        self._channel = channel
+        self._poll = poll_seconds
+        self._on_error = on_error
+        self._sender = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._threads = []
+
+    def subscribe(self, callback):
+        listener = self._connect()
+        listener.execute(f'LISTEN "{self._channel}"')
+
+        def listen():
+            try:
+                while not self._stop.is_set():
+                    for notify in listener.notifies(timeout=self._poll):
+                        try:
+                            callback(json.loads(notify.payload))
+                        except Exception as error:  # One bad message must not stop the listener.
+                            if self._on_error:
+                                self._on_error(error)
+            finally:
+                listener.close()
+
+        thread = threading.Thread(target=listen, daemon=True)
+        self._threads.append(thread)
+        thread.start()
+
+    def publish(self, payload):
+        with self._lock:
+            if self._sender is None:
+                self._sender = self._connect()
+            self._sender.execute("SELECT pg_notify(%s, %s)", (self._channel, json.dumps(payload, separators=(",", ":"))))
+
+    def close(self):
+        self._stop.set()
+        for thread in self._threads:
+            thread.join(self._poll * 2 + 1)
+        with self._lock:
+            if self._sender is not None:
+                self._sender.close()
+                self._sender = None
 
 
 class _Failure(Exception):
@@ -287,10 +423,14 @@ class DovetailServer:
     - `authorize(user, room, action)` gives True to allow. The action is "join" or "write".
     - `handle_write(write)` gets {"user", "session", "room", "op"} and gives {"ok": True} (with
       an optional "document") or {"ok": False, "status", "errors"}.
+    - `notifications`: the notification store (default: memory).
+    - `broker`: sends the feeds and the relays to the servers of other processes (default:
+      none, one process).
     """
 
     def __init__(self, authenticate=None, authorize=None, handle_write=None, limits=None, history=1000,
-                 awareness_timeout=30, clock=time.monotonic, on_error=None):
+                 awareness_timeout=30, clock=time.monotonic, on_error=None, notifications=None, broker=None,
+                 wall_clock=None):
         self._authenticate = authenticate
         self._authorize = authorize
         self._handle_write = handle_write
@@ -305,6 +445,12 @@ class DovetailServer:
         self._awareness = {}
         self._connections = {}
         self._lock = threading.RLock()
+        self.notifications = notifications if notifications is not None else MemoryNotificationStore()
+        self._wall_clock = wall_clock or (lambda: datetime.now(timezone.utc))
+        self._id = str(uuid.uuid4())
+        self._broker = broker
+        if broker is not None:
+            broker.subscribe(self._from_broker)
 
     def connect(self, sink):
         """Serves one connection."""
@@ -332,11 +478,63 @@ class DovetailServer:
         return self._feed(room, [{"op": "delete", "ref": ref}])
 
     def close(self):
-        """Closes each connection."""
+        """Closes each connection and the broker."""
         with self._lock:
             connections = list(self._connections.values())
         for connection in connections:
             connection.close(1001, "the server closed")
+        if self._broker is not None:
+            self._broker.close()
+
+    # The notifications (Dovetail ADR 0009 and ADR 0012).
+
+    def _now(self):
+        moment = self._wall_clock().astimezone(timezone.utc)
+        return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+    def notify(self, user_id, verb, actor, target, id=None, attributes=None):
+        """Makes a notification for a user, stores it and sends it to the per-user room."""
+        times = {"verb": verb, "createdAt": self._now(), "readAt": None, "seenAt": None, "archivedAt": None}
+        notification = {
+            "type": NOTIFICATION_TYPE,
+            "id": id or str(uuid.uuid4()),
+            "attributes": {**(attributes or {}), **times},
+            "relationships": {"actor": {"data": actor}, "target": {"data": target}},
+        }
+        self.notifications.add(str(user_id), notification)
+        self.publish(USER_ROOM_PREFIX + str(user_id), {"data": notification})
+        return notification
+
+    def _change(self, user_id, id, changes):
+        changed = self.notifications.update(str(user_id), id, changes)
+        if changed is not None:
+            self.publish(USER_ROOM_PREFIX + str(user_id), {"data": changed})
+        return changed
+
+    def mark_read(self, user_id, id):
+        return self._change(user_id, id, {"readAt": self._now()})
+
+    def archive(self, user_id, id):
+        return self._change(user_id, id, {"archivedAt": self._now()})
+
+    def mark_all_read(self, user_id):
+        """Marks each unread notification as read. Gives the count that changed."""
+        changed = self.notifications.mark_all_read(str(user_id), self._now())
+        ops = [{"op": "upsert", "document": {"data": n}} for n in changed]
+        for start in range(0, len(ops), self.limits["max_ops"]):
+            self._feed(USER_ROOM_PREFIX + str(user_id), ops[start : start + self.limits["max_ops"]])
+        return len(changed)
+
+    # The broker.
+
+    def _from_broker(self, payload):
+        if payload.get("origin") == self._id:
+            return
+        message = payload["message"]
+        if message["type"] == "feed":
+            self._feed(message["room"], message["ops"], broadcast=False)
+        else:
+            self._deliver(message["room"], message, payload.get("except"), broadcast=False)
 
     def sweep_awareness(self):
         """Removes each awareness state that is older than the timeout. Call it from time to time."""
@@ -348,14 +546,16 @@ class DovetailServer:
 
     # The rules (Dovetail docs/protocol.md, "Server rules").
 
-    def _deliver(self, room, message, except_id=None):
+    def _deliver(self, room, message, except_id=None, broadcast=True):
         with self._lock:
             members = list(self._rooms.get(room, {}).values())
         for member in members:
             if member.id != except_id:
                 member.send(message)
+        if broadcast and self._broker is not None:
+            self._broker.publish({"origin": self._id, "except": except_id, "message": message})
 
-    def _feed(self, room, ops, except_id=None):
+    def _feed(self, room, ops, except_id=None, broadcast=True):
         checker = _Checker(DEFAULT_LIMITS)
         try:
             checker.name(room, "room")
@@ -369,7 +569,10 @@ class DovetailServer:
                 feed["log"].append((feed["seq"], op))
             del feed["log"][: max(0, len(feed["log"]) - self._history)]
             cursor = f"c{feed['seq']}"
-        self._deliver(room, {"type": "feed", "room": room, "cursor": cursor, "ops": ops}, except_id)
+        # Each process has its own cursors, so the broker carries the ops with no cursor.
+        self._deliver(room, {"type": "feed", "room": room, "cursor": cursor, "ops": ops}, except_id, broadcast=False)
+        if broadcast and self._broker is not None:
+            self._broker.publish({"origin": self._id, "message": {"type": "feed", "room": room, "ops": ops}})
         return cursor
 
     def _handle(self, connection, text):
@@ -493,7 +696,7 @@ class DovetailServer:
         if not self._allowed(connection.user, room, "write"):
             raise _Refusal("forbidden", "You cannot write to this room.")
         if _is_user_room(room):
-            return self._reject(connection, message, 422, "This server keeps no notifications.")
+            return self._notification_write(connection, message)
         write = {"user": connection.user, "session": connection.id, "room": room, "op": message["op"]}
         result = self._handle_write(write) if self._handle_write else {"ok": True}
         if not result.get("ok"):
@@ -506,6 +709,21 @@ class DovetailServer:
         if document:
             ack["document"] = document
         connection.send(ack)
+        return None
+
+    def _notification_write(self, connection, message):
+        """A write to the own per-user room changes the read, seen and archived times only."""
+        op = message["op"]
+        data = op["document"]["data"] if op["op"] == "upsert" else None
+        if not (isinstance(data, dict) and data.get("type") == NOTIFICATION_TYPE):
+            return self._reject(connection, message, 422, "A per-user room takes only notification upserts.")
+        changes = {k: v for k, v in (data.get("attributes") or {}).items() if k in NOTIFICATION_TIMES}
+        changed = self.notifications.update(_user_id(connection.user), data["id"], changes)
+        if changed is None:
+            return self._reject(connection, message, 404, "Not found")
+        document = {"data": changed}
+        cursor = self._feed(message["room"], [{"op": "upsert", "document": document}], connection.id)
+        connection.send({"type": "ack", "ref": message["id"], "cursor": cursor, "document": document})
         return None
 
     @staticmethod
@@ -564,9 +782,41 @@ def dovetail_routes(server, prefix):
     - `GET <prefix>/sse` and `POST <prefix>/sse/{connection}`: the SSE endpoint. The stream
       starts with an `open` event that has the id of the connection. Each client frame goes in
       its own POST.
+    - `GET <prefix>/notifications?filter=unread|all|archived&before=<next>&limit=<n>` and
+      `POST <prefix>/notifications/read-all`: the notifications of the user of the token.
     """
     router = APIRouter()
     streams = {}
+
+    def answer(status, body):
+        return HttpResponse(json.dumps(body), status_code=status, media_type="application/vnd.api+json")
+
+    def user_of(request):
+        header = request.headers.get("authorization") or ""
+        user = server.authenticate(header[len("Bearer ") :] if header.startswith("Bearer ") else None)
+        return None if user is None else _user_id(user)
+
+    @router.get(f"{prefix}/notifications")
+    def notifications(request: Request):
+        """A page of notifications, the newest first, with `meta.next` and `meta.unread`."""
+        user_id = user_of(request)
+        if user_id is None:
+            return answer(401, {"errors": [{"status": "401", "title": "Unauthorized"}]})
+        query = request.query_params
+        filter = query.get("filter", "all")
+        if filter not in NOTIFICATION_FILTERS:
+            return answer(400, {"errors": [{"status": "400", "title": "Unknown filter"}]})
+        limit = query.get("limit", "20")
+        page = server.notifications.list(user_id, filter, query.get("before"), int(limit) if limit.isdigit() else 20)
+        meta = {"next": page["next"], "unread": server.notifications.unread_count(user_id)}
+        return answer(200, {"data": page["data"], "meta": meta})
+
+    @router.post(f"{prefix}/notifications/read-all")
+    def read_all(request: Request):
+        user_id = user_of(request)
+        if user_id is None:
+            return answer(401, {"errors": [{"status": "401", "title": "Unauthorized"}]})
+        return answer(200, {"meta": {"updated": server.mark_all_read(user_id)}})
 
     @router.websocket(f"{prefix}/ws")
     async def dovetail_ws(websocket: WebSocket):

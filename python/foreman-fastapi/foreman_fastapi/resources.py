@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from . import schema
-from .memory_store import MemoryStore
+from .memory_store import MemoryStore, _page
 from .protocol import API_BASE
 from .schema import ResourceError
 
@@ -31,6 +31,7 @@ TYPES = {
     "livery": "liveries",
     "approval": "approvals",
     "budget": "budgets",
+    "attachment": "attachments",
 }
 REGISTRY_KINDS = ["tool", "rule", "skill", "agent", "provider", "mcp-server", "hook", "livery"]
 # A credential reference: a scheme and a name, as vault:anthropic. Never a raw key.
@@ -39,7 +40,8 @@ NO_USAGE = {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWri
 
 # The value of each writable attribute that a create body can leave out.
 DEFAULTS = {
-    "session": {"title": None},
+    "session": {"title": None, "skills": {"enabled": [], "disabled": []}},
+    "turn": {"mode": None},
     "message": {"parts": []},
     "tool-call": {"arguments": {}},
     "tool": {
@@ -63,13 +65,22 @@ DEFAULTS = {
 def _created(type_, now):
     """The read-only attributes of a new resource. Only the server sets them."""
     return {
-        "session": {"state": "idle", "createdAt": now, "updatedAt": now},
-        "turn": {"state": "pending", "humanKind": None, "usage": dict(NO_USAGE), "costUsd": 0, "createdAt": now},
+        "session": {"state": "idle", "createdAt": now, "updatedAt": now, "usage": dict(NO_USAGE), "costUsd": 0},
+        "turn": {
+            "state": "pending",
+            "humanKind": None,
+            "usage": dict(NO_USAGE),
+            "costUsd": 0,
+            "createdAt": now,
+            "startedAt": None,
+            "endedAt": None,
+        },
         "message": {"createdAt": now},
         "tool-call": {"state": "proposed", "result": None, "error": None, "trimmed": False, "outputHandle": None},
         "skill": {"version": 1},
         "approval": {"state": "pending", "options": None},
         "budget": {"used": {**NO_USAGE, "costUsd": 0, "steps": 0}},
+        "attachment": {"size": None, "url": None, "createdAt": now},
     }.get(type_, {})
 
 
@@ -142,17 +153,22 @@ class Resources:
     def list(self, type_, filter=None):
         """The resources of `type_`. With `filter` ({relationship: id}), only the resources
         with those relationships."""
-        records = self.store.list(type_)
-        if not filter:
-            return records
-        return [
+        return self.page(type_, filter)[0]
+
+    def page(self, type_, filter=None, after=None, limit=None):
+        """A page of the resources of `type_`, in order: (records, the id for `after` of the
+        next page, or None). The store filters and pages when it has `query` (ADR 0051)."""
+        if hasattr(self.store, "query"):
+            return self.store.query(type_, filter or {}, after, limit)
+        records = [
             record
-            for record in records
+            for record in self.store.list(type_)
             if all(
                 any(identifier["id"] == id for identifier in identifiers(record["relationships"].get(name)))
-                for name, id in filter.items()
+                for name, id in (filter or {}).items()
             )
         ]
+        return _page(records, after, limit)
 
     def get(self, type_, id):
         return self.store.get(type_, id)

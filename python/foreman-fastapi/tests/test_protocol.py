@@ -42,6 +42,10 @@ class ProtocolTest(unittest.TestCase):
             p.error_document("unsupported-version"),
         )
         self.assertEqual(429, p.ERROR_CODES["budget-exceeded"])
+        self.assertEqual(
+            {"errors": [{"status": "409", "code": "session-busy", "title": "Session busy"}]},
+            p.error_document("session-busy"),
+        )
 
 
 if __name__ == "__main__":

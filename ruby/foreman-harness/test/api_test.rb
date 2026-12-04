@@ -134,6 +134,19 @@ class ApiTest < Minitest::Test
     assert_equal ["u1", "read", { "type" => "session", "id" => "s9" }], @authorized.last
   end
 
+  def test_a_list_gives_pages_with_a_link_to_the_next_page
+    3.times { |index| create("tool", { "name" => "t#{index}" }) }
+    status, _, json = request("GET", "/foreman/tools?page%5Bsize%5D=2")
+    assert_equal [200, %w[t0 t1]], [status, json["data"].map { |r| r["attributes"]["name"] }]
+    after = json["data"][1]["id"]
+    assert_equal "/foreman/tools?page%5Bsize%5D=2&page%5Bafter%5D=#{after}", json["links"]["next"]
+    json = request("GET", json["links"]["next"])[2]
+    assert_equal [%w[t2], nil], [json["data"].map { |r| r["attributes"]["name"] }, json.dig("links", "next")]
+    assert_equal 3, request("GET", "/foreman/tools")[2]["data"].length
+    status, _, json = request("GET", "/foreman/tools?page%5Bsize%5D=0")
+    assert_equal [400, "/page[size]"], [status, json["errors"][0]["source"]["parameter"]]
+  end
+
   def test_a_list_takes_a_filter_of_relationships
     s1 = create("session", { "mode" => "strict" })[2]["data"]["id"]
     s2 = create("session", { "mode" => "strict" })[2]["data"]["id"]

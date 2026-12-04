@@ -1,0 +1,513 @@
+"""The built-in agent runtime (ADR 0130).
+
+It runs agent turns in the background with the loop of the model, the tools and the approvals.
+Each change of state goes through the machines (machines.py): the runtime fires the event,
+writes the new state to the resource, and sends the machine event to the room of the session.
+The API uses it when the host gives no `run_turn` hook.
+"""
+
+import queue
+import threading
+import time
+import uuid
+
+from . import telemetry
+from .machines import SessionMachine, ToolCallMachine, TurnMachine
+from .providers import ProviderError
+from .resources import NO_USAGE
+
+BUSY = ("agentTurn", "handoff")
+DENIED = "The user denied the tool call."
+_MACHINES = {"session": SessionMachine, "turn": TurnMachine, "tool-call": ToolCallMachine}
+_LIMITS = (("maxSteps", "steps"), ("maxInputTokens", "inputTokens"), ("maxOutputTokens", "outputTokens"), ("maxCostUsd", "costUsd"))
+
+
+class _Stopped(Exception):
+    """The turn ended outside the run (a stop). The run writes nothing more."""
+
+
+def _ref(type_, id):
+    return {"data": {"type": type_, "id": id}}
+
+
+def _related(record, name):
+    data = (record["relationships"].get(name) or {}).get("data")
+    return data.get("id") if isinstance(data, dict) else None
+
+
+def budget_of(resources, session):
+    budget_id = _related(session, "budget")
+    return resources.get("budget", budget_id) if budget_id else None
+
+
+def budget_spent(budget):
+    """True when a limit of the budget is spent: steps, tokens or cost."""
+    if budget is None:
+        return False
+    attributes, used = budget["attributes"], budget["attributes"]["used"]
+    return any(attributes[limit] is not None and used[name] >= attributes[limit] for limit, name in _LIMITS)
+
+
+def fire(resources, bridge, record, event, *args, attributes=None, session_id=None, **context):
+    """Fires a machine event on a session, turn or tool-call record and writes the new state.
+
+    `context` gives the machine its context (as `mode` and `queue` of a session). Gives the
+    record after the write.
+    """
+    machine = _MACHINES[record["type"]](record["attributes"]["state"], **context)
+    machine.fire(event, *args)
+    changes = {"state": machine.state, **(attributes or {})}
+    if record["type"] == "session":
+        changes["mode"] = machine.mode
+    if record["type"] == "turn":
+        changes["humanKind"] = machine.human_kind
+    if record["type"] == "tool-call" and machine.reason is not None:
+        changes["error"] = machine.reason
+    updated = resources.patch(record["type"], record["id"], changes)
+    if bridge is not None and session_id is not None:
+        machine_name = record["type"]
+        bridge.emit(session_id, {"type": "machine", "machine": machine_name, "id": record["id"], "event": event, "args": list(args)})
+    return updated
+
+
+def cancel_turn(resources, bridge, turn_id):
+    """Stop: cancels a turn that has not ended and its tool calls, and the session goes idle."""
+    turn = resources.find("turn", turn_id)
+    if TurnMachine(turn["attributes"]["state"]).final:
+        return turn
+    session_id = _related(turn, "session")
+    turn = fire(resources, bridge, turn, "cancel", attributes={"endedAt": resources.now()}, session_id=session_id)
+    for call in resources.list("tool-call", {"turn": turn_id}):
+        if not ToolCallMachine(call["attributes"]["state"]).final:
+            fire(resources, bridge, call, "cancel", session_id=session_id)
+    session = resources.get("session", session_id)
+    if session is not None and session["attributes"]["state"] in BUSY:
+        fire(resources, bridge, session, "stop", session_id=session_id, mode=session["attributes"]["mode"])
+    return turn
+
+
+def _cost(prices, model, usage):
+    price = prices.get(model)
+    if not price:
+        return 0
+    cached = usage["cacheReadTokens"] + usage["cacheWriteTokens"]
+    total = (
+        (usage["inputTokens"] - cached) * price.get("input", 0)
+        + usage["outputTokens"] * price.get("output", 0)
+        + usage["cacheReadTokens"] * price.get("cacheRead", price.get("input", 0))
+        + usage["cacheWriteTokens"] * price.get("cacheWrite", price.get("input", 0))
+    )
+    return total / 1_000_000
+
+
+def _add(usage, more):
+    return {key: usage.get(key, 0) + more.get(key, 0) for key in NO_USAGE}
+
+
+class _Run:
+    """One run of the agents of a turn: the cancel signal, the approval waits and the timeout."""
+
+    def __init__(self):
+        self.cancel = threading.Event()
+        self.waits = {}
+        self.timed_out = False
+        self.pending = []
+
+    def stop(self, timed_out=False):
+        self.timed_out = self.timed_out or timed_out
+        self.cancel.set()
+        for answers in list(self.waits.values()):
+            answers.put(None)
+
+
+class Runtime:
+    """Options:
+
+    - `provider_for(agent, provider_record)` gives the provider of an agent.
+    - `tools`: {name: callable(arguments)} for the tools with `execution: server`.
+    - `webhooks`: a client with `call(url, payload)` for the tools with `execution: webhook`.
+    - `prices`: {model: {"input", "output", "cacheRead", "cacheWrite"}} in USD for a million
+      tokens.
+    - `spawn(work)` runs `work` in the background. Default: a new thread.
+    """
+
+    def __init__(
+        self,
+        resources,
+        bridge=None,
+        provider_for=None,
+        tools=None,
+        webhooks=None,
+        tracer=None,
+        prices=None,
+        spawn=None,
+        max_steps=20,
+        client_tool_timeout=300,
+        on_error=None,
+    ):
+        self.resources = resources
+        self.bridge = bridge
+        self._provider_for = provider_for
+        self._tools = tools or {}
+        self._webhooks = webhooks
+        self._tracer = tracer
+        self._prices = prices or {}
+        self._spawn = spawn
+        self._max_steps = max_steps
+        self._client_tool_timeout = client_tool_timeout
+        self._on_error = on_error
+        self.lock = threading.RLock()
+        self._runs = {}
+        self._approvals = {}
+        self._threads = []
+
+    # The API calls these.
+
+    def start(self, turn, session_id, agents):
+        """Runs the agents of a turn in order, in the background."""
+        run = _Run()
+        with self.lock:
+            self._runs[turn["id"]] = run
+
+        def work():
+            self._run(run, turn, session_id, agents)
+
+        if self._spawn:
+            self._spawn(work)
+            return
+        thread = threading.Thread(target=work, daemon=True)
+        with self.lock:
+            self._threads = [t for t in self._threads if t.is_alive()] + [thread]
+        thread.start()
+
+    def stop(self, turn_id):
+        """Sets the cancel signal of the run of a turn and wakes its approval waits."""
+        with self.lock:
+            run = self._runs.get(turn_id)
+            if run is not None:
+                run.stop()
+
+    def resume(self, approval_id, approved, reason=None):
+        """Wakes the tool call that waits for this approval."""
+        with self.lock:
+            answers = self._approvals.get(approval_id)
+        if answers is not None:
+            answers.put((approved, reason))
+
+    def wait(self, timeout=None):
+        """Waits for the runs of this process to end. For tests and shutdown."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        for thread in list(self._threads):
+            thread.join(None if deadline is None else max(0, deadline - time.monotonic()))
+
+    def shutdown(self, timeout=5):
+        """Stops each run and waits for it."""
+        with self.lock:
+            runs = list(self._runs.values())
+        for run in runs:
+            run.stop()
+        self.wait(timeout)
+
+    # The run.
+
+    def _run(self, run, turn, session_id, agents):
+        try:
+            for index, agent_id in enumerate(agents):
+                if index > 0:
+                    relationships = {"session": _ref("session", session_id), "parent": _ref("turn", turn["id"])}
+                    data = {"attributes": {"author": "agent", "authorId": agent_id}, "relationships": relationships}
+                    turn = self._write(run, None, lambda data=data: self.resources.insert("turn", data))
+                    with self.lock:
+                        self._runs[turn["id"]] = run
+                if not self._turn(run, turn["id"], session_id, agent_id):
+                    return
+                self._write(run, None, lambda queue=agents[index:]: self._agent_done(session_id, queue))
+        except _Stopped:
+            pass
+        except Exception as error:  # A bug of the runtime must not end the process.
+            if self._on_error:
+                self._on_error(error)
+        finally:
+            with self.lock:
+                for turn_id in [t for t, r in self._runs.items() if r is run]:
+                    del self._runs[turn_id]
+
+    def _agent_done(self, session_id, queue):
+        session = self.resources.find("session", session_id)
+        mode = session["attributes"]["mode"]
+        return fire(self.resources, self.bridge, session, "agentDone", session_id=session_id, mode=mode, queue=queue)
+
+    def _write(self, run, turn_id, change, force=False):
+        """Runs a change under the lock, when the run is not stopped and the turn has not ended."""
+        with self.lock:
+            if run.cancel.is_set() and not force:
+                raise _Stopped()
+            if turn_id is not None and TurnMachine(self.resources.find("turn", turn_id)["attributes"]["state"]).final:
+                raise _Stopped()
+            return change()
+
+    def _fire(self, run, type_, id, turn_id, session_id, event, *args, attributes=None, force=False):
+        def change():
+            record = self.resources.find(type_, id)
+            context = {"pending_tools": run.pending} if type_ == "turn" else {}
+            return fire(self.resources, self.bridge, record, event, *args, attributes=attributes, session_id=session_id, **context)
+
+        return self._write(run, turn_id, change, force)
+
+    def _end(self, run, turn_id, session_id, message=None, force=False):
+        """Ends a turn with `finish`, or with `fail` and a stop of the session. Gives True when
+        the turn is done."""
+        now = self.resources.now()
+        if message is None:
+            self._fire(run, "turn", turn_id, turn_id, session_id, "finish", attributes={"endedAt": now})
+            return True
+
+        def change():
+            turn = self.resources.find("turn", turn_id)
+            fire(self.resources, self.bridge, turn, "fail", message, attributes={"endedAt": now}, session_id=session_id)
+            session = self.resources.find("session", session_id)
+            if session["attributes"]["state"] in BUSY:
+                fire(self.resources, self.bridge, session, "stop", session_id=session_id, mode=session["attributes"]["mode"])
+
+        self._write(run, turn_id, change, force)
+        return False
+
+    def _turn(self, run, turn_id, session_id, agent_id):
+        """Runs one agent turn in an `invoke_agent` span. Gives True when the turn is done."""
+        agent = self.resources.find("agent", agent_id)
+        attributes = agent["attributes"]
+        names = telemetry.GEN_AI
+        span_attributes = {
+            names["operation_name"]: telemetry.INVOKE_AGENT,
+            names["agent_name"]: attributes["name"],
+            names["agent_id"]: agent_id,
+            names["conversation_id"]: session_id,
+            names["turn_id"]: turn_id,
+        }
+        if attributes.get("model"):
+            span_attributes[names["request_model"]] = attributes["model"]
+        name = f"{telemetry.INVOKE_AGENT} {attributes['name']}"
+        with telemetry.span(self._tracer, name, "INTERNAL", span_attributes) as current:
+            budget = budget_of(self.resources, self.resources.find("session", session_id))
+            timeout = budget["attributes"]["timeoutMs"] if budget else None
+            timer = threading.Timer(timeout / 1000, run.stop, kwargs={"timed_out": True}) if timeout is not None else None
+            if timer:
+                timer.daemon = True
+                timer.start()
+            try:
+                done = self._loop(run, turn_id, session_id, agent)
+            except _Stopped:
+                done = False
+                if run.timed_out:
+                    try:
+                        self._end(run, turn_id, session_id, "The turn ran longer than the budget allows.", force=True)
+                    except _Stopped:
+                        pass
+            finally:
+                if timer:
+                    timer.cancel()
+            current.set_attribute(names["turn_state"], self.resources.find("turn", turn_id)["attributes"]["state"])
+            return done
+
+    def _loop(self, run, turn_id, session_id, agent):
+        self._fire(run, "turn", turn_id, turn_id, session_id, "stream", attributes={"startedAt": self.resources.now()})
+        provider_id = _related(agent, "provider")
+        provider = self._provider_for(agent, self.resources.get("provider", provider_id) if provider_id else None)
+        tools = {}
+        for ref in (agent["relationships"].get("tools") or {}).get("data") or []:
+            tool = self.resources.get("tool", ref["id"])
+            if tool:
+                tools[tool["attributes"]["name"]] = tool
+        request = {
+            "model": agent["attributes"].get("model"),
+            "system": agent["attributes"].get("instructions"),
+            "messages": self._history(session_id, turn_id),
+            "tools": [
+                {
+                    "name": tool["attributes"]["name"],
+                    "description": tool["attributes"]["description"],
+                    "inputSchema": tool["attributes"]["inputSchema"],
+                }
+                for tool in tools.values()
+            ],
+        }
+        for _ in range(self._max_steps):
+            if budget_spent(budget_of(self.resources, self.resources.find("session", session_id))):
+                return self._end(run, turn_id, session_id, "The budget of the session is spent.")
+            try:
+                parts, message_id = self._step(run, turn_id, session_id, provider, request)
+            except ProviderError as error:
+                if error.code == "cancelled":
+                    raise _Stopped() from error
+                return self._end(run, turn_id, session_id, str(error))
+            request["messages"].append({"role": "assistant", "parts": parts})
+            calls = self._write(run, turn_id, lambda: self._assistant(turn_id, message_id, parts, tools))
+            if not calls:
+                return self._end(run, turn_id, session_id)
+            results = [self._tool(run, turn_id, session_id, use, call, tools.get(use["name"])) for use, call in calls]
+            request["messages"].append({"role": "user", "parts": results})
+            # The model knows the ids of its tool uses; the stored message names the tool-call resources.
+            stored = [{**part, "toolCall": call["id"]} for part, (_, call) in zip(results, calls)]
+            self._write(run, turn_id, lambda: self._message(turn_id, "tool", stored))
+        return self._end(run, turn_id, session_id, "The turn used its last step.")
+
+    def _history(self, session_id, turn_id):
+        """The earlier messages of the session.
+
+        shortcut: only the text parts of earlier turns go to the model; add the tool parts when
+        a host needs them.
+        """
+        history = []
+        for turn in self.resources.list("turn", {"session": session_id}):
+            if turn["id"] == turn_id:
+                continue
+            for message in self.resources.list("message", {"turn": turn["id"]}):
+                parts = [part for part in message["attributes"]["parts"] if part["type"] == "text"]
+                if parts and message["attributes"]["role"] in ("user", "assistant"):
+                    history.append({"role": message["attributes"]["role"], "parts": parts})
+        return history
+
+    def _message(self, turn_id, role, parts, id=None):
+        data = {"attributes": {"role": role, "parts": parts}, "relationships": {"turn": _ref("turn", turn_id)}}
+        if id:
+            data["id"] = id
+        return self.resources.insert("message", data)
+
+    def _step(self, run, turn_id, session_id, provider, request):
+        """One model call in a `chat` span: the message, the usage and the token deltas. Gives
+        the parts of the model."""
+        message_id = str(uuid.uuid4())
+        names = telemetry.GEN_AI
+        model = request["model"]
+        span_attributes = {names["operation_name"]: telemetry.CHAT, names["provider_name"]: getattr(provider, "name", type(provider).__name__)}
+        if model:
+            span_attributes[names["request_model"]] = model
+
+        def delta(text):
+            if self.bridge is not None and not run.cancel.is_set():
+                self.bridge.emit(session_id, {"type": "token.delta", "turn": turn_id, "message": message_id, "text": text})
+
+        with telemetry.span(self._tracer, f"{telemetry.CHAT} {model}", "CLIENT", span_attributes) as current:
+            answer = provider.chat(request, run.cancel, delta)
+            usage = {**NO_USAGE, **answer["usage"]}
+            for key, name in (("inputTokens", "input_tokens"), ("outputTokens", "output_tokens")):
+                current.set_attribute(names[name], usage[key])
+        self._write(run, turn_id, lambda: self._spend(turn_id, session_id, model, usage))
+        return answer["parts"], message_id
+
+    def _spend(self, turn_id, session_id, model, usage):
+        cost = _cost(self._prices, model, usage)
+        for type_, id in (("turn", turn_id), ("session", session_id)):
+            attributes = self.resources.find(type_, id)["attributes"]
+            self.resources.patch(type_, id, {"usage": _add(attributes["usage"], usage), "costUsd": attributes["costUsd"] + cost})
+        budget = budget_of(self.resources, self.resources.find("session", session_id))
+        if budget is not None:
+            used = budget["attributes"]["used"]
+            steps = {"costUsd": used["costUsd"] + cost, "steps": used["steps"] + 1}
+            self.resources.patch("budget", budget["id"], {"used": {**_add(used, usage), **steps}})
+
+    def _assistant(self, turn_id, message_id, parts, tools):
+        """Writes the tool calls of the model and the assistant message that names them. Gives
+        [(tool-use part, tool-call record)]."""
+        calls, stored = [], []
+        for part in parts:
+            if part["type"] != "tool-use":
+                stored.append(part)
+                continue
+            relationships = {"turn": _ref("turn", turn_id)}
+            if part["name"] in tools:
+                relationships["tool"] = _ref("tool", tools[part["name"]]["id"])
+            data = {"attributes": {"name": part["name"], "arguments": part["arguments"]}, "relationships": relationships}
+            call = self.resources.insert("tool-call", data)
+            calls.append((part, call))
+            stored.append({"type": "tool-call", "toolCall": call["id"]})
+        self._message(turn_id, "assistant", stored, message_id)
+        return calls
+
+    def _tool(self, run, turn_id, session_id, use, call, tool):
+        """Runs one tool call of the model with the approval policy of its tool. Gives the
+        tool-result part for the model."""
+        self._fire(run, "turn", turn_id, turn_id, session_id, "requestTool", call["id"])
+        run.pending.append(call["id"])
+        policy = tool["attributes"]["approval"] if tool else "deny"
+        approved, reason = policy == "auto", None if tool else f"The agent has no tool {use['name']}."
+        if policy == "ask":
+            approved, reason = self._ask(run, turn_id, session_id, call)
+        if approved:
+            self._fire(run, "tool-call", call["id"], turn_id, session_id, "approve" if policy == "ask" else "run")
+            result = self._execute(run, turn_id, session_id, call, tool, use)
+        else:
+            reason = reason or "The tool policy denies the call."
+            self._fire(run, "tool-call", call["id"], turn_id, session_id, "deny", reason)
+            result = {"type": "tool-result", "toolCall": use["id"], "result": None, "error": reason}
+        run.pending.remove(call["id"])
+        self._fire(run, "turn", turn_id, turn_id, session_id, "receiveToolResult", call["id"])
+        return result
+
+    def _ask(self, run, turn_id, session_id, call):
+        """Makes an approval, and waits for its answer or a stop. Gives (approved, reason)."""
+        answers = queue.Queue()
+
+        def change():
+            self._fire(run, "tool-call", call["id"], turn_id, session_id, "requestApproval")
+            approval = self.resources.insert(
+                "approval",
+                {
+                    "attributes": {"kind": "approval", "prompt": f"Run the tool {call['attributes']['name']}?"},
+                    "relationships": {"turn": _ref("turn", turn_id), "toolCall": _ref("tool-call", call["id"])},
+                },
+            )
+            self._approvals[approval["id"]] = answers
+            run.waits[approval["id"]] = answers
+            self._fire(run, "turn", turn_id, turn_id, session_id, "requestHuman", "approval")
+            return approval
+
+        approval = self._write(run, turn_id, change)
+        answer = answers.get()
+        with self.lock:
+            self._approvals.pop(approval["id"], None)
+            run.waits.pop(approval["id"], None)
+        if answer is None:
+            raise _Stopped()
+        self._fire(run, "turn", turn_id, turn_id, session_id, "answerHuman")
+        approved, reason = answer
+        return approved, reason or (None if approved else DENIED)
+
+    def _execute(self, run, turn_id, session_id, call, tool, use):
+        """Runs a tool in an `execute_tool` span. An error of the tool goes back to the model."""
+        names = telemetry.GEN_AI
+        span_attributes = {
+            names["operation_name"]: telemetry.EXECUTE_TOOL,
+            names["tool_name"]: use["name"],
+            names["tool_call_id"]: call["id"],
+            names["tool_type"]: "function",
+            "foreman.tool.execution": tool["attributes"]["execution"],
+        }
+        with telemetry.span(self._tracer, f"{telemetry.EXECUTE_TOOL} {use['name']}", "INTERNAL", span_attributes) as current:
+            try:
+                result, error = self._invoke(turn_id, session_id, call, tool, use), None
+            except Exception as failure:  # The error of a tool goes back to the model.
+                result, error = None, str(failure) or type(failure).__name__
+                current.set_attribute(names["error_type"], type(failure).__name__)
+        if error is None:
+            self._fire(run, "tool-call", call["id"], turn_id, session_id, "succeed", attributes={"result": result})
+        else:
+            self._fire(run, "tool-call", call["id"], turn_id, session_id, "fail", error)
+        return {"type": "tool-result", "toolCall": use["id"], "result": result, "error": error}
+
+    def _invoke(self, turn_id, session_id, call, tool, use):
+        execution = tool["attributes"]["execution"]
+        request = {"toolCall": call["id"], "turn": turn_id, "name": use["name"], "arguments": use["arguments"]}
+        if execution == "webhook":
+            if self._webhooks is None:
+                raise RuntimeError("This server has no webhook client.")
+            return self._webhooks.call(tool["attributes"]["webhookUrl"], request)
+        if execution == "client":
+            answer = self.bridge.request_client_tool(session_id, request, timeout=self._client_tool_timeout)
+            if not answer["ok"]:
+                raise RuntimeError(answer["error"]["message"])
+            return answer["result"]
+        handler = self._tools.get(use["name"])
+        if handler is None:
+            raise RuntimeError(f"This server has no handler for the tool {use['name']}.")
+        return handler(use["arguments"])

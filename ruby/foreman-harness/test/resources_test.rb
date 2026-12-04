@@ -28,7 +28,7 @@ class ResourcesTest < Minitest::Test
   end
 
   def test_the_types_and_their_plurals
-    assert_equal 14, H::Resources::TYPES.length
+    assert_equal 15, H::Resources::TYPES.length
     assert_equal "mcp-servers", H::Resources.plural("mcp-server")
     assert_equal "tool-call", H::Resources.type_of_plural("tool-calls")
     assert_nil H::Resources.type_of_plural("nope")
@@ -40,7 +40,9 @@ class ResourcesTest < Minitest::Test
   def test_create_sets_the_defaults_and_the_read_only_attributes
     session = @resources.create("session", body("session", { "mode" => "strict" }))
     assert_equal({ "type" => "session", "id" => "id-1",
-                   "attributes" => { "title" => nil, "mode" => "strict", "state" => "idle",
+                   "attributes" => { "title" => nil, "skills" => { "enabled" => [], "disabled" => [] },
+                                     "mode" => "strict", "state" => "idle",
+                                     "usage" => H::Resources::NO_USAGE, "costUsd" => 0,
                                      "createdAt" => "2026-12-04T10:00:00.000Z",
                                      "updatedAt" => "2026-12-04T10:00:00.000Z" },
                    "relationships" => {} }, session)

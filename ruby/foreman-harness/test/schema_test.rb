@@ -129,6 +129,12 @@ class SchemaTest < Minitest::Test
     refused("invalid", "/data/attributes/maxSteps") { S.check_write("budget", budget.call("maxSteps" => true)) }
   end
 
+  def test_a_format_does_not_apply_to_null
+    times = { "type" => %w[string null], "format" => "date-time" }
+    assert_nil S.validate(times, nil, "/startedAt")
+    assert_equal "format", S.validate(times, "today", "/startedAt").keyword
+  end
+
   def test_livery_problem
     livery = { "name" => "Bench", "tokens" => { "light" => {}, "dark" => {} }, "launcher" => { "mode" => "bubble" } }
     assert_nil S.livery_problem(livery)

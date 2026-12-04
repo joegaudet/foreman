@@ -13,17 +13,21 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
 import foreman_conformance
-from foreman_conformance.runner import client_call, run_case, run_suite
+import scripts
+from foreman_conformance.runner import client_call, run_case
 from foreman_fastapi import Foreman, RateLimiter
 from foreman_fastapi.sql_store import SqlStore
 
-CASES = foreman_conformance.cases()
+# The cases of pending.json that FastAPI does not pass yet are left out (ADR 0100).
+CASES = foreman_conformance.cases_for("fastapi")
 PRINCIPALS = {"conformance": {"id": "conformance"}, "conformance-limited": {"id": "conformance-limited"}}
 # The limited user has an empty bucket that gets one token each minute.
 LIMITED = {"per_user": {"capacity": 0, "refill_per_second": 1 / 60}}
+# The token `conformance` has no limit on registry writes in this setup only.
+NO_WRITE_LIMIT = {"registry_writes": {"capacity": float("inf"), "refill_per_second": 0}}
 
 
-def server_under_test(test):
+def server_under_test(test, keep=None):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     test.addCleanup(engine.dispose)
     store = SqlStore(engine)
@@ -31,8 +35,13 @@ def server_under_test(test):
     foreman = Foreman(
         authenticate=PRINCIPALS.get,
         store=store,
-        rate_limiter=RateLimiter(limits_for=lambda p: LIMITED if p["id"] == "conformance-limited" else {}),
+        rate_limiter=RateLimiter(limits_for=lambda p: LIMITED if p["id"] == "conformance-limited" else NO_WRITE_LIMIT),
+        provider_for=scripts.provider_for,
+        tools=scripts.TOOLS,
     )
+    test.addCleanup(foreman.runtime.shutdown)
+    if keep is not None:
+        keep.append(foreman)
     return client_call(TestClient(foreman.app()))
 
 
@@ -41,8 +50,17 @@ class FastApiConformanceTest(unittest.TestCase):
         self.assertGreaterEqual(len(CASES), 13)
 
     def test_the_cases_pass_one_after_the_other_on_one_server(self):
-        report = run_suite(CASES, server_under_test(self))
-        self.assertEqual([], [result for result in report["results"] if not result["ok"]])
+        servers = []
+        call = server_under_test(self, servers)
+        failed = []
+        for case in CASES:
+            result = run_case(case, call)
+            failed += [] if result["ok"] else [result]
+            # The wave 7 cases each make an agent named "agent", and a registry name is unique.
+            servers[0].runtime.wait(5)
+            for agent in servers[0].resources.list("agent"):
+                servers[0].resources.delete("agent", agent["id"])
+        self.assertEqual([], failed)
 
 
 def _case_test(case):

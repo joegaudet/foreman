@@ -16,19 +16,27 @@ module Foreman
     #   )
     class Api
       NO_RUNNER = "This server has no agent runner."
+      # The routes below an item: POST /turns/{id}/stop and /attachments/{id}/content.
+      ITEM_ROUTES = [%w[turn stop], %w[attachment content]].freeze
+      # The largest attachment, in bytes.
+      MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+      # The largest page of a list (ADR 0132). A list with no `page[size]` has each resource.
+      MAX_PAGE_SIZE = 1000
 
       # Hooks:
       # - `authenticate(token)` gives the principal of a bearer token, or nil to refuse it.
       # - `authorize(principal, action, resource)` gives true to allow the request. The resource
       #   is { "type" => type } or { "type" => type, "id" => id }.
-      # - `run_turn(turn, session_id)` starts an agent turn. Without it, an agent turn fails.
+      # - `run_turn(turn, session_id)` starts an agent turn. It replaces the built-in loop of
+      #   `runtime` (a Runtime, ADR 0130). With neither, an agent turn fails.
       # - `on_answer(approval, approved)` gets each answer of an approval.
       # - `on_error(error)` gets each error that the API does not send to the client.
       # `bridge` (a Bridge) gets the machine event of an agent turn that fails. `tracer` is an
       # OpenTelemetry tracer (see Telemetry): each request gets a server span, and each run of
       # `run_turn` gets an `invoke_agent` span.
       def initialize(resources:, authenticate:, authorize: ->(*) { true }, rate_limiter: RateLimiter.new,
-                     run_turn: nil, on_answer: nil, on_error: nil, bridge: nil, tracer: nil)
+                     run_turn: nil, on_answer: nil, on_error: nil, bridge: nil, tracer: nil, runtime: nil,
+                     contents: MemoryContents.new, max_upload_bytes: MAX_UPLOAD_BYTES)
         @resources = resources
         @authenticate = authenticate
         @authorize = authorize
@@ -38,6 +46,9 @@ module Foreman
         @on_error = on_error
         @bridge = bridge
         @tracer = tracer
+        @runtime = runtime || Runtime.new(resources: resources, bridge: bridge)
+        @contents = contents
+        @max_upload_bytes = max_upload_bytes
       end
 
       def call(env)
@@ -69,10 +80,13 @@ module Foreman
 
       # The route of a path below /foreman (/foreman/sessions/{id}) and its resource type.
       def route_of(path)
-        return ["#{Protocol::API_BASE}#{path}", nil] if path == "/version"
+        return ["#{Protocol::API_BASE}#{path}", nil] if %w[/version /whoami].include?(path)
 
         segments = path.split("/", -1).drop(1)
         type = Resources.type_of_plural(segments[0].to_s)
+        if segments.length == 3 && ITEM_ROUTES.include?([type, segments[2]])
+          return ["#{Protocol::API_BASE}/#{segments[0]}/{id}/#{segments[2]}", type]
+        end
         return ["#{Protocol::API_BASE}/*", nil] if type.nil? || segments.length > 2
 
         item = segments.length == 2 && !segments[1].empty?
@@ -106,7 +120,9 @@ module Foreman
           return problem("rate-limited", "Too many requests.", nil, "retry-after" => decision[:retry_after].to_s)
         end
 
-        if %w[POST PATCH].include?(method) && env["CONTENT_TYPE"].to_s.strip != Protocol::MEDIA_TYPE
+        # A stop has no body, and an upload has the media type of its file.
+        item_route = segments.length == 3 && ITEM_ROUTES.include?([type, segments[2]])
+        if %w[POST PATCH].include?(method) && !item_route && env["CONTENT_TYPE"].to_s.strip != Protocol::MEDIA_TYPE
           return problem("unsupported-media-type", "The body must be #{Protocol::MEDIA_TYPE}.",
                          { "header" => "Content-Type" })
         end
@@ -116,8 +132,18 @@ module Foreman
       end
 
       def route(env, method, path, segments, type, principal)
-        id = segments.length == 2 && !segments[1].empty? ? Rack::Utils.unescape_path(segments[1]) : nil
-        case [type && (segments.length == 1 ? :collection : id && :item), method]
+        return whoami(principal) if path == "/whoami" && method == "GET"
+
+        id = segments.length >= 2 && !segments[1].empty? ? Rack::Utils.unescape_path(segments[1]) : nil
+        if segments.length == 3 && id
+          case [type, segments[2], method]
+          in ["turn", "stop", "POST"] then return stop(id, principal)
+          in ["attachment", "content", "POST"] then return upload(env, id, principal)
+          in ["attachment", "content", "GET"] then return download(id, principal)
+          else return problem("not-found", "No route for #{method} #{Protocol::API_BASE}#{path}.")
+          end
+        end
+        case [type && segments.length <= 2 && (segments.length == 1 ? :collection : id && :item), method]
         in [:collection, "GET"] then list(env, type, principal)
         in [:collection, "POST"] then create(env, type, principal)
         in [:item, "GET"] then show(type, id, principal)
@@ -135,14 +161,64 @@ module Foreman
 
       def forbidden = problem("forbidden", "The authorize hook refuses the request.")
 
+      def whoami(principal) = answer(200, { "data" => { "type" => "principal", "id" => Principal.id(principal) } })
+
+      def stop(id, principal)
+        return forbidden unless allowed?(principal, "update", "turn", id)
+
+        answer(200, { "data" => present(@runtime.stop(id)) })
+      end
+
+      # Keeps the bytes of an attachment (ADR 0135). A second upload is 409, a file above the
+      # limit is 422.
+      def upload(env, id, principal)
+        return forbidden unless allowed?(principal, "update", "attachment", id)
+
+        @resources.find("attachment", id)
+        return problem("conflict", "The attachment #{id} has its content.") if @contents.get(id)
+
+        input = env["rack.input"]
+        bytes = input ? input.read(@max_upload_bytes + 1).to_s : ""
+        if bytes.bytesize > @max_upload_bytes
+          return problem("invalid", "The file is larger than #{@max_upload_bytes} bytes.")
+        end
+
+        @contents.put(id, bytes)
+        url = "#{Resources.path('attachment', id)}/content"
+        answer(200, { "data" => present(@resources.patch("attachment", id, { "size" => bytes.bytesize, "url" => url })) })
+      end
+
+      def download(id, principal)
+        return forbidden unless allowed?(principal, "read", "attachment", id)
+
+        attachment = @resources.find("attachment", id)
+        bytes = @contents.get(id)
+        return problem("not-found", "The attachment #{id} has no content.") if bytes.nil?
+
+        [200, { "content-type" => attachment["attributes"]["mediaType"] }, [bytes]]
+      end
+
       def list(env, type, principal)
         return forbidden unless allowed?(principal, "list", type)
 
-        filter = Rack::Utils.parse_query(env["QUERY_STRING"].to_s).each_with_object({}) do |(key, value), out|
+        query = Rack::Utils.parse_query(env["QUERY_STRING"].to_s).transform_values { |value| Array(value).last }
+        filter = query.each_with_object({}) do |(key, value), out|
           match = /\Afilter\[([\w-]+)\]\z/.match(key)
-          out[match[1]] = Array(value).last if match
+          out[match[1]] = value if match
         end
-        answer(200, { "data" => @resources.list(type, filter).map { |record| present(record) } })
+        size = query["page[size]"]
+        unless size.nil? || (/\A\d+\z/.match?(size) && (1..MAX_PAGE_SIZE).cover?(size.to_i))
+          return problem("bad-request", "page[size] must be a whole number from 1 to #{MAX_PAGE_SIZE}.",
+                         { "parameter" => "/page[size]" })
+        end
+
+        records, cursor = @resources.page(type, filter, after: query["page[after]"], limit: size&.to_i)
+        body = { "data" => records.map { |record| present(record) } }
+        if cursor
+          params = filter.transform_keys { |name| "filter[#{name}]" }.merge("page[size]" => size, "page[after]" => cursor)
+          body["links"] = { "next" => "#{Resources.path(type)}?#{Rack::Utils.build_query(params)}" }
+        end
+        answer(200, body)
       end
 
       def create(env, type, principal)
@@ -207,6 +283,10 @@ module Foreman
         raise ResourceError.new("invalid", "A turn needs a session.", "/data/relationships/session") if session_id.nil?
 
         attributes = attributes_of(body)
+        session = @resources.get("session", session_id)
+        if session && @runtime.busy?(session)
+          raise ResourceError.new("session-busy", "An agent turn of the session #{session_id} runs.")
+        end
         if attributes["author"] == "user" && attributes["authorId"] != Principal.id(principal)
           raise ResourceError.new("invalid", "The authorId of a user turn is the id of the user.",
                                   "/data/attributes/authorId")
@@ -216,13 +296,28 @@ module Foreman
           raise ResourceError.new("invalid", "No agent has the id #{attributes['authorId']}.", "/data/attributes/authorId")
         end
 
+        budget = session && attributes["author"] == "agent" ? @runtime.budget_of(session) : nil
+        if budget && Runtime.spent?(budget)
+          raise ResourceError.new("budget-exceeded", "The budget of the session #{session_id} is spent.")
+        end
+
         turn = @resources.create("turn", body)
-        return @resources.patch("turn", turn["id"], { "state" => "done" }) if turn["attributes"]["author"] == "user"
+        if turn["attributes"]["author"] == "user"
+          now = @resources.now
+          return @resources.patch("turn", turn["id"], { "state" => "done", "startedAt" => now, "endedAt" => now })
+        end
         return start_turn(turn, session_id) if @run_turn
+        return @runtime.start(turn, session_id, agents_of(turn)) if @runtime.runs_agents?
 
         @bridge&.emit(session_id, { "type" => "machine", "machine" => "turn", "id" => turn["id"], "event" => "fail",
                                     "args" => [NO_RUNNER] })
-        @resources.patch("turn", turn["id"], { "state" => "error" })
+        @resources.patch("turn", turn["id"], { "state" => "error", "endedAt" => @resources.now })
+      end
+
+      # The agents of a turn: the relationship `agents`, or the author.
+      def agents_of(turn)
+        ids = Array(turn.dig("relationships", "agents", "data")).map { |identifier| identifier["id"] }
+        ids.empty? ? [turn["attributes"]["authorId"]] : ids
       end
 
       # Calls the run_turn hook in an `invoke_agent` span. The span ends when the hook returns, so
@@ -270,8 +365,25 @@ module Foreman
 
         answer = (data["attributes"] || {})["answer"]
         answered = @resources.patch("approval", id, { "answer" => answer, "state" => "answered" })
-        @on_answer&.call(answered, [true, "approve", "approved"].include?(answer))
+        approved = [true, "approve", "approved"].include?(answer)
+        @on_answer&.call(answered, approved)
+        resume(answered, approved)
         answered
+      end
+
+      # Sends `tool.resume` for the tool call of an approval, and wakes the call (ADR 0130).
+      def resume(approval, approved)
+        call_id = approval.dig("relationships", "toolCall", "data", "id")
+        turn_id = approval.dig("relationships", "turn", "data", "id")
+        turn = turn_id && @resources.get("turn", turn_id)
+        session_id = turn&.dig("relationships", "session", "data", "id")
+        if call_id && session_id
+          event = { "type" => "tool.resume", "toolCall" => call_id, "turn" => turn_id, "approval" => approval["id"],
+                    "approved" => approved }
+          event["reason"] = "The user denied the tool call." unless approved
+          @bridge&.emit(session_id, event)
+        end
+        @runtime.resume(approval, approved)
       end
 
       # Deletes a session with its turns, messages, tool calls and approvals.
@@ -283,6 +395,10 @@ module Foreman
             @resources.list(type, { "turn" => turn["id"] }).each { |record| @resources.delete(type, record["id"]) }
           end
           @resources.delete("turn", turn["id"])
+        end
+        @resources.list("attachment", { "session" => id }).each do |attachment|
+          @resources.delete("attachment", attachment["id"])
+          @contents.delete(attachment["id"])
         end
         @resources.delete("session", id)
       end

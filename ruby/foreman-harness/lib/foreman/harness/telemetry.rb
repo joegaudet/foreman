@@ -17,6 +17,13 @@ module Foreman
       TURN_STATE = "foreman.turn.state"
       ERROR_TYPE = "error.type"
       INVOKE_AGENT = "invoke_agent"
+      CHAT = "chat"
+      EXECUTE_TOOL = "execute_tool"
+      INPUT_TOKENS = "gen_ai.usage.input_tokens"
+      OUTPUT_TOKENS = "gen_ai.usage.output_tokens"
+      TOOL_NAME = "gen_ai.tool.name"
+      TOOL_CALL_ID = "gen_ai.tool.call.id"
+      TOOL_EXECUTION = "foreman.tool.execution"
 
       # A span that does nothing, for an API with no tracer.
       class NoSpan
@@ -44,7 +51,7 @@ module Foreman
         return if status < 500
 
         current.set_attribute(ERROR_TYPE, status.to_s)
-        return unless defined?(::OpenTelemetry::Trace::Status)
+        return unless defined?(::OpenTelemetry::Trace::Status) && current.respond_to?(:status=)
 
         current.status = ::OpenTelemetry::Trace::Status.error("The answer has the status #{status}.")
       end

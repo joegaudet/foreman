@@ -20,9 +20,17 @@ GEN_AI = {
     "turn_id": "foreman.turn.id",
     "turn_state": "foreman.turn.state",
     "error_type": "error.type",
+    "provider_name": "gen_ai.provider.name",
+    "input_tokens": "gen_ai.usage.input_tokens",
+    "output_tokens": "gen_ai.usage.output_tokens",
+    "tool_name": "gen_ai.tool.name",
+    "tool_call_id": "gen_ai.tool.call.id",
+    "tool_type": "gen_ai.tool.type",
 }
 
 INVOKE_AGENT = "invoke_agent"
+CHAT = "chat"
+EXECUTE_TOOL = "execute_tool"
 
 
 def _span_kind(name):
