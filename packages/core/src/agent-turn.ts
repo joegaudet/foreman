@@ -241,9 +241,12 @@ export class AgentTurn {
     return parts
   }
 
-  /** Token counts that the agent reported. */
-  usage(usage: TokenUsage): AgentEvent[] {
-    const costUsd = this.#price ? costOf(this.#price, usage) : 0
+  /**
+   * Token counts that the agent reported. `costUsd` is the cost that the agent reported; without
+   * it, the cost comes from the price of the config, or it is 0.
+   */
+  usage(usage: TokenUsage, costUsd?: number): AgentEvent[] {
+    costUsd ??= this.#price ? costOf(this.#price, usage) : 0
     const total = this.#result.usage
     this.#result.usage = {
       inputTokens: total.inputTokens + usage.inputTokens,

@@ -81,7 +81,7 @@ export interface ContractContext {
 /** An agent, and what its fake remote side got. */
 export interface ContractSubject {
   agent: Agent
-  /** The texts of the user messages that the remote side got, in order. */
+  /** The texts that the remote side got, in order. One of them must hold the last user message. */
   received?(): readonly string[]
   /** Closes the fake remote side after the case. */
   dispose?(): void | Promise<void>
@@ -320,7 +320,7 @@ export function agentContract(options: AgentContractOptions): AgentContractCase[
           case 'history': {
             expectDone(run, CONTRACT.historyText)
             const received = subject.received?.()
-            if (received && !received.includes(CONTRACT.historyPrompt))
+            if (received && !received.some(text => text.includes(CONTRACT.historyPrompt)))
               fail(
                 `the remote side did not get the last user message; it got ${JSON.stringify(received)}`,
               )

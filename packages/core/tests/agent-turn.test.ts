@@ -67,6 +67,26 @@ describe('runAgentTurn', () => {
     ])
   })
 
+  it('takes a cost that the agent reports, or the price', async () => {
+    const reported = await collect(
+      runAgentTurn(input, {}, {}, async function* (t) {
+        yield* t.usage({ inputTokens: 1, outputTokens: 1 }, 0.25)
+      }),
+    )
+    expect(reported.result.costUsd).toBe(0.25)
+    const priced = await collect(
+      runAgentTurn(
+        input,
+        {},
+        { price: { input: 1_000_000, output: 0 } },
+        async function* (t) {
+          yield* t.usage({ inputTokens: 2, outputTokens: 1 })
+        },
+      ),
+    )
+    expect(priced.result.costUsd).toBe(2)
+  })
+
   it('finishes a turn with no output', async () => {
     const { events, result } = await collect(
       runAgentTurn(input, {}, {}, async function* () {
