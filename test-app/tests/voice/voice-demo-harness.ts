@@ -25,6 +25,11 @@ export class VoiceDemoHarness extends ForemanHarness {
     return (await this.elementBy(testId('heard')).text()).trim()
   }
 
+  /** The text of the host indicator in the slot of the livery story. */
+  async stateBadge(): Promise<string> {
+    return (await this.elementBy(testId('state-badge')).text()).trim()
+  }
+
   /** Clicks the control of the story with this label (not the voice button). */
   async send(label: string): Promise<void> {
     await this.elementBy(role('button', { name: label })).click()

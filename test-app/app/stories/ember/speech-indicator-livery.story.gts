@@ -53,7 +53,7 @@ export const story = {
     await demo.indicator('square').isReducedMotion.should.equal(true)
     await demo.indicator('square').level.should.equal(0.5)
     await demo.indicator('custom').preset.should.equal('custom')
-    await demo.indicator('custom').text.should.equal('listening')
+    await demo.stateBadge.should.equal('listening')
   },
 }
 

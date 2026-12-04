@@ -3,10 +3,15 @@
 // fakes from here, as the turn machine story gets its harness from tests/machines.
 export {
   FakeAmplitudeSource,
+  FakeMediaQuery,
+  FakeMediaStream,
   FakePcmMicrophone,
   FakePcmPlayer,
+  FakePeerConnection,
   FakeSpeechToText,
   FakeTextToSpeech,
   FakeWebSocket,
+  RECORDED_DEEPGRAM_STREAM,
   RECORDED_PHRASE,
+  RecordedFetch,
 } from '@foreman-ts/test-support'

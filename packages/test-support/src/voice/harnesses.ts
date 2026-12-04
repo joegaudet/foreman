@@ -71,4 +71,9 @@ export class SpeechIndicatorHarness extends ForemanHarness {
   async label(): Promise<string | null> {
     return this.self.attribute('aria-label')
   }
+
+  /** The `nonce` of the style element, for a strict Content Security Policy, or null. */
+  async styleNonce(): Promise<string | null> {
+    return this.elementBy(testId('speech-indicator-style')).attribute('nonce')
+  }
 }
