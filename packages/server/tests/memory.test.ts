@@ -112,4 +112,49 @@ describe('memory in the server', () => {
     const names = provider.requests[0]?.tools?.map(tool => tool.name) ?? []
     expect(names.filter(name => name === 'recall' || name === 'remember')).toEqual([])
   })
+
+  // ADR 0107: a registry tool with the name of a memory tool wins, and the server reports it.
+  it('gives the registry tool recall, not two tools with one name, and reports it', async () => {
+    const memory = new InMemoryMemoryStore({ embedder: new HashEmbedder() })
+    const provider = new FakeProvider([
+      FakeProvider.toolCall('recall', { query: 'tea' }),
+      FakeProvider.text('Done.'),
+    ])
+    const errors: unknown[] = []
+    const server = testServer({
+      memory,
+      onError: error => errors.push(error),
+      tools: { recall: () => 'from the host' },
+      agents: (agent, { tools }) =>
+        new LoopAgent({ name: agent.attributes.name, provider, model: 'fake', tools }),
+    })
+    await send(server, 'POST', '/foreman/tools', {
+      body: {
+        data: {
+          type: 'tool',
+          attributes: { name: 'recall', approval: 'auto', execution: 'server' },
+        },
+      },
+    })
+    const agent = idOf(
+      await send(server, 'POST', '/foreman/agents', {
+        body: { data: { type: 'agent', attributes: { name: 'Helper', kind: 'loop', config: {} } } },
+      }),
+    )
+    const session = idOf(
+      await send(server, 'POST', '/foreman/sessions', {
+        body: { data: { type: 'session', attributes: { mode: 'strict' } } },
+      }),
+    )
+    await userTurn(server, session, 'Hi.')
+    await agentTurnIn(server, session, agent)
+    const names = provider.requests[0]?.tools?.map(tool => tool.name) ?? []
+    expect(names.filter(name => name === 'recall')).toEqual(['recall'])
+    expect(names).toContain('remember')
+    const result = provider.requests[1]?.messages.at(-1)?.content[0]
+    expect(result).toMatchObject({ type: 'tool-result', result: 'from the host' })
+    expect(errors.map(error => String(error))).toEqual([
+      expect.stringContaining('The registry tool recall hides the memory tool recall.'),
+    ])
+  })
 })

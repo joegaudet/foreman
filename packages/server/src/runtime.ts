@@ -739,7 +739,7 @@ export class SessionRuntime {
       const store = record.attributes.config['memory'] === false ? undefined : this.#options.memory
       const scope = { session: sessionId, ...(context.user === null ? {} : { user: context.user }) }
       if (store !== undefined)
-        tools.push(recallTool({ store, scope }), rememberTool({ store, scope }))
+        tools.push(...memoryTools(tools, store, scope, error => this.#options.onError?.(error)))
       const made = await agents(record, { tools, session, registry: this.#options.registry })
       const agent = store === undefined ? made : withMemory(made, { store, scope })
       const history = await this.#modelHistory(sessionId, turn.id)
@@ -931,8 +931,7 @@ export class SessionRuntime {
       const messages = await this.#resources.list('message', { turn: turn.id })
       messages.sort(
         (a, b) =>
-          a.attributes.createdAt.localeCompare(b.attributes.createdAt) ||
-          sequence(a) - sequence(b),
+          a.attributes.createdAt.localeCompare(b.attributes.createdAt) || sequence(a) - sequence(b),
       )
       history.push(...messages)
     }
@@ -1250,6 +1249,25 @@ export class SessionRuntime {
   #publish(record: AnyRecord, sessionId: string): void {
     this.#options.bridge.publishRecord(sessionId, record)
   }
+}
+
+/**
+ * The memory tools `recall` and `remember` that no tool of `tools` names (ADR 0107). A registry
+ * tool with the same name wins, because two tools with one name stop the turn; `report` gets
+ * an error for each memory tool that it hides.
+ */
+function memoryTools(
+  tools: readonly Tool[],
+  store: MemoryStore,
+  scope: { session: string; user?: string },
+  report: (error: Error) => void,
+): Tool[] {
+  return [recallTool({ store, scope }), rememberTool({ store, scope })].filter(tool => {
+    const free = tools.every(other => other.name !== tool.name)
+    if (!free)
+      report(new Error(`The registry tool ${tool.name} hides the memory tool ${tool.name}.`))
+    return free
+  })
 }
 
 /** The sum of a total and the usage of one model request. */
