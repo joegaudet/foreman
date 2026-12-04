@@ -29,7 +29,7 @@ function serverUnderTest() {
     agents: conformanceAgents,
   })
   const fetch: FetchLike = (url, init) => server.fetch(new Request(url, init))
-  return { server, fetch }
+  return { fetch }
 }
 
 // The cases of `pending.json` that the Node server does not pass yet are left out (ADR 0100).
@@ -47,14 +47,9 @@ describe('the Node server', () => {
     })
 
   it('passes the cases one after the other on one server', async () => {
-    const { server, fetch } = serverUnderTest()
-    for (const c of cases) {
+    // Each case gives its agents and tools their own names, so the cases need no cleanup.
+    const { fetch } = serverUnderTest()
+    for (const c of cases)
       expect(await runCase(c, { baseUrl: BASE_URL, fetch })).toEqual({ id: c.id, ok: true })
-      // The cases use the same names for their agents and tools (`agent`, `conformance-ask`),
-      // and a name is unique in the registry. So the next case gets a registry with none.
-      for (const type of ['agent', 'tool'] as const)
-        for (const record of await server.registry.list(type))
-          await server.registry.delete(type, record.id)
-    }
   })
 })

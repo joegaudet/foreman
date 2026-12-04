@@ -56,10 +56,9 @@ class FastApiConformanceTest(unittest.TestCase):
         for case in CASES:
             result = run_case(case, call)
             failed += [] if result["ok"] else [result]
-            # The wave 7 cases each make an agent named "agent", and a registry name is unique.
+            # Each case gives its agents and tools their own names, so the cases need no cleanup.
+            # The runs of a case end before the next case.
             servers[0].runtime.wait(5)
-            for agent in servers[0].resources.list("agent"):
-                servers[0].resources.delete("agent", agent["id"])
         self.assertEqual([], failed)
 
 

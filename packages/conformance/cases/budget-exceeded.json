@@ -64,7 +64,7 @@
           "data": {
             "type": "agent",
             "attributes": {
-              "name": "agent",
+              "name": "budget-exceeded-agent",
               "kind": "loop",
               "config": {
                 "conformance": "reply"

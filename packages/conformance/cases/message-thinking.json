@@ -33,7 +33,7 @@
           "data": {
             "type": "agent",
             "attributes": {
-              "name": "agent",
+              "name": "message-thinking-agent",
               "kind": "loop",
               "config": {
                 "conformance": "reply"
