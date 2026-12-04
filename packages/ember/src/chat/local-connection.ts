@@ -1,49 +1,81 @@
-// The browser-only connection of decision 4 (ADR 0075, ADR 0143). It runs a core
-// `Agent` in the page for each message, and gives the chat the same session events and
-// resources that the Node server sends over Dovetail. It keeps no state on a server, so a new
-// page starts a new session.
-import type { Agent, AgentEvent, ApprovalAnswer } from '@foreman-ts/core'
-import type { ChatCommand, ChatConnection, ChatSink } from './connection.ts'
-import type { JsonValue, MessagePart, ProviderMessage } from '@foreman-ts/protocol'
+// The browser-only connection of decision 4 (ADR 0075, ADR 0143, ADR 0183). It runs core
+// `Agent`s in the page, and gives the chat the same session events and resources that the Node
+// server sends over Dovetail: multi-agent turns, branches (edit and regenerate), every message
+// part, approvals and form steps. It keeps no state on a server, so a new page starts a new
+// session.
+import { storedMessage } from '@foreman-ts/core'
+import type { Agent, AgentEvent, ApprovalAnswer, FormAnswer } from '@foreman-ts/core'
+import type { ChatAttachment, ChatCommand, ChatConnection, ChatSink } from './connection.ts'
+import type { JsonValue, MessagePart, ProviderMessage, TurnMode } from '@foreman-ts/protocol'
 
 export interface LocalConnectionOptions {
   /** The id of the session. */
   session: string
-  /** The id of the agent that answers. */
+  /** The id of the agent that answers when a command names no agent. */
   agent: string
   /** The id of the user. */
   user: string
-  /** Gives the agent that answers a new message. */
-  agentFor: (text: string) => Agent
+  /**
+   * Gives the agent `agentId` for a new answer. `text` is the last user text of the path. The
+   * connection calls it once for each agent turn.
+   */
+  agentFor: (text: string, agentId: string) => Agent
   /** The time of the resources and the events. Default: the system clock. */
   clock?: () => Date
 }
 
+/** The agent turns of one message, one after the other. */
 interface Run {
   abort: AbortController
   done: Promise<void>
 }
 
+/** A turn of the page: its parent and its provider messages, for the history of a path. */
+interface LocalTurn {
+  parent: string | null
+  messages: ProviderMessage[]
+}
+
+type TurnEnd = 'done' | 'error' | 'cancelled'
+
 const ZERO_USAGE = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-/** The text parts of a provider message. */
-function textParts(message: ProviderMessage): { type: 'text'; text: string }[] {
-  return message.content.flatMap(part =>
-    part.type === 'text' ? [{ type: 'text' as const, text: part.text }] : [],
-  )
+const textOf = (message: ProviderMessage) =>
+  message.content.flatMap(part => (part.type === 'text' ? [part.text] : [])).join('')
+
+/** The same rule as the Node server: these answers approve, each other answer denies. */
+const approves = (answer: JsonValue) =>
+  answer === true || answer === 'approve' || answer === 'approved'
+
+/** A denial carries the answer as its reason (a name, as `not-now`), or `denied`. */
+function approvalOf(answer: JsonValue): ApprovalAnswer {
+  if (approves(answer)) return { approved: true }
+  return { approved: false, reason: typeof answer === 'string' ? answer : 'denied' }
 }
 
-/** A `ChatConnection` that runs the agent in the page. */
+/** A JSON object is the values of a form. Each other answer means that the person did not submit. */
+function formOf(answer: JsonValue): FormAnswer {
+  return typeof answer === 'object' && answer !== null && !Array.isArray(answer)
+    ? { submitted: true, values: answer }
+    : { submitted: false }
+}
+
+const fileParts = (attachments: readonly ChatAttachment[]): MessagePart[] =>
+  attachments.map(({ name, mediaType, url }) => ({ type: 'file', name, mediaType, url }))
+
+/** A `ChatConnection` that runs the agents in the page. */
 export class LocalConnection implements ChatConnection {
   readonly #options: LocalConnectionOptions
   readonly #sinks = new Set<ChatSink>()
-  readonly #approvals = new Map<string, (answer: ApprovalAnswer) => void>()
-  readonly #history: ProviderMessage[] = []
+  /** The open human steps: approvals and forms, by the id of the approval resource. */
+  readonly #answers = new Map<string, (answer: JsonValue) => void>()
+  readonly #turns = new Map<string, LocalTurn>()
   #seq = 0
   #ids = 0
-  #last: string | null = null
+  #mode: TurnMode = 'strict'
+  #lastAnswer = ''
   #run: Run | null = null
 
   constructor(options: LocalConnectionOptions) {
@@ -59,17 +91,35 @@ export class LocalConnection implements ChatConnection {
   async send(command: ChatCommand): Promise<void> {
     switch (command.type) {
       case 'message':
-        if (this.#run !== null) throw new Error('The agent holds the turn. Wait or stop it.')
-        this.#start(command.text)
+      case 'edit': {
+        this.#idle()
+        const files = command.type === 'message' ? fileParts(command.attachments) : []
+        const user = this.#userTurn(command.parent, command.text, files)
+        this.#submit(user, command.agents, command.mode)
+        return
+      }
+      case 'regenerate':
+        this.#idle()
+        this.#submit(command.parent, [command.agent])
+        return
+      case 'mode':
+        if (this.#run !== null)
+          throw new Error('The mode can change only when the session is idle.')
+        this.#setMode(command.mode)
         return
       case 'stop':
         this.#run?.abort.abort()
         return
       case 'answer': {
-        const resolve = this.#approvals.get(command.approval)
+        const resolve = this.#answers.get(command.approval)
         if (resolve === undefined) throw new Error('This step has no open question.')
-        this.#approvals.delete(command.approval)
-        resolve(command.answer === 'approve' ? { approved: true } : { approved: false })
+        this.#answers.delete(command.approval)
+        this.#resource({
+          type: 'approval',
+          id: command.approval,
+          attributes: { state: 'answered', answer: command.answer },
+        })
+        resolve(command.answer)
         return
       }
       default:
@@ -77,19 +127,18 @@ export class LocalConnection implements ChatConnection {
     }
   }
 
-  /** Resolves when the current run ends. */
+  /** Resolves when the agent turns of the current message end. */
   settled(): Promise<void> {
     return this.#run?.done ?? Promise.resolve()
   }
 
-  /** The text of the last answer of the agent. */
+  /** The text of the last answer of an agent. */
   get lastAnswer(): string {
-    const last = [...this.#history].reverse().find(message => message.role === 'assistant')
-    return last === undefined
-      ? ''
-      : textParts(last)
-          .map(part => part.text)
-          .join('')
+    return this.#lastAnswer
+  }
+
+  #idle(): void {
+    if (this.#run !== null) throw new Error('The agent holds the turn. Wait or stop it.')
   }
 
   #id(kind: string): string {
@@ -120,7 +169,13 @@ export class LocalConnection implements ChatConnection {
     this.#event({ type: 'machine', machine: 'session', id: this.#options.session, event, args })
   }
 
-  #turn(id: string, parent: string | null, attributes: Record<string, unknown>): void {
+  #setMode(mode: TurnMode): void {
+    this.#mode = mode
+    this.#session('setMode', [mode])
+  }
+
+  #turn(id: string, attributes: Record<string, unknown>): void {
+    const parent = this.#turns.get(id)?.parent ?? null
     this.#resource({
       type: 'turn',
       id,
@@ -132,7 +187,7 @@ export class LocalConnection implements ChatConnection {
     })
   }
 
-  #message(id: string, turn: string, role: 'user' | 'assistant', parts: MessagePart[]): void {
+  #message(id: string, turn: string, role: string, parts: MessagePart[]): void {
     this.#resource({
       type: 'message',
       id,
@@ -141,121 +196,158 @@ export class LocalConnection implements ChatConnection {
     })
   }
 
-  #start(text: string): void {
-    const { agent, user } = this.#options
-    const userTurn = this.#id('turn')
-    this.#turn(userTurn, this.#last, {
+  /** The provider messages of the path that ends at `turn`, the oldest first. */
+  #history(turn: string | null): ProviderMessage[] {
+    let history: ProviderMessage[] = []
+    for (let at = turn; at !== null;) {
+      const local = this.#turns.get(at)
+      if (local === undefined) break
+      history = [...local.messages, ...history]
+      at = local.parent
+    }
+    return history
+  }
+
+  #userTurn(parent: string | null, text: string, files: MessagePart[]): string {
+    const id = this.#id('turn')
+    this.#turns.set(id, { parent, messages: [{ role: 'user', content: [{ type: 'text', text }] }] })
+    this.#turn(id, {
       state: 'done',
       author: 'user',
-      authorId: user,
+      authorId: this.#options.user,
       usage: ZERO_USAGE,
       costUsd: 0,
     })
-    this.#message(`${userTurn}-m`, userTurn, 'user', [{ type: 'text', text }])
-    this.#history.push({ role: 'user', content: [{ type: 'text', text }] })
-    const agentTurn = this.#id('turn')
-    this.#last = agentTurn
-    this.#turn(agentTurn, userTurn, {
+    this.#message(`${id}-m`, id, 'user', [{ type: 'text', text }, ...files])
+    return id
+  }
+
+  /** Gives the turn to the agents, in order. Each agent turn has the turn before it as parent. */
+  #submit(parent: string | null, agents: readonly string[], mode?: TurnMode): void {
+    const queue = agents.length > 0 ? [...agents] : [this.#options.agent]
+    if (mode !== undefined && mode !== this.#mode) this.#setMode(mode)
+    this.#session('submit', [queue])
+    const abort = new AbortController()
+    const run: Run = { abort, done: Promise.resolve() }
+    this.#run = run
+    run.done = this.#runAll(parent, queue, abort.signal).finally(() => {
+      this.#run = null
+    })
+  }
+
+  async #runAll(parent: string | null, queue: string[], signal: AbortSignal): Promise<void> {
+    let previous = parent
+    for (const agent of queue) {
+      const turn = this.#id('turn')
+      this.#turns.set(turn, { parent: previous, messages: [] })
+      const end = await this.#runAgent(agent, turn, signal)
+      if (end === 'cancelled') {
+        this.#session('stop')
+        return
+      }
+      this.#session('agentDone')
+      this.#event({
+        type: 'notification',
+        kind: end === 'done' ? 'run-done' : 'error',
+        title: end === 'done' ? 'The answer is done.' : 'The turn failed.',
+        turn,
+      })
+      previous = turn
+    }
+  }
+
+  async #runAgent(agent: string, turn: string, signal: AbortSignal): Promise<TurnEnd> {
+    const history = this.#history(this.#turns.get(turn)?.parent ?? null)
+    const lastUser = [...history].reverse().find(message => message.role === 'user')
+    const usage = { ...ZERO_USAGE }
+    let costUsd = 0
+    let end: TurnEnd | null = null
+    this.#turn(turn, {
       state: 'pending',
       author: 'agent',
       authorId: agent,
       usage: ZERO_USAGE,
       costUsd: 0,
     })
-    this.#session('submit', [[agent]])
-    const abort = new AbortController()
-    const run: Run = { abort, done: Promise.resolve() }
-    this.#run = run
-    run.done = this.#runAgent(text, agentTurn, userTurn, abort.signal).finally(() => {
-      this.#run = null
-    })
-  }
-
-  async #runAgent(text: string, turn: string, parent: string, signal: AbortSignal): Promise<void> {
     const callId = (id: string) => `${turn}-${id}`
-    const usage = { ...ZERO_USAGE }
-    let costUsd = 0
-    let state = 'pending'
-    const track = (event: AgentEvent) => {
-      if (event.type !== 'machine' || event.machine !== 'turn') return
-      if (event.event === 'finish') state = 'done'
-      if (event.event === 'fail') state = 'error'
-      if (event.event === 'cancel') state = 'cancelled'
-    }
     try {
-      const agent = this.#options.agentFor(text)
-      const events = agent.run(
-        { turnId: turn, history: [...this.#history] },
+      const events = this.#options.agentFor(lastUser ? textOf(lastUser) : '', agent).run(
+        { turnId: turn, history },
         {
           signal,
-          approve: request =>
-            new Promise<ApprovalAnswer>(resolve => {
-              const id = `approval-${callId(request.toolCall)}`
-              this.#approvals.set(id, resolve)
-              this.#resource({
-                type: 'approval',
-                id,
-                attributes: {
-                  kind: 'approval',
-                  state: 'pending',
-                  prompt: `Run ${request.name}?`,
-                  options: [],
-                },
-                relationships: {
-                  turn: { data: { type: 'turn', id: turn } },
-                  toolCall: { data: { type: 'tool-call', id: callId(request.toolCall) } },
-                },
-              })
-            }),
+          approve: (request, stepSignal) =>
+            this.#ask(
+              `approval-${callId(request.toolCall)}`,
+              stepSignal,
+              { kind: 'approval', prompt: `Run ${request.name}?`, options: [] },
+              { turn, toolCall: callId(request.toolCall) },
+              approvalOf,
+            ),
+          form: (request, stepSignal) =>
+            this.#ask(
+              `form-${callId(request.id)}`,
+              stepSignal,
+              { kind: 'form', prompt: request.prompt, options: request.fields },
+              { turn, toolCall: null },
+              formOf,
+            ),
         },
       )
       for await (const event of events) {
-        track(event)
-        this.#apply(
-          event,
-          turn,
-          parent,
-          callId,
-          usage,
-          value => (costUsd += value),
-          () => costUsd,
-        )
+        if (event.type === 'machine' && event.machine === 'turn') {
+          if (event.event === 'finish') end = 'done'
+          if (event.event === 'fail') end = 'error'
+          if (event.event === 'cancel') end = 'cancelled'
+        }
+        if (event.type === 'usage') {
+          usage.inputTokens += event.usage.inputTokens
+          usage.outputTokens += event.usage.outputTokens
+          usage.cacheReadTokens += event.usage.cacheReadTokens ?? 0
+          usage.cacheWriteTokens += event.usage.cacheWriteTokens ?? 0
+          costUsd += event.costUsd
+          this.#turn(turn, { author: 'agent', authorId: agent, usage: { ...usage }, costUsd })
+        } else this.#apply(event, turn, callId)
       }
     } catch (error) {
-      if (state === 'pending' || state === 'streaming') {
-        const event = signal.aborted ? 'cancel' : 'fail'
+      if (end === null) {
+        end = signal.aborted ? 'cancelled' : 'error'
         this.#event({
           type: 'machine',
           machine: 'turn',
           id: turn,
-          event,
-          args: event === 'fail' ? [messageOf(error)] : [],
+          event: end === 'cancelled' ? 'cancel' : 'fail',
+          args: end === 'cancelled' ? [] : [messageOf(error)],
         })
-        state = signal.aborted ? 'cancelled' : 'error'
       }
     }
-    if (state === 'cancelled') {
-      this.#session('stop')
-      return
-    }
-    this.#session('agentDone')
-    this.#event({
-      type: 'notification',
-      kind: state === 'done' ? 'run-done' : 'error',
-      title: state === 'done' ? 'The answer is done.' : 'The turn failed.',
-      turn,
+    return end ?? 'error'
+  }
+
+  /** Makes the approval resource of a human step, and waits for the answer of the person. */
+  #ask<T>(
+    id: string,
+    signal: AbortSignal,
+    attributes: { kind: string; prompt: string; options: string[] },
+    to: { turn: string; toolCall: string | null },
+    answerOf: (answer: JsonValue) => T,
+  ): Promise<T> {
+    return new Promise<T>(resolve => {
+      this.#answers.set(id, answer => resolve(answerOf(answer)))
+      // The run stops waiting at once on an abort (AgentTurn), so only the entry must go.
+      signal.addEventListener('abort', () => this.#answers.delete(id), { once: true })
+      this.#resource({
+        type: 'approval',
+        id,
+        attributes: { ...attributes, state: 'pending' },
+        relationships: {
+          turn: { data: { type: 'turn', id: to.turn } },
+          toolCall: { data: to.toolCall === null ? null : { type: 'tool-call', id: to.toolCall } },
+        },
+      })
     })
   }
 
-  #apply(
-    event: AgentEvent,
-    turn: string,
-    parent: string,
-    callId: (id: string) => string,
-    usage: typeof ZERO_USAGE,
-    addCost: (value: number) => void,
-    cost: () => number,
-  ): void {
+  #apply(event: AgentEvent, turn: string, callId: (id: string) => string): void {
     switch (event.type) {
       case 'machine':
         if (event.machine === 'turn') {
@@ -299,25 +391,13 @@ export class LocalConnection implements ChatConnection {
       case 'text-delta':
         this.#event({ type: 'token.delta', turn, message: event.message, text: event.text })
         return
-      case 'message':
-        this.#history.push(event.message)
-        if (event.message.role === 'assistant') {
-          this.#message(event.id, turn, 'assistant', textParts(event.message))
-        }
+      case 'message': {
+        this.#turns.get(turn)?.messages.push(event.message)
+        if (event.message.role === 'assistant') this.#lastAnswer = textOf(event.message)
+        const { role, parts } = storedMessage(event.message, callId)
+        this.#message(event.id, turn, role, parts)
         return
-      case 'usage':
-        usage.inputTokens += event.usage.inputTokens
-        usage.outputTokens += event.usage.outputTokens
-        usage.cacheReadTokens += event.usage.cacheReadTokens ?? 0
-        usage.cacheWriteTokens += event.usage.cacheWriteTokens ?? 0
-        addCost(event.costUsd)
-        this.#turn(turn, parent, {
-          author: 'agent',
-          authorId: this.#options.agent,
-          usage: { ...usage },
-          costUsd: cost(),
-        })
-        return
+      }
       default:
         return
     }

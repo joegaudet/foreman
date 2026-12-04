@@ -91,6 +91,19 @@ module('Chat | Composer', function (hooks) {
     await composer.attachments.should.eql([])
   })
 
+  test('keeps the attachments of a queued message, and uploads them online', async function () {
+    const session = s.session
+    await render(<template><Composer @session={{session}} /></template>)
+    const composer = new ComposerHarness(ember())
+    await s.fake.online(false)
+    await composer.attach(new File(['a,b'], 'data.csv', { type: 'text/csv' }))
+    await composer.write('See the file.')
+    await composer.queued.should.eql(['See the file.'])
+    await s.fake.online(true)
+    await s.server.lastCommand.should.include({ type: 'message', text: 'See the file.' })
+    await s.server.uploads.should.eql(['data.csv'])
+  })
+
   test('gives a place for more actions, for example a voice button', async function () {
     const session = s.session
     await render(

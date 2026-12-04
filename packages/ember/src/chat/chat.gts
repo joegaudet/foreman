@@ -27,6 +27,10 @@ export interface ChatParts {
   SkillsPanel: WithBoundArgs<typeof SkillsPanel, 'session'>
   Presence: WithBoundArgs<typeof Presence, 'session'>
   session: ChatSession
+  /** The message of the last command that the server refused, or null (`session.commandError`). */
+  commandError: string | null
+  /** The last error of the event stream, or null (`session.streamError`). */
+  streamError: ChatSession['streamError']
 }
 
 export interface ChatSignature {
@@ -92,6 +96,8 @@ export default class Chat extends Component<ChatSignature> {
             SkillsPanel=(component SkillsPanel session=@session)
             Presence=(component Presence session=@session)
             session=@session
+            commandError=@session.commandError
+            streamError=@session.streamError
           )
         }}
       {{else}}

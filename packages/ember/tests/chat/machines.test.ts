@@ -8,15 +8,15 @@ describe('OutboxMachine', () => {
     expect(outbox.can.enqueue).toBe(false)
     outbox.disconnect()
     expect(outbox.state.value).toBe('offline')
-    outbox.enqueue({ id: 'q1', text: 'Hello' })
-    outbox.enqueue({ id: 'q2', text: 'Again' })
+    outbox.enqueue({ id: 'q1', text: 'Hello', attachments: [] })
+    outbox.enqueue({ id: 'q2', text: 'Again', attachments: [] })
     expect(outbox.queue.map(message => message.text)).toEqual(['Hello', 'Again'])
   })
 
   it('drains the queue after it connects again', () => {
     const outbox = new OutboxMachine().start()
     outbox.disconnect()
-    outbox.enqueue({ id: 'q1', text: 'Hello' })
+    outbox.enqueue({ id: 'q1', text: 'Hello', attachments: [] })
     expect(outbox.can.drain).toBe(false)
     outbox.connect()
     expect(outbox.state.value).toBe('online')

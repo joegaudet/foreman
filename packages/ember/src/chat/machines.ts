@@ -2,12 +2,15 @@
 // @foreman-ts/machines hold the state of the server. These machines hold the state that only
 // this client has: the offline queue, the answer of an approval, and the composer mode.
 import { Machine, State, transition } from '@switchyard-ts/core'
+import type { ChatAttachment } from './connection.ts'
 
 /** A user message that waits in the offline queue. */
 export interface QueuedMessage {
   /** A local id. */
   id: string
   text: string
+  /** The files of the message. The connection uploads them when the message goes. */
+  attachments: readonly ChatAttachment[]
 }
 
 export class OutboxStates extends State {

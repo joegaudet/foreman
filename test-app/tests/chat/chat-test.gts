@@ -118,4 +118,23 @@ module('Chat | Chat', function (hooks) {
     await chat.turnBar.stop()
     await chat.commandError.should.equal('The server cannot stop the turn.')
   })
+  test('yields the errors of the session to a layout of the host', async function () {
+    const session = s.session
+    await render(
+      <template>
+        <Chat @session={{session}} as |chat|>
+          <chat.TurnBar />
+          <p data-test-foreman-command-error>{{chat.commandError}}</p>
+          <p data-test-foreman-stream-error>{{chat.streamError.message}}</p>
+        </Chat>
+      </template>,
+    )
+    const chat = new ChatHarness(ember())
+    await s.fake.emit({ type: 'error', code: 'rate-limited', message: 'Wait 30 seconds.' })
+    await chat.streamError.should.equal('Wait 30 seconds.')
+    await s.fake.session$('submit', ['planner'])
+    s.fake.refuseNext('The server cannot stop the turn.')
+    await chat.turnBar.stop()
+    await chat.commandError.should.equal('The server cannot stop the turn.')
+  })
 })

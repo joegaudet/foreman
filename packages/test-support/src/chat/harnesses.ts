@@ -196,6 +196,26 @@ export class TurnHarness extends ChatPartHarness {
     return this.elementBy(testId('foreman-ui')).count()
   }
 
+  /** The texts of the `thinking` parts. */
+  thinking(): Promise<string[]> {
+    return this.textsOf('foreman-thinking-text')
+  }
+
+  /** True when the first `thinking` part shows its text. It is collapsed by default. */
+  async thinkingOpen(): Promise<boolean> {
+    return (await this.elementBy(testId('foreman-thinking')).attribute('open')) !== null
+  }
+
+  /** Opens or closes the first `thinking` part. */
+  async toggleThinking(): Promise<void> {
+    await this.elementBy(testId('foreman-thinking-toggle')).click()
+  }
+
+  /** The results and the errors of the `tool-result` parts that show. */
+  toolResults(): Promise<string[]> {
+    return this.textsOf('foreman-tool-result-part')
+  }
+
   /** The file parts. */
   files(): Promise<string[]> {
     return this.textsOf('foreman-file')

@@ -107,6 +107,37 @@ module('Chat | Thread', function (hooks) {
     await turn.body.should.include('Ready')
   })
 
+  test('shows a thinking part collapsed, with a toggle', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.agentTurn({
+      id: 'a1',
+      by: 'coder',
+      text: 'Use a map.',
+      parts: [{ type: 'thinking', text: 'The keys are strings.', signature: 'sig' }],
+    })
+    const turn = new ThreadHarness(ember()).turns.nth(0)
+    await turn.thinking.should.eql(['The keys are strings.'])
+    await turn.thinkingOpen.should.equal(false)
+    await turn.toggleThinking()
+    await turn.thinkingOpen.should.equal(true)
+  })
+
+  test('shows a tool-result part that has no tool call in the turn', async function () {
+    const session = s.session
+    await render(<template><Thread @session={{session}} /></template>)
+    await s.fake.agentTurn({
+      id: 'a1',
+      by: 'coder',
+      parts: [
+        { type: 'tool-result', toolCall: 'c1', result: { celsius: 4 }, error: null },
+        { type: 'tool-result', toolCall: 'c2', error: 'No city.' },
+      ],
+    })
+    const turn = new ThreadHarness(ember()).turns.nth(0)
+    await turn.toolResults.should.eql(['{\n  "celsius": 4\n}', 'No city.'])
+  })
+
   test('shows the failure, the cost and the tokens of a turn', async function () {
     const session = s.session
     await render(<template><Thread @session={{session}} /></template>)
