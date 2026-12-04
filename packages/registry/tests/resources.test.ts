@@ -33,9 +33,62 @@ describe('Resources', () => {
         state: 'idle',
         createdAt: '2026-12-04T10:00:00.000Z',
         updatedAt: '2026-12-04T10:00:00.000Z',
+        skills: { enabled: [], disabled: [] },
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        costUsd: 0,
       },
       relationships: {},
     })
+  })
+
+  it('creates an attachment with no content yet', async () => {
+    const service = resources()
+    const session = await service.create('session', {
+      data: { type: 'session', attributes: { mode: 'strict' } },
+    })
+    const attachment = await service.create('attachment', {
+      data: {
+        type: 'attachment',
+        attributes: { name: 'note.txt', mediaType: 'text/plain' },
+        relationships: { session: { data: { type: 'session', id: session.id } } },
+      },
+    })
+    expect(attachment.attributes).toEqual({
+      name: 'note.txt',
+      mediaType: 'text/plain',
+      size: null,
+      url: null,
+      createdAt: '2026-12-04T10:00:00.000Z',
+    })
+  })
+
+  it('sets startedAt when a turn leaves pending, and endedAt at a final state', async () => {
+    const service = resources()
+    const session = await service.create('session', {
+      data: { type: 'session', attributes: { mode: 'strict' } },
+    })
+    const turn = await service.create('turn', {
+      data: {
+        type: 'turn',
+        attributes: { author: 'user', authorId: 'alice' },
+        relationships: { session: { data: { type: 'session', id: session.id } } },
+      },
+    })
+    expect([turn.attributes.startedAt, turn.attributes.endedAt, turn.attributes.mode]).toEqual([
+      null,
+      null,
+      null,
+    ])
+    const streaming = await service.patch('turn', turn.id, { state: 'streaming' })
+    expect([streaming.attributes.startedAt, streaming.attributes.endedAt]).toEqual([
+      '2026-12-04T10:00:00.000Z',
+      null,
+    ])
+    const done = await service.patch('turn', turn.id, { state: 'done' })
+    expect([done.attributes.startedAt, done.attributes.endedAt]).toEqual([
+      '2026-12-04T10:00:00.000Z',
+      '2026-12-04T10:00:00.000Z',
+    ])
   })
 
   it('refuses an attribute that is not valid, with a pointer', async () => {

@@ -20,6 +20,7 @@ import type {
 } from '@foreman-ts/protocol'
 import type { AnyRecord } from '@foreman-ts/registry'
 import type { Authenticate, Authorize, Principal } from './auth'
+import { Presence } from './presence'
 
 /** The resource type of a session event in the store feed. */
 export const EVENT_TYPE = 'foreman-event'
@@ -50,6 +51,13 @@ export interface BridgeOptions {
   sessionExists(sessionId: string): Promise<boolean>
   /** The time of each event. Default: the system clock. */
   clock?: () => Date
+  /**
+   * A connection that sends no frame for this time leaves the rooms of its sessions
+   * (ADR 0126). Default 60000 ms. The timer uses the `clock` of `dovetail`.
+   */
+  presenceTimeoutMs?: number
+  /** The id of the member that holds the turn of a session, for the `presence` event. */
+  holderOf?(sessionId: string): string | null | Promise<string | null>
   /** Options of the Dovetail server, as `limits`, `clock` and `onError`. */
   dovetail?: Omit<DovetailServerOptions<Principal>, 'authenticate' | 'authorize' | 'handleWrite'>
 }
@@ -103,6 +111,20 @@ export class DovetailBridge {
       },
       handleWrite: write => this.#write(write),
     })
+    const presence = new Presence({
+      sessionOf: sessionOfRoom,
+      changed: (sessionId, members) => {
+        void (async () => {
+          const holder = (await options.holderOf?.(sessionId)) ?? null
+          this.emit(sessionId, { type: 'presence', members, holder })
+        })().catch((error: unknown) => options.dovetail?.onError?.(error))
+      },
+      ...(options.presenceTimeoutMs === undefined ? {} : { timeoutMs: options.presenceTimeoutMs }),
+      ...(options.dovetail?.clock === undefined ? {} : { clock: options.dovetail.clock }),
+    })
+    // Dovetail has no hook for a join or a leave, so each connection goes through the watch.
+    const accept = this.dovetail.accept.bind(this.dovetail)
+    this.dovetail.accept = transport => accept(presence.watch(transport))
   }
 
   /** Calls `listener` with each event that the bridge sends or gets. */

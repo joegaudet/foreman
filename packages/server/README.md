@@ -29,7 +29,8 @@ through these steps, in order:
    token gives 401. Only `GET /foreman/version` needs no token.
 3. The rate limit: the buckets of the user, of the API key, and of registry writes. An empty
    bucket gives 429 with `Retry-After`.
-4. The media type: a body must be `application/vnd.api+json` (415).
+4. The media type: a body must be `application/vnd.api+json` (415). The stop route and the
+   content routes of attachments take no JSON:API body.
 5. `authorize(principal, action, resource)`: the action is `list`, `read`, `create`, `update`
    or `delete`. A refusal gives 403.
 
@@ -43,9 +44,24 @@ A list takes `filter[<relationship>]=<id>`, as `GET /foreman/turns?filter[sessio
   the principal. Then `POST /foreman/messages` adds the user messages to it.
 - `POST /foreman/turns` with `author: 'agent'` and the agent id in `authorId` starts an agent
   turn. The session machine gives the turn to the agent (`submit`), and the run goes on in the
-  background. A session that is busy gives 409.
+  background. A new turn while an agent holds the turn gives 409 `session-busy`. A spent
+  budget of the session gives 429 `budget-exceeded`, with no `Retry-After` (ADR 0121).
+- A multi-agent turn has the relationship `agents` and the attribute `mode`. `authorId` is the
+  first agent. The server makes the next turn for each agent, with `parent` (ADR 0122).
+- `POST /foreman/turns/{id}/stop` cancels the turn and its running tool calls. The session
+  goes idle. A turn that has ended does not change.
+- `GET /foreman/whoami` gives the principal of the token.
+- `POST /foreman/attachments` makes an attachment. `POST /foreman/attachments/{id}/content`
+  takes its bytes (once, up to `maxAttachmentBytes`), and `GET` on the same path gives them
+  (ADR 0120). The `attachments` option is the store of the bytes.
+- A session has `skills` (`enabled` and `disabled` skill names), and the sums `usage` and
+  `costUsd` of its turns. A turn has `startedAt` and `endedAt`.
 - Only the server makes tool calls and approvals. `PATCH /foreman/approvals/{id}` with
-  `answer: 'approve'` (or `true`) approves the tool call; another answer denies it.
+  `answer: 'approve'` (or `true`) approves the tool call; another answer denies it. The server
+  then sends `tool.resume`, and the run that waits for the approval goes on.
+- The `snapshots` option keeps the snapshot of each machine (ADR 0124). After a restart, the
+  server restores the machines. An approval answer for a turn of the old process runs the tool
+  call, then ends the turn with an error. A stop cancels such a turn.
 - `DELETE /foreman/sessions/{id}` stops the runs and deletes the turns, messages, tool calls
   and approvals of the session.
 
@@ -70,7 +86,12 @@ const server = createForemanServer({
 ```
 
 The LoopAgent gets the skill index: the enabled skills that the agent names, or each enabled
-skill when it names none (`skillIndex`). The core drives the turn machine and the tool-call
+skill when it names none (`skillIndex`). The `skills` lists of the session add and remove
+skills by name.
+
+With the `memory` option (a `MemoryStore`), the runtime wraps each core `Agent` with
+`withMemory`, in the scope `{ session, user }` (ADR 0125). An agent with `config.memory: false`
+has no memory. The core drives the turn machine and the tool-call
 machines. The runtime keeps each state in
 the resources and sends each machine event to the clients. The tools of the agent come from
 the registry: each one runs in the server (`tools`), at a webhook, or in a client over
@@ -80,16 +101,20 @@ model gets the text of the user and assistant messages of the earlier turns.
 
 `runTurn(run)` is the lower seam, for a runner that is not a core `Agent`. The `TurnRun` has
 the session, the turn, the agent, the history, the tools of the agent and an `AbortSignal`,
-and three methods:
+and these methods:
 
 - `text(delta)`: streams text into the assistant message (a `token.delta` event).
+- `thinking(text, signature)`: adds a `thinking` part before the text of the message.
 - `callTool({ name, arguments })`: the tool router of the server. The approval policy of the
   tool chooses `run` (auto), `requestApproval` (ask) or `deny` (deny). It gives `{ ok, result }`
   or `{ ok: false, error }`.
 - `addUsage(usage, costUsd)`: adds token counts and cost to the turn.
 
 The run ends with `finish` and a `run-done` notification, with `fail` and an `error`
-notification, or with `cancel` after `runtime.stop(sessionId)`.
+notification, or with `cancel` after `runtime.stop(sessionId)` or a stop of the turn.
+
+`conformanceTurn` and `CONFORMANCE_TOOLS` run the scripted agents of the conformance suite
+(ADR 0123): give them as `runTurn` and `tools` to serve `pnpm test:live:conformance`.
 
 ## Cost tracking
 
@@ -130,7 +155,7 @@ with no SDK.
   `runTurn` seam, the server makes the `execute_tool` span, with `foreman.tool.execution`.
 
 The run of a turn goes on after the answer to `POST /foreman/turns`, so `invoke_agent` is the
-root of its own trace.
+root of its own trace. It has a link to the span of the `POST /foreman/turns` request.
 
 ## The Dovetail bridge
 
@@ -145,8 +170,12 @@ each join (`join`) and each write (`send`). (ADR 0026.)
   checks it with `parseEvent` (from the client), and refuses an event that is not a
   `tool.result` of the session of the room, or that no tool call waits for.
 
-For WebSocket, give `listen` a `ws` server: `listen(server, { websocket: new
-WebSocketServer({ noServer: true }) })`. Without it, clients use SSE.
+Presence (ADR 0126): the server sends a `presence` event when a user joins or leaves the room
+of a session. A `leave`, a close, or no frame for `presenceTimeoutMs` (default 60 s, two
+heartbeats of the Dovetail client) takes a connection out.
+
+`listen` makes a `ws` server for the WebSocket route, and closes it at `close()`. To use your
+own, give it: `listen(server, { websocket: new WebSocketServer({ noServer: true }) })`.
 
 ## The vault
 

@@ -2,6 +2,7 @@
 // (docs/protocol.md). Each request goes through these steps, in order: the version, the token,
 // the rate limit, the media type, and the `authorize` hook.
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import type { Context } from 'hono'
 import {
   ERROR_CODES,
@@ -21,8 +22,9 @@ import type { RelationshipFilter, Resources } from '@foreman-ts/registry'
 import { bearerToken } from './auth'
 import type { Action, Authenticate, Authorize, Principal } from './auth'
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
-import type { Tracer } from '@opentelemetry/api'
+import type { Span, Tracer } from '@opentelemetry/api'
 import type { RateLimiter } from './rate-limit'
+import type { AttachmentStore } from './attachments'
 import type { SessionRuntime } from './runtime'
 import { defaultTracer } from './telemetry'
 
@@ -32,12 +34,16 @@ export interface HttpOptions {
   authenticate: Authenticate
   authorize: Authorize
   limiter: RateLimiter
+  /** Where the bytes of the attachments stay. */
+  attachments: AttachmentStore
+  /** The largest attachment, in bytes. A larger upload gets 422. */
+  maxAttachmentBytes: number
   /** The tracer of the span of each request. Default: the global tracer. */
   tracer?: Tracer
   onError?(error: unknown): void
 }
 
-type Env = { Variables: { principal: Principal } }
+type Env = { Variables: { principal: Principal; span: Span } }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -88,6 +94,18 @@ function relatedId(body: unknown, name: string): string | undefined {
   return isObject(data) && typeof data['id'] === 'string' ? data['id'] : undefined
 }
 
+/** The ids of a to-many relationship of a JSON:API body, or undefined. */
+function relatedIds(body: unknown, name: string): string[] | undefined {
+  if (!isObject(body) || !isObject(body['data'])) return undefined
+  const relationships = body['data']['relationships']
+  if (!isObject(relationships) || !isObject(relationships[name])) return undefined
+  const data = relationships[name]['data']
+  if (!Array.isArray(data)) return undefined
+  return data.flatMap(item =>
+    isObject(item) && typeof item['id'] === 'string' ? [item['id']] : [],
+  )
+}
+
 /** The writable attributes of a JSON:API body. */
 function attributesOf(body: unknown): Record<string, unknown> {
   if (!isObject(body) || !isObject(body['data']) || !isObject(body['data']['attributes'])) return {}
@@ -96,7 +114,7 @@ function attributesOf(body: unknown): Record<string, unknown> {
 
 /** The handlers of one resource type. The default handlers use the resource service. */
 interface TypeHandlers {
-  create(body: unknown, principal: Principal): Promise<StoredRecord>
+  create(body: unknown, principal: Principal, span: Span): Promise<StoredRecord>
   update(id: string, body: unknown, principal: Principal): Promise<StoredRecord>
   remove(id: string): Promise<boolean>
 }
@@ -124,7 +142,7 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
           const before = await resources.find('session', id)
           const mode = attributesOf(body)['mode']
           const changesMode = mode !== undefined && mode !== before.attributes.mode
-          if (changesMode && !runtime.machineOf(id).can.setMode)
+          if (changesMode && !(await runtime.machineOf(id)).can.setMode)
             throw new ResourceError(
               'invalid',
               'The mode can change only when the session is idle.',
@@ -137,13 +155,13 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
         async remove(id) {
           if ((await resources.get('session', id)) === null) return false
           await runtime.closed(id)
-          await deleteSessionResources(resources, id)
+          await deleteSessionResources(resources, options.attachments, id)
           return resources.delete('session', id)
         },
       }
     case 'turn':
       return {
-        async create(body, principal) {
+        async create(body, principal, span) {
           const sessionId = relatedId(body, 'session')
           if (sessionId === undefined)
             throw new ResourceError(
@@ -151,28 +169,50 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
               'A turn needs a session.',
               '/data/relationships/session',
             )
-          const author = attributesOf(body)['author']
-          if (author === 'user' && attributesOf(body)['authorId'] !== principal.id)
+          const attributes = attributesOf(body)
+          const author = attributes['author']
+          if (author === 'user' && attributes['authorId'] !== principal.id)
             throw new ResourceError(
               'invalid',
               'The authorId of a user turn is the id of the user.',
               '/data/attributes/authorId',
             )
+          if ((await resources.get('session', sessionId)) === null)
+            throw new ResourceError(
+              'invalid',
+              `No session has the id ${sessionId}.`,
+              '/data/relationships/session',
+            )
+          if (await runtime.isBusy(sessionId))
+            throw new ResourceError('session-busy', 'An agent turn of the session runs.')
+          const agents = relatedIds(body, 'agents')
           if (author === 'agent') {
-            const machine = runtime.machineOf(sessionId)
+            const machine = await runtime.machineOf(sessionId)
             if (!machine.can.submit)
               throw new ResourceError('conflict', 'The session is not ready for an agent turn.')
-            const agentId = attributesOf(body)['authorId']
+            const agentId = attributes['authorId']
             if (typeof agentId === 'string' && (await resources.get('agent', agentId)) === null)
               throw new ResourceError(
                 'invalid',
                 `No agent has the id ${agentId}.`,
                 '/data/attributes/authorId',
               )
+            if (agents !== undefined && agents.length > 0 && agents[0] !== agentId)
+              throw new ResourceError(
+                'invalid',
+                'The authorId of a multi-agent turn is the first agent.',
+                '/data/attributes/authorId',
+              )
+            await runtime.checkBudget(sessionId)
           }
           const turn = await resources.create('turn', body)
           if (turn.attributes.author === 'agent') {
-            await runtime.startAgentTurn(turn, sessionId, principal.id)
+            const mode = turn.attributes.mode
+            if (mode !== undefined && mode !== null) await runtime.changeMode(sessionId, mode)
+            await runtime.startAgentTurn(turn, sessionId, principal.id, {
+              ...(agents === undefined || agents.length === 0 ? {} : { agents }),
+              link: span.spanContext(),
+            })
             return resources.find('turn', turn.id)
           }
           return resources.patch('turn', turn.id, { state: 'done' })
@@ -226,6 +266,14 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
         update: () => serverMade('tool-call'),
         remove: id => resources.delete('tool-call', id),
       }
+    case 'attachment':
+      return {
+        ...defaults,
+        async remove(id) {
+          await options.attachments.delete(id)
+          return resources.delete('attachment', id)
+        },
+      }
     case 'approval':
       return {
         create: () => serverMade('approval'),
@@ -244,8 +292,16 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
   }
 }
 
-/** Deletes the turns, messages, tool calls and approvals of a session. */
-async function deleteSessionResources(resources: Resources, sessionId: string) {
+/** Deletes the turns, messages, tool calls, approvals and attachments of a session. */
+async function deleteSessionResources(
+  resources: Resources,
+  attachments: AttachmentStore,
+  sessionId: string,
+) {
+  for (const attachment of await resources.list('attachment', { session: sessionId })) {
+    await attachments.delete(attachment.id)
+    await resources.delete('attachment', attachment.id)
+  }
   for (const turn of await resources.list('turn', { session: sessionId })) {
     for (const message of await resources.list('message', { turn: turn.id }))
       await resources.delete('message', message.id)
@@ -279,6 +335,7 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
         ...(type === undefined ? {} : { 'foreman.resource.type': type }),
       },
     })
+    c.set('span', span)
     try {
       await next()
     } finally {
@@ -332,7 +389,7 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
         'retry-after': String(decision.retryAfter),
       })
 
-    if (c.req.method === 'POST' || c.req.method === 'PATCH') {
+    if ((c.req.method === 'POST' || c.req.method === 'PATCH') && !isActionRoute(c.req.path)) {
       const contentType = c.req.header('content-type') ?? ''
       if (contentType.trim() !== MEDIA_TYPE)
         return problem(c, 'unsupported-media-type', `The body must be ${MEDIA_TYPE}.`, {
@@ -341,6 +398,8 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
     }
     return next()
   })
+
+  actionRoutes(app, options)
 
   for (const type of RESOURCE_TYPES) {
     const collection = resourcePath(type)
@@ -360,7 +419,7 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
       if (!(await allowed(c, 'create'))) return forbidden(c)
       const body = await readBody(c)
       if (body === undefined) return problem(c, 'bad-request', 'The body is not JSON.')
-      const record = await handlers.create(body, c.get('principal'))
+      const record = await handlers.create(body, c.get('principal'), c.get('span'))
       return jsonApi(c, { data: present(record) }, 201, {
         location: resourcePath(type, record.id),
       })
@@ -407,6 +466,66 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
   })
 
   return app
+}
+
+/** The routes that are not resources, and take no JSON:API body: stop and upload (ADR 0101). */
+const ACTION_ROUTE = /^\/foreman\/(turns\/[^/]+\/stop|attachments\/[^/]+\/content)$/
+
+const isActionRoute = (path: string) => ACTION_ROUTE.test(path)
+
+/** Whoami, the stop of a turn, and the content of an attachment (ADR 0101). */
+function actionRoutes(app: Hono<Env>, options: HttpOptions): void {
+  const { resources, runtime, authorize, attachments } = options
+  const forbidden = (c: Context<Env>) =>
+    problem(c, 'forbidden', 'The authorize hook refuses the request.')
+
+  app.get('/foreman/whoami', c =>
+    jsonApi(c, { data: { type: 'principal', id: c.get('principal').id } }),
+  )
+
+  app.post('/foreman/turns/:id/stop', async c => {
+    const id = c.req.param('id')
+    if (!(await authorize(c.get('principal'), 'update', { type: 'turn', id }))) return forbidden(c)
+    return jsonApi(c, { data: present(await runtime.stopTurn(id)) })
+  })
+
+  const limit = options.maxAttachmentBytes
+  const tooLarge = (c: Context) =>
+    problem(c, 'invalid', `The file is larger than ${limit} bytes.`, { pointer: '/data' })
+  // The body limit stops the read of a large body, also of a body with no Content-Length.
+  const limited = bodyLimit({ maxSize: limit, onError: tooLarge })
+
+  app.post('/foreman/attachments/:id/content', async (c, next) => {
+    const id = c.req.param('id')
+    if (!(await authorize(c.get('principal'), 'update', { type: 'attachment', id })))
+      return forbidden(c)
+    const attachment = await resources.find('attachment', id)
+    if (attachment.attributes.size !== null)
+      return problem(c, 'conflict', 'The attachment has content.')
+    return next()
+  })
+
+  app.post('/foreman/attachments/:id/content', limited, async c => {
+    const id = c.req.param('id')
+    const bytes = new Uint8Array(await c.req.arrayBuffer())
+    if (bytes.byteLength > limit) return tooLarge(c)
+    await attachments.put(id, bytes)
+    const changed = await resources.patch('attachment', id, {
+      size: bytes.byteLength,
+      url: `${resourcePath('attachment', id)}/content`,
+    })
+    return jsonApi(c, { data: present(changed) })
+  })
+
+  app.get('/foreman/attachments/:id/content', async c => {
+    const id = c.req.param('id')
+    if (!(await authorize(c.get('principal'), 'read', { type: 'attachment', id })))
+      return forbidden(c)
+    const attachment = await resources.find('attachment', id)
+    const bytes = await attachments.get(id)
+    if (bytes === null) return problem(c, 'not-found', `The attachment ${id} has no content.`)
+    return c.body(bytes, 200, { 'content-type': attachment.attributes.mediaType })
+  })
 }
 
 /** The route of a path (`/foreman/sessions/{id}`) and its resource type, for the span. */

@@ -12,6 +12,7 @@
     { "path": "../protocol" },
     { "path": "../machines" },
     { "path": "../core" },
-    { "path": "../registry" }
+    { "path": "../registry" },
+    { "path": "../memory" }
   ]
 }

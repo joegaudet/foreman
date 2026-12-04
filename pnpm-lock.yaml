@@ -990,6 +990,9 @@ importers:
       '@foreman-ts/machines':
         specifier: workspace:*
         version: link:../machines
+      '@foreman-ts/memory':
+        specifier: workspace:*
+        version: link:../memory
       '@foreman-ts/protocol':
         specifier: workspace:*
         version: link:../protocol

@@ -87,7 +87,9 @@ describe('the Dovetail bridge', () => {
     release()
     await server.runtime.settled(turn)
     await until(() => alice.events().some(event => event.type === 'notification'))
+    // The join of alice comes first, as a presence event (ADR 0126).
     expect(alice.events().map(event => event.type)).toEqual([
+      'presence',
       'machine',
       'machine',
       'token.delta',

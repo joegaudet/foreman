@@ -28,6 +28,7 @@ export { foremanRoutes } from './http'
 export type { HttpOptions } from './http'
 export { SessionRuntime } from './runtime'
 export type {
+  AgentTurnOptions,
   RunTurn,
   RuntimeOptions,
   ServerTool,
@@ -45,3 +46,8 @@ export type { AgentContext, AgentFactory, LoopAgentsOptions } from './core'
 export { CostTracker } from './costs'
 export type { CostEntry, CostTotals, CostTrackerOptions } from './costs'
 export { TRACER_NAME, defaultTracer, otelAttributes, traceSpan, turnTracer } from './telemetry'
+export { CONFORMANCE_TOOLS, conformanceTurn } from './conformance'
+export { DEFAULT_MAX_ATTACHMENT_BYTES, MemoryAttachmentStore } from './attachments'
+export type { AttachmentStore } from './attachments'
+export { MemorySnapshotStore } from './snapshots'
+export type { SnapshotStore } from './snapshots'

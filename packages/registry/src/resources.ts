@@ -2,7 +2,7 @@
 // protocol, with the checks of the OpenAPI document, the defaults, and the fields that only
 // the server sets. The registry and the server use it on the same store.
 import { RESOURCE_TYPES } from '@foreman-ts/protocol'
-import type { ResourceType } from '@foreman-ts/protocol'
+import type { ResourceType, TurnState } from '@foreman-ts/protocol'
 import { ResourceError } from './errors'
 import { MemoryRecordStore } from './records'
 import type {
@@ -19,8 +19,8 @@ const NO_USAGE = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWri
 
 /** The value of each writable attribute that a create body can leave out. */
 const DEFAULTS: { [T in ResourceType]: Partial<AttributesOf[T]> } = {
-  session: { title: null },
-  turn: {},
+  session: { title: null, skills: { enabled: [], disabled: [] } },
+  turn: { mode: null },
   message: { parts: [] },
   'tool-call': { arguments: {} },
   tool: {
@@ -50,13 +50,21 @@ const DEFAULTS: { [T in ResourceType]: Partial<AttributesOf[T]> } = {
 
 /** The read-only attributes of a new resource. Only the server sets them. */
 const CREATED: { [T in ResourceType]: (now: string) => Partial<AttributesOf[T]> } = {
-  session: now => ({ state: 'idle', createdAt: now, updatedAt: now }),
+  session: now => ({
+    state: 'idle',
+    createdAt: now,
+    updatedAt: now,
+    usage: { ...NO_USAGE },
+    costUsd: 0,
+  }),
   turn: now => ({
     state: 'pending',
     humanKind: null,
     usage: { ...NO_USAGE },
     costUsd: 0,
     createdAt: now,
+    startedAt: null,
+    endedAt: null,
   }),
   message: now => ({ createdAt: now }),
   'tool-call': () => ({
@@ -76,15 +84,26 @@ const CREATED: { [T in ResourceType]: (now: string) => Partial<AttributesOf[T]> 
   livery: () => ({}),
   approval: () => ({ state: 'pending', options: null }),
   budget: () => ({ used: { ...NO_USAGE, costUsd: 0, steps: 0 } }),
-  attachment: () => ({}),
+  attachment: now => ({ size: null, url: null, createdAt: now }),
 }
+
+const FINAL_TURN_STATES: readonly TurnState[] = ['done', 'error', 'cancelled']
 
 /** The read-only attributes that change on each update. */
 const UPDATED: {
-  [T in ResourceType]?: (now: string, before: AttributesOf[T]) => Partial<AttributesOf[T]>
+  [T in ResourceType]?: (
+    now: string,
+    before: AttributesOf[T],
+    next: AttributesOf[T],
+  ) => Partial<AttributesOf[T]>
 } = {
   session: now => ({ updatedAt: now }),
   skill: (_now, before) => ({ version: before.version + 1 }),
+  // The time that the turn left `pending`, and the time that it got to a final state.
+  turn: (now, before, next) => ({
+    startedAt: before.startedAt ?? (next.state === 'pending' ? null : now),
+    endedAt: before.endedAt ?? (FINAL_TURN_STATES.includes(next.state) ? now : null),
+  }),
 }
 
 /** A change to a resource, for the listeners of `onChange`. */
@@ -235,13 +254,13 @@ export class Resources {
   ): Promise<RecordOf<T>> {
     const before = await this.find(type, id)
     const updated = UPDATED[type]
+    const merged = { ...before.attributes, ...attributes }
     const next: RecordOf<T> = {
       type,
       id,
       attributes: checkAttributes(type, {
-        ...before.attributes,
-        ...attributes,
-        ...updated?.(this.now(), before.attributes),
+        ...merged,
+        ...updated?.(this.now(), before.attributes, merged),
       }),
       relationships: { ...before.relationships, ...relationships },
     }

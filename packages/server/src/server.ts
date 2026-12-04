@@ -6,6 +6,7 @@ import type { WebSocketServerLike } from '@hono/node-server'
 import { dovetailRoutes } from '@dovetail-ts/server'
 import type { DovetailServer } from '@dovetail-ts/server'
 import { Hono } from 'hono'
+import { WebSocketServer } from 'ws'
 import type { Tracer } from '@opentelemetry/api'
 import type { PriceTable } from '@foreman-ts/core'
 import { Registry } from '@foreman-ts/registry'
@@ -24,6 +25,10 @@ import { dispatchHooks } from './hooks'
 import { CostTracker } from './costs'
 import { defaultTracer } from './telemetry'
 import type { Vault } from './vault'
+import { DEFAULT_MAX_ATTACHMENT_BYTES, MemoryAttachmentStore } from './attachments'
+import type { AttachmentStore } from './attachments'
+import type { SnapshotStore } from './snapshots'
+import type { MemoryStore } from '@foreman-ts/memory'
 
 /** The path of the Dovetail routes in the app. */
 export const DOVETAIL_PATH = '/foreman/dovetail'
@@ -55,6 +60,8 @@ export interface ForemanServerOptions {
   clock?: () => Date
   /** Makes the id of a new resource. Default: a random UUID. */
   ids?: () => string
+  /** A connection with no frame for this time leaves its sessions (ADR 0126). Default 60 s. */
+  presenceTimeoutMs?: number
   /** Options of the Dovetail server: `limits`, `clock`, `notifications`, `docs`. */
   dovetail?: BridgeOptions['dovetail']
   /**
@@ -69,6 +76,17 @@ export interface ForemanServerOptions {
    * `MODEL_PRICES` of `@foreman-ts/core`. A `LoopAgent` takes its own `price`.
    */
   prices?: PriceTable
+  /** Where the snapshots of the machines stay, for a restart (ADR 0124). Default: memory. */
+  snapshots?: SnapshotStore
+  /**
+   * The memory store of the agents (ADR 0125). With it, each core Agent recalls and writes
+   * memories in the scope of its session and user, unless the agent has `config.memory: false`.
+   */
+  memory?: MemoryStore
+  /** Where the bytes of the attachments stay. Default: memory. */
+  attachments?: AttachmentStore
+  /** The largest attachment, in bytes. Default 10 MiB. */
+  maxAttachmentBytes?: number
   /** Gets each error that the server does not send to a client. */
   onError?(error: unknown): void
 }
@@ -103,12 +121,16 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
     authenticate: options.authenticate,
     authorize,
     sessionExists: async id => (await resources.get('session', id)) !== null,
+    holderOf: async (id: string): Promise<string | null> => (await runtime.machineOf(id)).holder,
+    ...(options.presenceTimeoutMs === undefined
+      ? {}
+      : { presenceTimeoutMs: options.presenceTimeoutMs }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.dovetail === undefined ? {} : { dovetail: options.dovetail }),
   })
   const tracer = options.tracer ?? defaultTracer()
   const costs = options.costs ?? new CostTracker()
-  const runtime = new SessionRuntime({
+  const runtime: SessionRuntime = new SessionRuntime({
     registry,
     bridge,
     tracer,
@@ -123,6 +145,8 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
       ? {}
       : { clientToolTimeoutMs: options.clientToolTimeoutMs }),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
+    ...(options.snapshots === undefined ? {} : { snapshots: options.snapshots }),
+    ...(options.memory === undefined ? {} : { memory: options.memory }),
   })
   bridge.onEvent(event => {
     void dispatchHooks(
@@ -151,6 +175,8 @@ export function createForemanServer(options: ForemanServerOptions): ForemanServe
       authorize,
       limiter,
       tracer,
+      attachments: options.attachments ?? new MemoryAttachmentStore(),
+      maxAttachmentBytes: options.maxAttachmentBytes ?? DEFAULT_MAX_ATTACHMENT_BYTES,
       ...(options.onError === undefined ? {} : { onError: options.onError }),
     }),
   )
@@ -176,7 +202,7 @@ export interface ListenOptions {
   hostname?: string
   /**
    * A WebSocket server for the Dovetail `ws` route, as `new WebSocketServer({ noServer: true })`
-   * of the `ws` package. Without it, clients use the SSE route.
+   * of the `ws` package. Default: `listen` makes one, and closes it at `close()`.
    */
   websocket?: WebSocketServerLike
 }
@@ -190,13 +216,15 @@ export interface Listening {
 
 /** Serves a Foreman server on Node. */
 export function listen(server: ForemanServer, options: ListenOptions = {}): Promise<Listening> {
+  const own = options.websocket === undefined ? new WebSocketServer({ noServer: true }) : null
+  const websocket = options.websocket ?? own
   return new Promise(resolve => {
     const http = serve(
       {
         fetch: server.app.fetch,
         port: options.port ?? 4000,
         ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
-        ...(options.websocket === undefined ? {} : { websocket: { server: options.websocket } }),
+        ...(websocket === null ? {} : { websocket: { server: websocket } }),
       },
       info => {
         resolve({
@@ -205,6 +233,7 @@ export function listen(server: ForemanServer, options: ListenOptions = {}): Prom
           close: () =>
             new Promise(done => {
               server.close()
+              own?.close()
               http.close(() => done())
               if ('closeAllConnections' in http) http.closeAllConnections()
             }),

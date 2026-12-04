@@ -36,14 +36,14 @@ export interface LoopAgentsOptions {
 
 /** An agent factory of LoopAgents. An agent with no provider fails its turn. */
 export function loopAgents(options: LoopAgentsOptions): AgentFactory {
-  return async (agent, { tools, registry }) => {
+  return async (agent, { tools, registry, session }) => {
     const providerId = agent.relationships?.provider?.data?.id
     const provider = providerId === undefined ? null : await registry.get('provider', providerId)
     if (provider === null) throw new Error(`The agent ${agent.attributes.name} has no provider.`)
     const ref = provider.attributes.credentialRef
     const secret = ref === null ? null : ((await options.vault?.resolve(ref)) ?? null)
     const instructions = agent.attributes.instructions
-    const skills = await skillIndex(agent, registry)
+    const skills = await skillIndex(agent, registry, session)
     return new LoopAgent({
       name: agent.attributes.name,
       provider: await options.createProvider({ provider, secret, agent }),
@@ -58,17 +58,25 @@ export function loopAgents(options: LoopAgentsOptions): AgentFactory {
 
 /**
  * The skill index of an agent: the name and the description of each enabled skill that the
- * agent names, or of each enabled skill of the registry when the agent names none.
+ * agent names, or of each enabled skill of the registry when the agent names none. The skill
+ * lists of the session (ADR 0101) come last: a name in `enabled` goes in, and a name in
+ * `disabled` goes out.
  */
 export async function skillIndex(
   agent: RecordOf<'agent'>,
   registry: Registry,
+  session?: RecordOf<'session'>,
 ): Promise<SkillEntry[]> {
   const named = agent.relationships?.skills?.data.map(ref => ref.id) ?? []
+  const { enabled = [], disabled = [] } = session?.attributes.skills ?? {}
   const skills = await registry.list('skill')
   return skills
-    .filter(skill => skill.attributes.enabled)
-    .filter(skill => named.length === 0 || named.includes(skill.id))
+    .filter(
+      skill =>
+        enabled.includes(skill.attributes.name) ||
+        (skill.attributes.enabled && (named.length === 0 || named.includes(skill.id))),
+    )
+    .filter(skill => !disabled.includes(skill.attributes.name))
     .map(skill => ({ name: skill.attributes.name, description: skill.attributes.description }))
 }
 

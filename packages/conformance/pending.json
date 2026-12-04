@@ -1,17 +1,5 @@
 {
-  "node": [
-    "approval-resume",
-    "attachment-upload",
-    "budget-exceeded",
-    "message-thinking",
-    "session-busy",
-    "session-skills",
-    "session-totals",
-    "turn-multi-agent",
-    "turn-stop",
-    "turn-times",
-    "whoami"
-  ],
+  "node": [],
   "rails": [
     "approval-resume",
     "attachment-upload",
