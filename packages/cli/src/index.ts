@@ -1,3 +1,25 @@
-// @foreman-ts/cli: The foreman CLI: register tools, rules, skills, agents, providers, MCP servers, hooks and liveries, chat in the terminal, run a dev server and a bridge.
-// Wave 4 adds the code. This file is the scaffold of the coordinator.
+// @foreman-ts/cli: the foreman CLI.
 export const PACKAGE_NAME = '@foreman-ts/cli'
+export { ApiError, ForemanApi, recordOf } from './api'
+export type {
+  ApiErrorObject,
+  ApiRecord,
+  ApiRelationship,
+  Fetch,
+  ForemanApiOptions,
+  Ref,
+} from './api'
+export { CliError, CliExit, Context, DEFAULT_URL } from './io'
+export type { CliIo, ServerSettings } from './io'
+export { KINDS } from './kinds'
+export type { Kind } from './kinds'
+export { VERSION, createProgram, runCli } from './program'
+export { applyConfig, checkConfig, defineConfig, loadConfig, sameAsRecord } from './apply'
+export type { ApplyAction, ApplyChange, ForemanConfig } from './apply'
+export type { Entry, ResourceWrite } from './entries'
+export { DOVETAIL_PATH, DovetailError, DovetailLink, EVENT_TYPE, parseSseText } from './dovetail'
+export type { DovetailLinkOptions, FeedOp, SseEvent, ToolResultBody } from './dovetail'
+export { runChat } from './chat'
+export type { ChatOptions } from './chat'
+export { lineReader } from './lines'
+export type { LineReader } from './lines'
