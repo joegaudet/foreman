@@ -308,3 +308,11 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   the FastAPI package exist, the `ruby` and `python` steps test the Ruby and Python readers of
   the suite in `packages/conformance/`, and the `conformance` step checks the cases against
   the OpenAPI document and the fixtures.
+- 2026-12-04, M1 (ADR 0017): the system prompt keeps the order of ADR 0009 (system and rules,
+  then skill index, then summary). The tools go in their own `tools` field, sorted by name,
+  which is ahead of the system prompt in the cache order of Anthropic. Breakpoints go at the end
+  of the stable prefix, on the summary, and on the last message.
+- 2026-12-04, M1 (ADR 0018): the providers use an injected `fetch`, not `@anthropic-ai/sdk` or
+  `openai`. The recorded streams follow the documented formats. They do not come from live
+  accounts.
+- 2026-12-04, M1 (ADR 0015): `Usage.inputTokens` includes the cache reads and the cache writes.

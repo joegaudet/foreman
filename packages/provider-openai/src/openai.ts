@@ -1,0 +1,330 @@
+// The OpenAI provider (ADR 0004, ADR 0019). It streams the chat completions API of OpenAI and
+// of each OpenAI-compatible endpoint: OpenRouter, Ollama, vLLM, llama.cpp, Groq, Together and
+// Fireworks. It repairs the tool calls of open models (repair.ts).
+import type {
+  ContentPart,
+  FinishReason,
+  JsonObject,
+  JsonValue,
+  ProviderChunk,
+  ProviderMessage,
+  ProviderRequest,
+} from '@foreman-ts/protocol'
+import type { FetchLike, Provider, StreamOptions } from '@foreman-ts/core'
+import { readSse, streamHttp } from '@foreman-ts/core'
+import { TextToolCallScanner, repairArguments } from './repair'
+
+/** The base URL of each known OpenAI-compatible endpoint. */
+export const OPENAI_COMPATIBLE_BASE_URLS = {
+  openai: 'https://api.openai.com/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
+  ollama: 'http://localhost:11434/v1',
+  vllm: 'http://localhost:8000/v1',
+  llamacpp: 'http://localhost:8080/v1',
+  groq: 'https://api.groq.com/openai/v1',
+  together: 'https://api.together.xyz/v1',
+  fireworks: 'https://api.fireworks.ai/inference/v1',
+} as const
+
+export interface OpenAIBodyOptions {
+  /** `max_tokens` (the default, for most servers) or `max_completion_tokens` (new OpenAI models). */
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens'
+  /** Ask for the usage at the end of the stream. The default is true. */
+  streamUsage?: boolean
+  /** More fields of the body, for example the provider routing of OpenRouter. */
+  extraBody?: JsonObject
+}
+
+export interface OpenAIProviderOptions extends OpenAIBodyOptions {
+  /** The name of the provider. The default is `openai`. */
+  name?: string
+  /** No key sends no authorization header (a local server). */
+  apiKey?: string
+  /** The default is the OpenAI API. See OPENAI_COMPATIBLE_BASE_URLS. */
+  baseURL?: string
+  /** More headers, for example `HTTP-Referer` and `X-Title` for OpenRouter. */
+  headers?: Record<string, string>
+  /** Repair the tool calls of open models. The default is true. */
+  repairToolCalls?: boolean
+  /** Makes the id of a tool call that has none. The default is a random id. */
+  newToolCallId?: () => string
+  fetch?: FetchLike
+}
+
+type OpenAIContent =
+  { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
+
+export type OpenAIMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | OpenAIContent[] }
+  | {
+      role: 'assistant'
+      content: string | null
+      tool_calls?: {
+        id: string
+        type: 'function'
+        function: { name: string; arguments: string }
+      }[]
+    }
+  | { role: 'tool'; tool_call_id: string; content: string }
+
+/** The body of a chat completions request. */
+export interface OpenAIBody {
+  model: string
+  stream: true
+  messages: OpenAIMessage[]
+  [field: string]: unknown
+}
+
+function userContent(parts: ContentPart[]): string | OpenAIContent[] {
+  if (parts.every(part => part.type === 'text'))
+    return parts.map(part => (part.type === 'text' ? part.text : '')).join('\n\n')
+  return parts.flatMap((part): OpenAIContent[] => {
+    if (part.type === 'text') return [{ type: 'text', text: part.text }]
+    if (part.type === 'image')
+      return [
+        { type: 'image_url', image_url: { url: `data:${part.mediaType};base64,${part.data}` } },
+      ]
+    return []
+  })
+}
+
+function toMessages(message: ProviderMessage): OpenAIMessage[] {
+  if (message.role === 'assistant') {
+    const text = message.content.flatMap(part => (part.type === 'text' ? [part.text] : [])).join('')
+    const calls = message.content.flatMap(part =>
+      part.type === 'tool-call'
+        ? [
+            {
+              id: part.id,
+              type: 'function' as const,
+              function: { name: part.name, arguments: JSON.stringify(part.arguments) },
+            },
+          ]
+        : [],
+    )
+    return [
+      { role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) },
+    ]
+  }
+  // A tool message must come just after the assistant message with the calls.
+  const out: OpenAIMessage[] = []
+  for (const part of message.content)
+    if (part.type === 'tool-result')
+      out.push({
+        role: 'tool',
+        tool_call_id: part.id,
+        content: part.isError ? `Error: ${part.result}` : part.result,
+      })
+  const rest = message.content.filter(part => part.type === 'text' || part.type === 'image')
+  if (rest.length > 0) out.push({ role: 'user', content: userContent(rest) })
+  return out
+}
+
+/** Maps a request of the contract to the body of a chat completions request. */
+export function toOpenAIBody(
+  request: ProviderRequest,
+  options: OpenAIBodyOptions = {},
+): OpenAIBody {
+  const messages: OpenAIMessage[] = []
+  if (request.system?.length)
+    messages.push({ role: 'system', content: request.system.map(block => block.text).join('\n\n') })
+  for (const message of request.messages) messages.push(...toMessages(message))
+  const body: OpenAIBody = { model: request.model, stream: true, messages }
+  if (options.streamUsage !== false) body.stream_options = { include_usage: true }
+  if (request.maxTokens !== undefined)
+    body[options.maxTokensField ?? 'max_tokens'] = request.maxTokens
+  if (request.temperature !== undefined) body.temperature = request.temperature
+  if (request.tools?.length)
+    body.tools = request.tools.map(tool => ({
+      type: 'function',
+      function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+    }))
+  return { ...body, ...options.extraBody }
+}
+
+const isObject = (value: JsonValue | undefined): value is JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const num = (value: JsonValue | undefined) => (typeof value === 'number' ? value : 0)
+const str = (value: JsonValue | undefined) => (typeof value === 'string' ? value : '')
+
+interface PartialCall {
+  id: string
+  name: string
+  /** The text of the arguments, or an object from a server that does not send text. */
+  args: string | JsonObject
+}
+
+export interface ParseOptions {
+  /** The names of the tools of the request, to repair calls in the text. Null: no repair. */
+  repairTools: ReadonlySet<string> | null
+  newToolCallId: () => string
+}
+
+const FINISH: Record<string, FinishReason> = {
+  stop: 'stop',
+  length: 'max-tokens',
+  tool_calls: 'tool-use',
+  function_call: 'tool-use',
+  content_filter: 'stop',
+}
+
+const randomId = () => `call_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`
+
+/** Maps the server-sent events of a chat completions stream to chunks. */
+export async function* parseOpenAIStream(
+  body: ReadableStream<Uint8Array>,
+  options: ParseOptions,
+): AsyncGenerator<ProviderChunk> {
+  const calls = new Map<string, PartialCall>()
+  const scanner = options.repairTools ? new TextToolCallScanner(options.repairTools) : null
+  let finish: string | null = null
+  let usage: JsonObject | null = null
+  let done = false
+
+  for await (const event of readSse(body)) {
+    if (event.data.trim() === '[DONE]') {
+      done = true
+      break
+    }
+    const data: JsonValue = JSON.parse(event.data)
+    if (!isObject(data)) continue
+    if (isObject(data.error)) {
+      const message = str(data.error.message) || JSON.stringify(data.error)
+      yield { type: 'error', message, retryAfterMs: 0 }
+      yield { type: 'finish', reason: 'error' }
+      return
+    }
+    if (isObject(data.usage)) usage = data.usage
+    if (isObject(data.x_groq) && isObject(data.x_groq.usage)) usage = data.x_groq.usage
+    const choice = Array.isArray(data.choices) ? data.choices[0] : undefined
+    if (!isObject(choice)) continue
+    const delta = isObject(choice.delta) ? choice.delta : {}
+    const text = str(delta.content)
+    if (text) {
+      const out = scanner ? scanner.push(text) : text
+      if (out) yield { type: 'text-delta', text: out }
+    }
+    if (Array.isArray(delta.tool_calls))
+      for (const [position, item] of delta.tool_calls.entries()) {
+        if (!isObject(item)) continue
+        const key = typeof item.index === 'number' ? `${item.index}` : `${position}`
+        const call = calls.get(key) ?? { id: '', name: '', args: '' }
+        calls.set(key, call)
+        if (str(item.id)) call.id = str(item.id)
+        const fn = isObject(item.function) ? item.function : {}
+        const name = str(fn.name)
+        if (name && name !== call.name) call.name = call.name ? call.name + name : name
+        if (isObject(fn.arguments)) call.args = fn.arguments
+        else if (typeof call.args === 'string') call.args += str(fn.arguments)
+      }
+    if (typeof choice.finish_reason === 'string') finish = choice.finish_reason
+  }
+
+  if (!done && finish === null) {
+    yield {
+      type: 'error',
+      message: 'The stream stopped before the end of the message.',
+      retryAfterMs: 0,
+    }
+    yield { type: 'finish', reason: 'error' }
+    return
+  }
+
+  const ended = scanner?.end() ?? { text: '', calls: [] }
+  if (ended.text) yield { type: 'text-delta', text: ended.text }
+  let count = 0
+  for (const call of calls.values()) {
+    const args =
+      typeof call.args !== 'string'
+        ? call.args
+        : options.repairTools
+          ? repairArguments(call.args)
+          : strictArguments(call.args)
+    if (!args) {
+      yield {
+        type: 'error',
+        message: `The arguments of the tool call ${call.name} are not JSON: ${call.args}`,
+      }
+      yield { type: 'finish', reason: 'error' }
+      return
+    }
+    count += 1
+    yield {
+      type: 'tool-call',
+      id: call.id || options.newToolCallId(),
+      name: call.name,
+      arguments: args,
+    }
+  }
+  for (const call of ended.calls) {
+    count += 1
+    yield { type: 'tool-call', id: options.newToolCallId(), ...call }
+  }
+  if (usage)
+    yield {
+      type: 'usage',
+      inputTokens: num(usage.prompt_tokens),
+      outputTokens: num(usage.completion_tokens),
+      cacheReadTokens: isObject(usage.prompt_tokens_details)
+        ? num(usage.prompt_tokens_details.cached_tokens)
+        : 0,
+    }
+  // With no call, a `tool_calls` finish is a stop. With calls, the finish is `tool-use` (some
+  // servers send `stop`).
+  const reason = FINISH[finish ?? 'stop'] ?? 'stop'
+  yield { type: 'finish', reason: count > 0 ? 'tool-use' : reason === 'tool-use' ? 'stop' : reason }
+}
+
+function strictArguments(text: string): JsonObject | undefined {
+  if (text.trim() === '') return {}
+  try {
+    const value: JsonValue = JSON.parse(text)
+    return isObject(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export class OpenAIProvider implements Provider {
+  readonly name: string
+  readonly #options: OpenAIProviderOptions
+
+  constructor(options: OpenAIProviderOptions = {}) {
+    this.name = options.name ?? 'openai'
+    this.#options = options
+  }
+
+  stream(request: ProviderRequest, options: StreamOptions = {}): AsyncGenerator<ProviderChunk> {
+    const settings = this.#options
+    const base = (settings.baseURL ?? OPENAI_COMPATIBLE_BASE_URLS.openai).replace(/\/+$/, '')
+    const headers: Record<string, string> = {
+      ...settings.headers,
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+    }
+    if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`
+    const init: RequestInit = {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(toOpenAIBody(request, settings)),
+      ...(options.signal ? { signal: options.signal } : {}),
+    }
+    const repair = settings.repairToolCalls !== false && (request.tools?.length ?? 0) > 0
+    const parse: ParseOptions = {
+      repairTools: repair ? new Set(request.tools?.map(tool => tool.name)) : null,
+      newToolCallId: settings.newToolCallId ?? randomId,
+    }
+    return streamHttp(
+      settings.fetch ?? globalThis.fetch,
+      `${base}/chat/completions`,
+      init,
+      response => (response.body ? parseOpenAIStream(response.body, parse) : noBody()),
+    )
+  }
+}
+
+async function* noBody(): AsyncGenerator<ProviderChunk> {
+  yield { type: 'error', message: 'The answer has no body.' }
+  yield { type: 'finish', reason: 'error' }
+}

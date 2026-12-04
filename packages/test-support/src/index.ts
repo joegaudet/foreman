@@ -1,3 +1,5 @@
 export { FakeProvider } from './fake-provider'
 export type { ScriptedAnswer, StreamOptions } from './fake-provider'
 export { ForemanHarness } from './foreman-harness'
+export { RecordedFetch } from './recorded-fetch'
+export type { RecordedRequest, Recording } from './recorded-fetch'
