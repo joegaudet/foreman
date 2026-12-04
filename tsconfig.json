@@ -1,21 +1,59 @@
 {
   "files": [],
   "references": [
-    { "path": "./packages/agent-mcp" },
-    { "path": "./packages/conformance" },
-    { "path": "./packages/core" },
-    { "path": "./packages/machines" },
-    { "path": "./packages/protocol" },
-    { "path": "./packages/provider-anthropic" },
-    { "path": "./packages/provider-ollama" },
-    { "path": "./packages/provider-openai" },
-    { "path": "./packages/registry" },
-    { "path": "./packages/server" },
-    { "path": "./packages/skills" },
-    { "path": "./packages/store-browser" },
-    { "path": "./packages/store-fs" },
-    { "path": "./packages/store-http" },
-    { "path": "./packages/store-sql" },
-    { "path": "./packages/test-support" }
+    {
+      "path": "./packages/agent-mcp"
+    },
+    {
+      "path": "./packages/conformance"
+    },
+    {
+      "path": "./packages/core"
+    },
+    {
+      "path": "./packages/livery"
+    },
+    {
+      "path": "./packages/machines"
+    },
+    {
+      "path": "./packages/protocol"
+    },
+    {
+      "path": "./packages/provider-anthropic"
+    },
+    {
+      "path": "./packages/provider-ollama"
+    },
+    {
+      "path": "./packages/provider-openai"
+    },
+    {
+      "path": "./packages/registry"
+    },
+    {
+      "path": "./packages/server"
+    },
+    {
+      "path": "./packages/skills"
+    },
+    {
+      "path": "./packages/store-browser"
+    },
+    {
+      "path": "./packages/store-fs"
+    },
+    {
+      "path": "./packages/store-http"
+    },
+    {
+      "path": "./packages/store-sql"
+    },
+    {
+      "path": "./packages/test-support"
+    },
+    {
+      "path": "./packages/voice"
+    }
   ]
 }
