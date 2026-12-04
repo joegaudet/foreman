@@ -6,7 +6,6 @@ import { render } from 'ink'
 import { describe, expect, it } from 'vitest'
 import { ChatApp } from '../src/chat-ui.ts'
 import { ChatStore, initialChat } from '../src/chat-view.ts'
-import type { ChatSession } from '../src/chat.ts'
 import { until } from './helpers.ts'
 
 function terminal() {
@@ -48,7 +47,7 @@ describe('ChatApp', () => {
   it('sends the typed line on Enter, stops on Esc, and answers an approval with y', async () => {
     const term = terminal()
     const { chat, calls, finish } = fakeChat()
-    const app = render(createElement(ChatApp, { chat: chat as unknown as ChatSession }), {
+    const app = render(createElement(ChatApp, { chat }), {
       stdin: term.stdin,
       stdout: term.stdout,
       exitOnCtrlC: false,

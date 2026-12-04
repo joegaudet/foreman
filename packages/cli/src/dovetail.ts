@@ -99,12 +99,16 @@ export class DovetailLink {
         if (state === ConnectionState.Open) {
           stop()
           resolve()
-        } else if (link.#closed) {
+        } else if (link.#closed || state === ConnectionState.Reconnecting) {
+          // Reconnect is for a link that opened once. A first attempt that fails is an error.
           stop()
+          link.close()
           const error = connection.error
           reject(
             new DovetailError(
-              error === undefined ? 'The Dovetail link closed.' : `${error.code}: ${error.message}`,
+              error === undefined
+                ? `The CLI cannot connect to ${url}.`
+                : `${error.code}: ${error.message}`,
             ),
           )
         }

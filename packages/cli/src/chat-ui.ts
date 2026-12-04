@@ -60,7 +60,11 @@ export function ChatView({ state, input, busy }: ChatViewProps): ReactElement {
 }
 
 /** The chat with its keys. */
-export function ChatApp({ chat }: { chat: ChatSession }): ReactElement {
+export function ChatApp({
+  chat,
+}: {
+  chat: Pick<ChatSession, 'store' | 'send' | 'stop' | 'answer'>
+}): ReactElement {
   const state = useSyncExternalStore(chat.store.subscribe, () => chat.store.state)
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)

@@ -18,6 +18,8 @@ room.
 - The connection connects again after a drop with a backoff, and joins each room again from
   its last feed cursor. So the events that the server sent while the link was down come after
   the reconnect.
+- `connect` fails when the first attempt does not open: reconnect is only for a link that
+  opened one time.
 - The link sends a ping each 30 s (`HEARTBEAT_MS`), half of the timeout of the server.
 - `network` is `ALWAYS_ONLINE`: Node has no `online` event.
 - `onClose` runs only when the link stops for good: a call to `close()`, a fatal error, or a

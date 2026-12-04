@@ -49,6 +49,16 @@ describe('DovetailLink', () => {
     server.close()
   })
 
+  it('fails to connect when the first stream does not open', async () => {
+    const error = await DovetailLink.connect({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      backoff: { base: 1, max: 5 },
+      fetch: async () => new Response('down', { status: 503 }),
+    }).catch((caught: unknown) => caught)
+    expect(String(error)).toContain(`${BASE_URL}/foreman/dovetail/sse`)
+  })
+
   it('fails to join a room that the server refuses', async () => {
     const server = testServer()
     const link = await DovetailLink.connect({
