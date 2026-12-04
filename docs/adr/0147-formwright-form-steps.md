@@ -10,8 +10,10 @@ Status: accepted, 2026-12-04. Wave 7b, `ember`. It changes ADR 0032.
 - A valid submit writes the model to the state, then starts the action `answer` with the
   answers. A submit with an empty field shows the Formwright errors and sends nothing.
 - `<Approval>` merges the Joinery and Formwright catalogs and registries, with a small catalog
-  that declares `answer`. It calls `setupMarquetryForms()` when its module loads. The call only
-  fills the control and layout maps of Formwright 1.3, so a second call changes nothing.
+  that declares `answer`. It calls `setupMarquetryForms()` when its module loads. In
+  Formwright 1.3, `registerControl` and `registerLayout` only set a map entry, so a second
+  call (for example `setupJoineryForms()` of the host) does not fail. The call replaces a host
+  control or layout that has the same name as a Joinery one.
 - `ApprovalHarness.fill` finds a field by the accessible name of its text box, because the
   label also shows a `*` for a required field. `ApprovalHarness.formErrors()` reads the errors.
 

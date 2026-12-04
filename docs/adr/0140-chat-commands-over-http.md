@@ -11,8 +11,9 @@ of a reply, and sent the URL that the host gave for a file. `ChatCommand` is pub
 
 ## Decision
 
-- **Additive commands.** The new fields of `ChatCommand` are optional, so an older connection
-  still compiles: `stop.turn`, `message.mode`, `edit.mode` and `ChatAttachment.file`.
+- **Commands.** The new fields `stop.turn`, `message.mode`, `edit.mode` and
+  `ChatAttachment.file` are optional. `skill.skills` is required (ADR 0141), so a connection
+  that makes skill commands must give it.
 - **Stop.** `ChatSession.stopAgents()` names the agent turn that runs: the open turn of the
   holder that is not `pending`, else an open turn of the holder, else the first open agent
   turn. A multi-agent turn makes its turns first, so the last turn is not always the one that

@@ -24,8 +24,8 @@ type State = Parameters<NonNullable<RenderSignature['Args']['onStateChange']>>[0
 
 const is = (a: string, b: string): boolean => a === b
 
-// Registers the Joinery controls and field layouts with Formwright. It only fills maps, so a
-// second call (an app that also calls it) changes nothing.
+// Registers the Joinery controls and field layouts with Formwright. It only sets map entries, so a
+// second call (an app that also calls it) does not fail (ADR 0147).
 setupMarquetryForms()
 
 /** The action that a valid submit of a form step starts. */
