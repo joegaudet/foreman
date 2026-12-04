@@ -374,3 +374,20 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   `Livery`, `Launcher` and the others), not as `Foreman::*` app re-exports. Stories import the
   harnesses from `test-app/tests/`, because the lint rule `ember/no-test-support-import`
   refuses `@foreman-ts/test-support` in `app/`.
+- 2026-12-04, M9 (ADR 0055): `runCli(argv, io)` is the `foreman` program, with `fetch`, the
+  output, stdin, env, cwd and the dev and bridge hooks injected. The global flags are
+  `--server` and `--token`, then `FOREMAN_URL` and `FOREMAN_TOKEN`, with the default
+  `http://localhost:4000`. The flags of `add` come from `RESOURCES`. A relationship takes a name
+  or an id, and `@path` reads a value from a file.
+- 2026-12-04, M9 (ADR 0056): the config of `apply` has one list for each kind (`providers`,
+  `tools`, `rules`, `liveries`, `skills`, `mcpServers`, `hooks`, `agents`). A resource is the
+  same resource when it has the same kind and name. Apply creates, updates or does not touch
+  each one, and it does not prune. Node 24 loads a `.ts` config with its own type stripping.
+- 2026-12-04, M9 (ADR 0057): the CLI speaks Dovetail over SSE with its own small client, with no
+  `@dovetail-ts` dependency. `foreman chat` is a readline UI, not `ink`, and needs `--user` or
+  `FOREMAN_USER`. `foreman dev` has an echo agent and a `--module` of server options.
+- 2026-12-04, M9 (ADR 0058): `@foreman-ts/cli/workbench` exports the workbench plugin, contract
+  version 1: `{ apiVersion, name, version, summary, commands(), run(argv, io?) }`.
+- 2026-12-04, M9 (ADR 0059): `foreman bridge` joins the room of each session with `since: c0`,
+  and polls for new sessions. It runs only the calls of `bridge` tools of its module that are
+  still `running`.
