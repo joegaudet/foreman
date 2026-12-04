@@ -12,3 +12,5 @@ export type {
   McpToolHandler,
   McpToolResult,
 } from './client'
+export { agentMcpServer } from './server'
+export type { AgentMcpServerOptions, ServableAgent, ServedEvent, ServedInput } from './server'
