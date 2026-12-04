@@ -34,7 +34,15 @@ import {
   priceOf,
   storedMessage,
 } from '@foreman-ts/core'
-import type { AgentEvent, PriceTable, Tool, TokenUsage, TurnTracer } from '@foreman-ts/core'
+import type {
+  AgentEvent,
+  FormAnswer,
+  FormRequest,
+  PriceTable,
+  Tool,
+  TokenUsage,
+  TurnTracer,
+} from '@foreman-ts/core'
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
 import type { Link, Span, SpanContext, Tracer } from '@opentelemetry/api'
 import type { ClientToolResult, DovetailBridge } from './bridge'
@@ -167,6 +175,7 @@ export class SessionRuntime {
   readonly #loading = new Map<string, Promise<Live>>()
   readonly #snapshots: SnapshotStore
   readonly #approvals = new Map<string, (approved: boolean, reason?: string) => void>()
+  readonly #forms = new Map<string, (answer: FormAnswer) => void>()
 
   constructor(options: RuntimeOptions) {
     this.#options = options
@@ -391,6 +400,7 @@ export class SessionRuntime {
   async answer(approval: RecordOf<'approval'>, answer: JsonValue): Promise<RecordOf<'approval'>> {
     if (approval.attributes.state !== 'pending')
       throw new ResourceError('invalid', 'The approval has an answer.', '/data/attributes/answer')
+    if (approval.attributes.kind === 'form') return this.#answerForm(approval, answer)
     const approved = answer === true || answer === 'approve' || answer === 'approved'
     const reason = approved ? undefined : 'The user denied the tool call.'
     const answered = await this.#resources.patch('approval', approval.id, {
@@ -749,6 +759,7 @@ export class SessionRuntime {
           signal,
           turn: machine,
           tracer: context.tracer,
+          form: (request, formSignal) => this.#waitForForm(sessionId, request, formSignal),
           approve: async (request, approvalSignal) => {
             const answer = await this.#waitForApproval(
               sessionId,
@@ -1120,6 +1131,60 @@ export class SessionRuntime {
       toolCall: toolCallId,
     })
     return answer
+  }
+
+  /**
+   * Makes the `approval` of the kind `form` of a form request (ADR 0158, ADR 0109), with the
+   * field names as `options`, and waits for the answer of a person. An abort of the turn
+   * rejects.
+   */
+  async #waitForForm(
+    sessionId: string,
+    request: FormRequest,
+    signal: AbortSignal,
+  ): Promise<FormAnswer> {
+    const approval = await this.#resources.insert('approval', {
+      attributes: { kind: 'form', prompt: request.prompt, options: request.fields },
+      relationships: { turn: { data: { type: 'turn', id: request.turnId } } },
+    })
+    this.#publish(approval, sessionId)
+    return new Promise<FormAnswer>((resolve, reject) => {
+      const abort = () => {
+        this.#forms.delete(approval.id)
+        reject(new Cancelled())
+      }
+      if (signal.aborted) return abort()
+      signal.addEventListener('abort', abort, { once: true })
+      this.#forms.set(approval.id, answer => {
+        signal.removeEventListener('abort', abort)
+        resolve(answer)
+      })
+    })
+  }
+
+  /**
+   * Answers a form: a JSON object is the values; any other answer means the person did not
+   * submit. shortcut: only the process that runs the turn resumes it (a form has no
+   * `tool.resume` event); add a session event when forms must work across processes.
+   */
+  async #answerForm(
+    approval: RecordOf<'approval'>,
+    answer: JsonValue,
+  ): Promise<RecordOf<'approval'>> {
+    const answered = await this.#resources.patch('approval', approval.id, {
+      answer,
+      state: 'answered',
+    })
+    const turnId = approval.relationships?.turn?.data?.id
+    const turn = turnId === undefined ? null : await this.#resources.get('turn', turnId)
+    const sessionId = turn?.relationships?.session?.data?.id
+    if (sessionId !== undefined) this.#publish(answered, sessionId)
+    const submitted = typeof answer === 'object' && answer !== null && !Array.isArray(answer)
+    this.#forms.get(approval.id)?.(
+      submitted ? { submitted: true, values: answer } : { submitted: false },
+    )
+    this.#forms.delete(approval.id)
+    return answered
   }
 
   /** Runs a tool where it runs: the server, a webhook, or a client (ADR 0008). */
