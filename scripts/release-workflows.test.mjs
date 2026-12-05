@@ -1,5 +1,6 @@
 // The promises of the release workflows, checked: nothing publishes on a push or a merge. Only a
-// pushed v* tag (release.yml) publishes, after the tag check and the release check (ADR 0190).
+// pushed v* tag (release.yml, from the release kit) publishes, after the tag check and the release
+// check (ADR 0190).
 // pages.yml deploys the site, the guide and the stories, and publishes no package.
 //
 // The root has no YAML parser, so these tests read the workflow files as text, one top-level key
@@ -47,7 +48,7 @@ const TAG_ONLY = /^ {4}if: startsWith\(github\.ref, 'refs\/tags\/v'\)$/m
 
 // The commands that put a package on a registry.
 const PUBLISHES =
-  /\bpnpm (run )?release\b|\bnpm publish\b|\bchangeset publish\b|scripts\/publish\.mjs|\bgem push\b|gh-action-pypi-publish|\btwine\b|\buv publish\b/
+  /\bpnpm (run )?release\b|\bnpm publish\b|\bchangeset publish\b|scripts\/(release-kit\/)?publish\.mjs|\bgem push\b|gh-action-pypi-publish|\btwine\b|\buv publish\b/
 
 test('release.yml runs on pushes to main and v* tags, nothing else', () => {
   const on = block(read('release.yml'), 'on')
@@ -56,50 +57,40 @@ test('release.yml runs on pushes to main and v* tags, nothing else', () => {
   assert.match(on, /tags: \['v\*'\]/)
 })
 
-test('release.yml has the version job, the npm publish, the gems and the PyPI package', () => {
+test('release.yml is the workflow of the release kit, with the npm, PyPI and RubyGems jobs', () => {
   assert.deepEqual(childKeys(block(read('release.yml'), 'jobs'), '  '), [
     'version',
-    'publish',
-    'gems',
+    'tag',
+    'npm',
+    'pypi-build',
     'pypi',
+    'rubygems-build',
+    'rubygems',
   ])
 })
 
-test('the npm publish runs only from a v* tag, over OIDC, after the tag and release checks', () => {
-  const publish = job(read('release.yml'), 'publish')
-  assert.match(publish, TAG_ONLY)
-  assert.match(publish, PUBLISHES)
-  assert.match(publish, /id-token: write/)
-  assert.doesNotMatch(publish, /NPM_TOKEN|NODE_AUTH_TOKEN/)
+// The vendor link has no step in release.yml: main has no vendor-link.json, and
+// scripts/ship-foreman.sh stops before the merge while the release check fails (ADR 0190).
+test('the npm publish runs after the tag check, over OIDC, with the release check in the build', () => {
+  const npm = job(read('release.yml'), 'npm')
+  assert.match(npm, /^ {4}needs: tag$/m)
+  assert.match(npm, /id-token: write/)
   const order = [
-    'merge-base --is-ancestor',
-    'node scripts/release-check.mjs',
-    'node scripts/vendor-link.mjs',
     'pnpm install --frozen-lockfile',
-    'pnpm release',
+    'run: pnpm build:release',
+    'node scripts/release-kit/publish.mjs',
     'gh release create',
-  ].map(step => publish.indexOf(step))
+  ].map(step => npm.indexOf(step))
   assert.ok(
     order.every(i => i !== -1),
-    `each step is in the publish job: ${order}`,
+    `each step is in the npm job: ${order}`,
   )
   assert.deepEqual(
     order,
     [...order].sort((a, b) => a - b),
     'the steps are in order',
   )
-})
-
-test('the vendor link runs before each install of release.yml, while vendor-link.json exists', () => {
-  const source = read('release.yml')
-  for (const name of ['version', 'publish']) {
-    const text = job(source, name)
-    assert.match(
-      text,
-      /if: hashFiles\('vendor-link\.json'\) != ''\n\s+run: node scripts\/vendor-link\.mjs/,
-    )
-    assert.ok(text.indexOf('vendor-link.mjs') < text.indexOf('pnpm install'), name)
-  }
+  assert.match(job(read('release.yml'), 'tag'), TAG_ONLY)
 })
 
 test("release.yml's version job only opens the version PR, and needs the release App", () => {
@@ -113,32 +104,13 @@ test("release.yml's version job only opens the version PR, and needs the release
   assert.doesNotMatch(version, /publish/)
 })
 
-for (const name of ['gems', 'pypi']) {
-  test(`the ${name} job runs from a tag after the npm publish, with OIDC, and may fail`, () => {
-    const text = job(read('release.yml'), name)
-    assert.match(text, TAG_ONLY)
-    assert.match(text, /^ {4}needs: publish$/m)
-    // oss-release stops on a red run before it publishes the gems and the wheel itself.
-    assert.match(text, /^ {4}continue-on-error: true$/m)
-    assert.match(text, /id-token: write/)
-    assert.doesNotMatch(text, /secrets\./)
-    assert.match(text, PUBLISHES)
-  })
-}
-
-test('the gems job pushes foreman-harness before foreman-rails, and skips a version on RubyGems', () => {
-  const gems = job(read('release.yml'), 'gems')
-  assert.match(gems, /rubygems\/configure-rubygems-credentials@[0-9a-f]{40}/)
-  assert.ok(gems.indexOf('ruby/foreman-harness') < gems.indexOf('ruby/foreman-rails'))
-  assert.match(gems, /rubygems\.org\/api\/v1\/versions/)
+test('the gem build builds foreman-harness before foreman-rails', () => {
+  const build = job(read('release.yml'), 'rubygems-build')
+  assert.ok(build.indexOf('ruby/foreman-harness') < build.indexOf('ruby/foreman-rails'))
 })
 
-test('the PyPI job builds python/foreman-fastapi and skips a version on PyPI', () => {
-  const pypi = job(read('release.yml'), 'pypi')
-  assert.match(pypi, /^ {4}environment: pypi$/m)
-  assert.match(pypi, /python -m build python\/foreman-fastapi/)
-  assert.match(pypi, /pypa\/gh-action-pypi-publish@[0-9a-f]{40}/)
-  assert.match(pypi, /skip-existing: true/)
+test('the PyPI build builds python/foreman-fastapi', () => {
+  assert.match(job(read('release.yml'), 'pypi-build'), /python -m build .* python\/foreman-fastapi/)
 })
 
 test('each action of the release and pages workflows is pinned to a commit', () => {
@@ -183,9 +155,13 @@ test('site:build puts the guide and the stories in docs/site, with the /foreman/
   assert.match(scripts['site:build'], /cp -R test-app\/dist-jig docs\/site\/stories/)
 })
 
-test('the root scripts publish through publish.mjs and run the release check for the gems', () => {
+test('the root scripts publish through the release kit and run the release check first', () => {
   const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts
-  assert.equal(scripts.release, 'pnpm build && node scripts/publish.mjs')
+  assert.equal(
+    scripts['build:release'],
+    'node scripts/release-check.mjs && pnpm build && node scripts/legal-files.mjs',
+  )
+  assert.equal(scripts.release, 'pnpm build:release && node scripts/release-kit/publish.mjs')
   assert.equal(scripts['prepack:native'], 'node scripts/release-check.mjs')
 })
 

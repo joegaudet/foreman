@@ -6,8 +6,9 @@
 //
 //   node scripts/release-check.mjs [root]
 //
-// release.yml, scripts/publish.mjs, the `prepack:native` script (oss-release runs it before the
-// gems and the wheel) and scripts/ship-foreman.sh run it. It uses only Node built-ins.
+// The `build:release` script (the build of release.yml, and the `release` script), the
+// `prepack:native` script (oss-release runs it before the gems and the wheel) and
+// scripts/ship-foreman.sh run it. It uses only Node built-ins.
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

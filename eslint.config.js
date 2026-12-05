@@ -18,6 +18,8 @@ export default tseslint.config(
       '.vendor/**',
       'docs/**',
       'scripts/workbench-footer/**',
+      // The Workbench release kit: a copy, checked by scripts/release-kit.test.mjs.
+      'scripts/release-kit/**',
       'packages/conformance/ruby/**',
       'packages/conformance/python/**',
       'test-app/config/**',

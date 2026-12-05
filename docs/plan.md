@@ -532,3 +532,7 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
 - 2026-12-04, wave 7 (ADRs 0100–0196): the remaining features of waves 1 to 6 are built on the
   maintainer's machine. Each scope has a notes file in `docs/wave7/` with its decisions and the
   items that are not done. `docs/progress.md` lists the open items.
+- 2026-12-05 (ADR 0197): Foreman releases with the Ember Workbench release kit.
+  `release.yml` comes from `release-kit.json`, the kit publishes the npm packages, and the
+  `build:release` script runs the release check and copies the `LICENSE`. The PyPI and RubyGems
+  jobs use the environment `release`.

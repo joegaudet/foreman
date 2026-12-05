@@ -2,35 +2,36 @@
 # Sets up npm for the first release of Foreman. Run it one time, in your own terminal tab
 # (npm asks for 2FA). Safe to run again: each step skips the work that is already done.
 #
-#   scripts/setup-foreman.sh [--dry-run] [--workflow <file>]
+#   scripts/setup-foreman.sh [--dry-run]
 #
 #   --dry-run    show the commands, and run none of them
-#   --workflow   the GitHub workflow file that publishes (default: release.yml)
 #
 # 1. Make sure that you are logged in to npm and that the npm org `foreman-ts` exists. npm has
 #    no command that makes an org, so the script stops and gives you the page to do it.
-# 2. For each public package in packages/, add a trusted publisher: GitHub Actions in
-#    joegaudet/foreman, with the workflow file. npm cannot trust a package that is not on npm
-#    yet. The oss-release skill publishes such a package from your machine and then trusts it,
-#    so this step is only for a package that it did not trust.
-# 3. Show the pages for the trusted publishers of the gems and of the PyPI package, and the
-#    settings of the repository that the release and the site need.
+# 2. Set trust with the release kit (scripts/release-kit/trust.mjs) on each public package that
+#    is on npm: GitHub Actions in joegaudet/foreman, with release.yml. trust.mjs also prints the
+#    forms for the trusted publishers of the gems and of the PyPI package.
+# 3. Claim each public package that is not on npm with scripts/release-kit/claim.mjs: a 0.0.0
+#    stub, trust, and "Require 2FA and disallow tokens". npm cannot trust a name that is not on
+#    npm. The tag release then publishes the first real version through OIDC. A new trust
+#    setting expires after 2 days with no publish, so push the release tag within 2 days.
+# 4. Show the settings of the repository that the site needs.
+#
+# The kit scripts need npm 11.15.0 or later (npm install -g npm@latest).
 #
 # This script does not publish, tag or merge.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# The kit scripts find release-kit.json from the current folder.
+cd "$ROOT"
 REPO=joegaudet/foreman
 ORG=foreman-ts
-WORKFLOW=release.yml
-# The environment of the PyPI job in release.yml.
-PYPI_ENVIRONMENT=pypi
 DRY=""
 
 while [ $# -gt 0 ]; do
   case $1 in
     --dry-run) DRY=1; shift ;;
-    --workflow) WORKFLOW=$2; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -68,25 +69,20 @@ else
   echo "+ npm org ls $ORG"
 fi
 
-say "Trusted publishing on npm ($REPO, .github/workflows/$WORKFLOW)"
+say "Trusted publishing on npm, PyPI and RubyGems ($REPO, .github/workflows/release.yml)"
+# Not piped: npm asks for 2FA on the TTY. A package that the kit trusted before can fail with
+# E409 (already trusted), so a failure does not stop the script.
+run node scripts/release-kit/trust.mjs --yes ||
+  echo "- trust.mjs failed for a package (E409 above means that it is already trusted)"
+
+say "Claim each name that is not on npm"
 for name in $(packages); do
-  if [ -z "$DRY" ] && ! npm view "$name" name >/dev/null 2>&1; then
-    echo "- $name is not on npm yet. Run this script again after the first release."
+  if [ -z "$DRY" ] && npm view "$name" name >/dev/null 2>&1; then
+    echo "- $name is on npm"
     continue
   fi
-  # Not piped: npm asks for 2FA on the TTY. E409 means that the package is already trusted.
-  run npx -y npm@latest trust github "$name" --repo "$REPO" --file "$WORKFLOW" --allow-publish --yes ||
-    echo "- npm trust failed for $name (E409 above means that it is already trusted)"
+  run node scripts/release-kit/claim.mjs "$name" --yes
 done
-
-say "Trusted publishing for the gems and the PyPI package"
-echo "- foreman-harness: https://rubygems.org/profile/oidc/pending_trusted_publishers"
-echo "- foreman-rails:   https://rubygems.org/profile/oidc/pending_trusted_publishers"
-echo "- foreman-fastapi: https://pypi.org/manage/account/publishing/ (environment $PYPI_ENVIRONMENT)"
-echo "Use the repository $REPO and the workflow $WORKFLOW on each page."
-echo "For the first push of a gem through a pending publisher, set the repository variable"
-echo "RUBYGEMS_OWNER_ID to the ID of your RubyGems account:"
-echo "  gh variable set RUBYGEMS_OWNER_ID --repo $REPO --body <id>"
 
 say "The site"
 echo "- Set the Pages source to GitHub Actions: https://github.com/$REPO/settings/pages"

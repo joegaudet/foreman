@@ -54,41 +54,26 @@ for (const script of [SETUP, SHIP]) {
   })
 }
 
-test('the setup script makes trusted publishing for each public package', () => {
+test('the setup script sets trust and claims each public package with the release kit', () => {
   const out = dryRun(SETUP)
   const names = publicPackages()
   assert.ok(names.length > 20, 'Foreman has more than 20 public packages')
+  const trust = out.indexOf('+ node scripts/release-kit/trust.mjs --yes')
+  assert.ok(trust >= 0, 'the setup script runs trust.mjs')
   for (const name of names) {
     assert.ok(name.startsWith('@foreman-ts/'), `${name} is in the foreman-ts scope`)
     assert.ok(
-      out.includes(
-        `npx -y npm@latest trust github ${name} --repo joegaudet/foreman --file release.yml --allow-publish --yes`,
-      ),
-      `the setup script trusts ${name}`,
+      out.indexOf(`+ node scripts/release-kit/claim.mjs ${name} --yes`) > trust,
+      `the setup script claims ${name} after trust.mjs`,
     )
   }
   assert.ok(out.includes('npm org ls foreman-ts'), 'the setup script checks the npm org')
+  assert.match(out, /GitHub Actions/, 'the setup script gives the Pages source')
 })
 
 test('a trust that fails does not stop the setup script (E409: the package is trusted)', () => {
   const text = readFileSync(SETUP, 'utf8')
-  assert.match(text, /--allow-publish --yes \|\|/)
-})
-
-test('the setup script gives the same workflow and environment as the publish jobs', () => {
-  const out = dryRun(SETUP)
-  const release = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8')
-  const environment = release.match(/^ {4}environment: (\S+)$/m)[1]
-  assert.match(out, /foreman-harness: .*rubygems\.org/)
-  assert.match(out, /foreman-rails: .*rubygems\.org/)
-  assert.match(out, /foreman-fastapi: .*pypi\.org/)
-  assert.ok(
-    out.includes(`environment ${environment}`),
-    `the PyPI page gets environment ${environment}`,
-  )
-  assert.ok(out.includes('workflow release.yml'))
-  assert.match(out, /RUBYGEMS_OWNER_ID/)
-  assert.match(out, /GitHub Actions/, 'the setup script gives the Pages source')
+  assert.match(text, /trust\.mjs --yes \|\|/)
 })
 
 test('the ship script releases the branch and then the site, and changes nothing in a dry run', () => {

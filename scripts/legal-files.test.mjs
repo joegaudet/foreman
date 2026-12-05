@@ -1,12 +1,20 @@
-// Each published package carries the LICENSE of the root: its `files` list it, and
-// scripts/publish.mjs copies it in for the pack and removes the copy after.
+// Each published package carries the LICENSE of the root: its `files` list it, the release build
+// copies it in (copyLegalFiles), and the release kit refuses a tarball without it.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { LEGAL_FILES, ROOT, withLegalFiles } from './legal-files.mjs'
+import { LEGAL_FILES, ROOT, copyLegalFiles } from './legal-files.mjs'
 
 const packages = readdirSync(join(ROOT, 'packages'))
   .filter(dir => existsSync(join(ROOT, 'packages', dir, 'package.json')))
@@ -27,42 +35,44 @@ for (const manifest of packages) {
   })
 }
 
-test('withLegalFiles copies the root files in for the call, and removes them after', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'foreman-legal-'))
+/** A throwaway repo: a root LICENSE, and the packages of `manifests` under packages/. */
+function fakeRepo(manifests) {
+  const root = mkdtempSync(join(tmpdir(), 'foreman-legal-'))
+  writeFileSync(join(root, 'LICENSE'), 'root licence')
+  for (const [dir, manifest] of Object.entries(manifests)) {
+    mkdirSync(join(root, 'packages', dir), { recursive: true })
+    writeFileSync(join(root, 'packages', dir, 'package.json'), JSON.stringify(manifest))
+  }
+  mkdirSync(join(root, 'packages', 'stray'))
+  return root
+}
+
+test('copyLegalFiles copies the root LICENSE into each public package', () => {
+  const root = fakeRepo({
+    core: { name: '@foreman-ts/core' },
+    demo: { name: 'demo', private: true },
+  })
   try {
-    let seen
-    await withLegalFiles(dir, () => {
-      seen = readFileSync(join(dir, 'LICENSE'), 'utf8')
-    })
-    assert.equal(seen, readFileSync(join(ROOT, 'LICENSE'), 'utf8'))
-    assert.equal(existsSync(join(dir, 'LICENSE')), false)
+    assert.deepEqual(copyLegalFiles(root), [join('packages', 'core', 'LICENSE')])
+    assert.equal(readFileSync(join(root, 'packages', 'core', 'LICENSE'), 'utf8'), 'root licence')
+    assert.equal(existsSync(join(root, 'packages', 'demo', 'LICENSE')), false)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('withLegalFiles removes the copies when the call fails', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'foreman-legal-'))
+test('copyLegalFiles keeps a LICENSE that the package has of its own', () => {
+  const root = fakeRepo({ core: { name: '@foreman-ts/core' } })
   try {
-    await assert.rejects(
-      withLegalFiles(dir, () => {
-        throw new Error('pack failed')
-      }),
-      /pack failed/,
-    )
-    assert.equal(existsSync(join(dir, 'LICENSE')), false)
+    writeFileSync(join(root, 'packages', 'core', 'LICENSE'), 'own')
+    assert.deepEqual(copyLegalFiles(root), [])
+    assert.equal(readFileSync(join(root, 'packages', 'core', 'LICENSE'), 'utf8'), 'own')
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('withLegalFiles keeps a LICENSE that the package has of its own', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'foreman-legal-'))
-  try {
-    writeFileSync(join(dir, 'LICENSE'), 'own')
-    await withLegalFiles(dir, () => {})
-    assert.equal(readFileSync(join(dir, 'LICENSE'), 'utf8'), 'own')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+test('the release kit checks each tarball for the legal files', () => {
+  const config = JSON.parse(readFileSync(join(ROOT, 'release-kit.json'), 'utf8'))
+  assert.deepEqual(config.npm.legalFiles, LEGAL_FILES)
 })

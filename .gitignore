@@ -22,3 +22,5 @@ docs/site/stories/
 docs/site/joinery/
 # `pip install -e` of the FastAPI package.
 *.egg-info/
+# The release build copies the root LICENSE into each public package (scripts/legal-files.mjs).
+packages/*/LICENSE
