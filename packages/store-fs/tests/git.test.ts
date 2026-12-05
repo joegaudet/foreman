@@ -1,0 +1,88 @@
+import { execFileSync } from 'node:child_process'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { skillStoreContract } from '@foreman-ts/skills/contract'
+import { SkillStoreError } from '@foreman-ts/skills'
+import { gitSkillStore } from '../src/index.ts'
+import { gitLog, removeDir, tempDir, tempRepo } from './helpers.ts'
+
+const dirs: string[] = []
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map(removeDir))
+})
+async function fresh() {
+  const dir = await tempRepo()
+  dirs.push(dir)
+  return dir
+}
+
+describe('gitSkillStore', () => {
+  for (const c of skillStoreContract({
+    writable: true,
+    versions: true,
+    async create(seed) {
+      const store = await gitSkillStore({ dir: await fresh() })
+      for (const skill of seed) await store.put(skill)
+      return store
+    },
+  })) {
+    it(c.name, c.run)
+  }
+
+  it('makes one commit for each change, and none for the same content', async () => {
+    const dir = await fresh()
+    const store = await gitSkillStore({ dir })
+    await store.put({ name: 'a', description: 'A.', body: 'One.' })
+    await store.put({ name: 'a', description: 'A.', body: 'One.' })
+    await store.put({ name: 'a', description: 'A.', body: 'Two.' })
+    await store.delete('a')
+    expect(gitLog(dir)).toEqual(['Delete skill a', 'Update skill a', 'Add skill a'])
+  })
+
+  it('keeps skills in a folder of the repository, and does not commit other files', async () => {
+    const dir = await fresh()
+    await writeFile(join(dir, 'other.txt'), 'other')
+    const store = await gitSkillStore({ dir, folder: 'skills' })
+    await store.put({ name: 'a', description: 'A.', body: '' })
+    const files = execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8' })
+    expect(files).toBe('skills/a/SKILL.md\n')
+  })
+
+  it('uses the author of the options', async () => {
+    const dir = await fresh()
+    const store = await gitSkillStore({
+      dir,
+      author: { name: 'Skill Bot', email: 'bot@example.com' },
+    })
+    await store.put({ name: 'a', description: 'A.', body: '' })
+    const author = execFileSync('git', ['log', '--format=%an <%ae>'], {
+      cwd: dir,
+      encoding: 'utf8',
+    })
+    expect(author.trim()).toBe('Skill Bot <bot@example.com>')
+  })
+
+  it('makes a repository with init: true, and refuses a folder that is not a repository', async () => {
+    const plain = await tempDir('plain')
+    dirs.push(plain)
+    await expect(gitSkillStore({ dir: plain })).rejects.toThrow(SkillStoreError)
+    const store = await gitSkillStore({
+      dir: plain,
+      init: true,
+      author: { name: 'Bot', email: 'bot@example.com' },
+    })
+    await store.put({ name: 'a', description: 'A.', body: '' })
+    expect(gitLog(plain)).toEqual(['Add skill a'])
+  })
+
+  it('runs puts at the same time one after the other', async () => {
+    const dir = await fresh()
+    const store = await gitSkillStore({ dir })
+    await Promise.all(
+      ['a', 'b', 'c', 'd'].map(name => store.put({ name, description: 'X.', body: name })),
+    )
+    expect((await store.list()).map(item => item.name)).toEqual(['a', 'b', 'c', 'd'])
+    expect(gitLog(dir)).toHaveLength(4)
+  })
+})

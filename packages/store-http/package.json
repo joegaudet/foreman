@@ -1,0 +1,60 @@
+{
+  "name": "@foreman-ts/store-http",
+  "version": "0.0.0",
+  "description": "Foreman skill stores on a JSON:API registry (any fetch) and on npm packages in node_modules.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/foreman.git",
+    "directory": "packages/store-http"
+  },
+  "homepage": "https://joegaudet.com/foreman/",
+  "bugs": "https://github.com/joegaudet/foreman/issues",
+  "keywords": [
+    "ember",
+    "agents",
+    "llm",
+    "skills",
+    "json-api",
+    "npm"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./npm": {
+      "types": "./dist/npm.d.ts",
+      "default": "./dist/npm.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build --force && tsup"
+  },
+  "dependencies": {
+    "@foreman-ts/protocol": "workspace:*",
+    "@foreman-ts/skills": "workspace:*",
+    "@foreman-ts/store-fs": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

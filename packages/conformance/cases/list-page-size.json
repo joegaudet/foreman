@@ -1,0 +1,50 @@
+{
+  "id": "list-page-size",
+  "title": "A list gives pages, and a page size that is not valid gets 400 with the parameter",
+  "covers": ["resources", "errors"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": { "data": { "type": "session", "attributes": { "mode": "strict" } } }
+      },
+      "expect": { "status": 201 }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": { "data": { "type": "session", "attributes": { "mode": "strict" } } }
+      },
+      "expect": { "status": 201 }
+    },
+    {
+      "request": { "method": "GET", "path": "/foreman/sessions?page%5Bsize%5D=1" },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": [{ "type": "session" }],
+          "links": { "next": "$prefix:/foreman/sessions?page%5Bsize%5D=1&page%5Bafter%5D=" }
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/foreman/sessions?page%5Bsize%5D=0" },
+      "expect": {
+        "status": 400,
+        "headers": { "content-type": "$prefix:application/vnd.api+json" },
+        "body": {
+          "errors": [
+            {
+              "status": "400",
+              "code": "bad-request",
+              "title": "$string",
+              "source": { "parameter": "page[size]" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

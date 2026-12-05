@@ -1,0 +1,4 @@
+{"id": "chatcmpl-2", "object": "chat.completion.chunk", "created": 1764800000, "model": "Hermes-3-Llama-3.1-8B-q4f16_1-MLC", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "<tool_call>\n{\"name\": \"lookup\", "}, "finish_reason": null, "logprobs": null}]}
+{"id": "chatcmpl-2", "object": "chat.completion.chunk", "created": 1764800000, "model": "Hermes-3-Llama-3.1-8B-q4f16_1-MLC", "choices": [{"index": 0, "delta": {"content": "\"arguments\": {'query': 'foreman',}}\n</tool_call>"}, "finish_reason": null, "logprobs": null}]}
+{"id": "chatcmpl-2", "object": "chat.completion.chunk", "created": 1764800000, "model": "Hermes-3-Llama-3.1-8B-q4f16_1-MLC", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop", "logprobs": null}]}
+{"id": "chatcmpl-2", "object": "chat.completion.chunk", "created": 1764800000, "model": "Hermes-3-Llama-3.1-8B-q4f16_1-MLC", "choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 9, "total_tokens": 29}}

@@ -1,0 +1,52 @@
+{
+  "name": "@foreman-ts/protocol",
+  "version": "0.0.0",
+  "description": "Session event types, parseEvent (the trust boundary), JSON:API resource types, the OpenAPI document and the JSON Schemas of Foreman.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/foreman.git",
+    "directory": "packages/protocol"
+  },
+  "homepage": "https://joegaudet.com/foreman/",
+  "bugs": "https://github.com/joegaudet/foreman/issues",
+  "keywords": [
+    "ember",
+    "agents",
+    "llm",
+    "chat"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./json/*": "./json/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "json",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build --force && tsup",
+    "json": "node scripts/write-json.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

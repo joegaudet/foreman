@@ -1,0 +1,6 @@
+data: {"type":"RUN_STARTED","threadId":"thread-1","runId":"run-1"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"msg-1","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-1","delta":"Wait"}
+

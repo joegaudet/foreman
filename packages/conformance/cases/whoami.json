@@ -1,0 +1,44 @@
+{
+  "id": "whoami",
+  "title": "A client reads the principal of its token",
+  "covers": ["auth"],
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/whoami"
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "data": {
+            "type": "principal",
+            "id": "conformance"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/whoami",
+        "auth": "none"
+      },
+      "expect": {
+        "status": 401,
+        "body": {
+          "errors": [
+            {
+              "status": "401",
+              "code": "unauthenticated",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

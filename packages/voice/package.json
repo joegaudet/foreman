@@ -1,0 +1,72 @@
+{
+  "name": "@foreman-ts/voice",
+  "version": "0.0.0",
+  "description": "Speech to text, text to speech, realtime duplex and the amplitude source of Foreman.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/foreman.git",
+    "directory": "packages/voice"
+  },
+  "homepage": "https://joegaudet.com/foreman/",
+  "bugs": "https://github.com/joegaudet/foreman/issues",
+  "keywords": [
+    "ember",
+    "agents",
+    "llm",
+    "chat"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./transformers": {
+      "types": "./dist/transformers.d.ts",
+      "default": "./dist/transformers.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build --force && tsup",
+    "test:live:voice": "vitest run --config vitest.config.ts tests/live/deepgram.live.ts",
+    "test:live:voice-realtime": "vitest run --config vitest.config.ts tests/live/realtime.live.ts",
+    "test:live:voice-local": "vitest run --config vitest.config.ts tests/live/transformers.live.ts"
+  },
+  "dependencies": {
+    "@foreman-ts/machines": "workspace:*",
+    "@foreman-ts/protocol": "workspace:*",
+    "@switchyard-ts/core": "^0.6.0"
+  },
+  "peerDependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@real-enums/core": "^2.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@huggingface/transformers": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@foreman-ts/test-support": "workspace:*",
+    "@huggingface/transformers": "^4.3.2",
+    "@real-enums/core": "^2.2.0",
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

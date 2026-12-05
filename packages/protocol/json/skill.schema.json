@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joegaudet.com/foreman/schemas/skill.schema.json",
+  "title": "Foreman skill",
+  "type": "object",
+  "required": [
+    "name",
+    "description"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "Lower-case letters, digits and single hyphens. The name of the folder.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "description": {
+      "description": "What the skill does and when to use it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "license": {
+      "type": "string"
+    },
+    "compatibility": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "allowed-tools": {
+      "description": "Tool names, with a space between them.",
+      "type": "string"
+    },
+    "tools": {
+      "description": "Foreman: the tools that the skill gives to the agent.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "rules": {
+      "description": "Foreman: the rules that apply when the skill is active.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "livery": {
+      "description": "Foreman: the name of a livery.",
+      "type": "string",
+      "minLength": 1
+    },
+    "model": {
+      "description": "Foreman: hints for the choice of model.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prefer": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "minContextTokens": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "triggers": {
+      "description": "Foreman: the skill becomes active when a trigger matches.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "glob"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "glob": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "route"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "route": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "keyword"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "keyword": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "agent"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "agent": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    "pinned": {
+      "description": "Foreman: an admin pinned the skill on.",
+      "type": "boolean"
+    }
+  }
+}

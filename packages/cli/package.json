@@ -1,0 +1,77 @@
+{
+  "name": "@foreman-ts/cli",
+  "version": "0.0.0",
+  "description": "The foreman CLI: register tools, rules, skills, agents, providers, MCP servers, hooks and liveries, chat in the terminal, run a dev server and a bridge.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/foreman.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://joegaudet.com/foreman/",
+  "bugs": "https://github.com/joegaudet/foreman/issues",
+  "keywords": [
+    "ember",
+    "agents",
+    "llm",
+    "chat",
+    "cli",
+    "workbench"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "foreman": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./workbench": {
+      "types": "./dist/workbench.d.ts",
+      "default": "./dist/workbench.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build --force && tsup"
+  },
+  "dependencies": {
+    "@dovetail-ts/core": "^1.0.0",
+    "@dovetail-ts/transport-sse": "^1.0.0",
+    "@foreman-ts/core": "workspace:*",
+    "@foreman-ts/evals": "workspace:*",
+    "@foreman-ts/livery": "workspace:*",
+    "@foreman-ts/protocol": "workspace:*",
+    "@foreman-ts/registry": "workspace:*",
+    "@foreman-ts/server": "workspace:*",
+    "@foreman-ts/skills": "workspace:*",
+    "commander": "^15.1.0",
+    "ink": "^8.0.0",
+    "react": "^19.3.1",
+    "ws": "^8.23.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@foreman-ts/test-support": "workspace:*",
+    "@types/node": "^26.6.3",
+    "@types/react": "^19.3.3",
+    "@types/ws": "^8.18.2",
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

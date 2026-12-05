@@ -1,0 +1,112 @@
+{
+  "id": "message-tool-result",
+  "title": "A user message can hold the result of a tool call",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "user",
+              "authorId": "conformance"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:turn"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/messages",
+        "body": {
+          "data": {
+            "type": "message",
+            "attributes": {
+              "role": "user",
+              "parts": [
+                {
+                  "type": "tool-result",
+                  "toolCall": "call-1",
+                  "result": {
+                    "rows": 2
+                  },
+                  "error": null
+                }
+              ]
+            },
+            "relationships": {
+              "turn": {
+                "data": {
+                  "type": "turn",
+                  "id": "${turn}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "type": "message",
+            "attributes": {
+              "parts": [
+                {
+                  "type": "tool-result",
+                  "toolCall": "call-1",
+                  "result": {
+                    "rows": 2
+                  },
+                  "error": null
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

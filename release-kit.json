@@ -1,0 +1,15 @@
+{
+  "repo": "joegaudet/foreman",
+  "node": "24.11.1",
+  "npm": {
+    "packages": "packages/*",
+    "build": "pnpm build:release",
+    "legalFiles": ["LICENSE"]
+  },
+  "prebuild": "pnpm prepack:native",
+  "pypi": [{ "dir": "python/foreman-fastapi", "name": "foreman-fastapi" }],
+  "rubygems": [
+    { "dir": "ruby/foreman-harness", "name": "foreman-harness" },
+    { "dir": "ruby/foreman-rails", "name": "foreman-rails" }
+  ]
+}

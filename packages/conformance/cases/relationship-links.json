@@ -1,0 +1,262 @@
+{
+  "id": "relationship-links",
+  "title": "Each relationship has a related link, and the link gives the related resources",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/agents",
+        "body": {
+          "data": {
+            "type": "agent",
+            "attributes": {
+              "name": "relationship-links-agent",
+              "kind": "loop"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:agent"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            },
+            "relationships": {
+              "agents": {
+                "data": [
+                  {
+                    "type": "agent",
+                    "id": "${agent}"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "user",
+              "authorId": "conformance"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:turn"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns/${turn}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                },
+                "links": {
+                  "related": "/foreman/turns/${turn}/session"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns/${turn}/session"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "type": "session",
+            "id": "${session}"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${session}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "relationships": {
+              "agents": {
+                "data": [
+                  {
+                    "type": "agent",
+                    "id": "${agent}"
+                  }
+                ],
+                "links": {
+                  "related": "/foreman/sessions/${session}/agents"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${session}/agents"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "type": "agent",
+              "id": "${agent}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/messages",
+        "body": {
+          "data": {
+            "type": "message",
+            "attributes": {
+              "role": "user",
+              "parts": [
+                {
+                  "type": "text",
+                  "text": "Hi"
+                }
+              ]
+            },
+            "relationships": {
+              "turn": {
+                "data": {
+                  "type": "turn",
+                  "id": "${turn}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:message"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns/${turn}/messages"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "type": "message",
+              "id": "${message}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:empty"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${empty}/agents"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": []
+        }
+      }
+    }
+  ]
+}

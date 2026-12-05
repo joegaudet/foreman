@@ -1,0 +1,4 @@
+data: {"jsonrpc":"2.0","id":1,"result":{"task":{"id":"task-1","contextId":"ctx-1","status":{"state":"TASK_STATE_SUBMITTED"}}}}
+
+data: {"jsonrpc":"2.0","id":1,"result":{"statusUpdate":{"taskId":"task-1","contextId":"ctx-1","status":{"state":"TASK_STATE_INPUT_REQUIRED","message":{"messageId":"m-s","contextId":"ctx-1","taskId":"task-1","role":"ROLE_AGENT","parts":[{"text":"Which city?"}]}}}}}
+

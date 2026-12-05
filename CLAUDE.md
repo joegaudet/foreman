@@ -13,9 +13,13 @@ Every agent reads [docs/agents.md](docs/agents.md) first. The cloud coordinator 
 Use Node 24.
 
 ```bash
+node scripts/vendor-link.mjs            # builds Dovetail into .vendor/ (not on npm yet)
 volta run --node 24.11.1 pnpm install   # or: pnpm install, when Node 24 is the default
 volta run --node 24.11.1 pnpm gate
 ```
+
+The `ruby` and `python` steps need Ruby 3.3 with `bundle install` in `ruby/foreman-*`, and
+Python 3.11 or later with `pip install -e 'python/foreman-fastapi[test]'` first on `PATH`.
 
 M0 writes `pnpm gate` and [docs/gate.md](docs/gate.md). CI runs `pnpm gate` and nothing else.
 
