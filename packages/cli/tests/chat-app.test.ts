@@ -52,6 +52,9 @@ describe('ChatApp', () => {
       stdout: term.stdout,
       exitOnCtrlC: false,
       patchConsole: false,
+      // The fake terminal is interactive. Without this option, Ink finds CI in the
+      // environment and does not use interactive mode.
+      interactive: true,
     })
     term.press('Hi')
     await until(() => term.frame().includes('> Hi'))
