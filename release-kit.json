@@ -6,6 +6,7 @@
     "build": "pnpm build:release",
     "legalFiles": ["LICENSE"]
   },
+  "prebuild": "pnpm prepack:native",
   "pypi": [{ "dir": "python/foreman-fastapi", "name": "foreman-fastapi" }],
   "rubygems": [
     { "dir": "ruby/foreman-harness", "name": "foreman-harness" },

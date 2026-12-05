@@ -15,10 +15,12 @@ Each Workbench repo releases with the same kit: `scripts/release-kit/` (a locked
   `pypi-build`, `pypi`, `rubygems-build` and `rubygems`. The kit publishes the npm packages with
   `scripts/release-kit/publish.mjs`. `scripts/publish.mjs` and `scripts/publish-plan.mjs` are
   deleted.
-- **The release check.** The kit runs `npm.build` before the npm publish. For Foreman this is
-  the root script `build:release`: `node scripts/release-check.mjs && pnpm build && node
-scripts/legal-files.mjs`. The root `release` script runs `build:release`, then the kit publish.
-  `prepack:native` and `ship-foreman.sh` still run the release check.
+- **The release check.** It stops all three registries. The kit runs `npm.build` before the
+  npm publish. For Foreman this is the root script `build:release`:
+  `node scripts/release-check.mjs && pnpm build && node scripts/legal-files.mjs`. The root
+  `release` script runs `build:release`, then the kit publish. The kit runs `prebuild` before
+  the PyPI and the gem builds. For Foreman this is `pnpm prepack:native`, the release check.
+  `ship-foreman.sh` also runs the release check.
 - **The legal file.** `scripts/legal-files.mjs` copies the root `LICENSE` into each public
   package in `build:release`. `.gitignore` ignores the copies. `release-kit.json` has
   `"legalFiles": ["LICENSE"]`, so the kit refuses a tarball with no `LICENSE`.

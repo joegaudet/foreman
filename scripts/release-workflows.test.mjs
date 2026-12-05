@@ -104,6 +104,17 @@ test("release.yml's version job only opens the version PR, and needs the release
   assert.doesNotMatch(version, /publish/)
 })
 
+test('the release check (prepack:native) runs before the PyPI and the gem builds', () => {
+  for (const [name, build] of [
+    ['pypi-build', 'python -m build'],
+    ['rubygems-build', 'gem build'],
+  ]) {
+    const text = job(read('release.yml'), name)
+    const check = text.indexOf('run: pnpm prepack:native')
+    assert.ok(check !== -1 && check < text.indexOf(build), name)
+  }
+})
+
 test('the gem build builds foreman-harness before foreman-rails', () => {
   const build = job(read('release.yml'), 'rubygems-build')
   assert.ok(build.indexOf('ruby/foreman-harness') < build.indexOf('ruby/foreman-rails'))
