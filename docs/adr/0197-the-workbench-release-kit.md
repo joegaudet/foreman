@@ -29,8 +29,9 @@ Each Workbench repo releases with the same kit: `scripts/release-kit/` (a locked
   `main` has no `vendor-link.json`, and `ship-foreman.sh` stops before the merge while the
   release check fails. Step 2 of the order in ADR 0190 deletes the vendor link before the merge.
 - **The gems and the PyPI package.** The kit jobs publish through OIDC in the GitHub environment
-  `release` (not `pypi`). They do not pass the RubyGems `owner`, so `RUBYGEMS_OWNER_ID` is not
-  used. They do not have `continue-on-error`.
+  `release`. A failed kit job fails the release: the jobs have no
+  `continue-on-error`. The gem job passes the RubyGems `owner` from `rubygemsOwner` of
+  `release-kit.json` (see the change below). `RUBYGEMS_OWNER_ID` has no use.
 - **Trust.** `scripts/setup-foreman.sh` runs `scripts/release-kit/trust.mjs --yes` for the
   packages on npm. Then it runs `scripts/release-kit/claim.mjs <name> --yes` for each name that
   is not on npm. `trust.mjs` prints the forms for PyPI and RubyGems.org. The `--workflow`
@@ -42,3 +43,12 @@ The pending trusted publishers on PyPI and RubyGems.org must name the environmen
 A dev dependency on a vendored package does not stop the release check, but the install of
 `release.yml` fails while `vendor-link.json` exists. So delete the whole vendor link before the
 release, as ADR 0190 says.
+
+## Change, 2026-12-06
+
+The first version of this ADR said that the kit does not pass the RubyGems `owner`. The v1.0.1
+release of Dovetail showed that RubyGems.org creates a new gem through a pending trusted
+publisher only when the OIDC exchange names the owner. `foreman-harness` and `foreman-rails` are
+new gems. The kit of joegaudet/joegaudet.github.io#46 adds the key `rubygemsOwner`, and
+`release-kit.json` sets it to `257293`, the RubyGems.org account of joegaudet. The key still
+pushes the gems that exist.

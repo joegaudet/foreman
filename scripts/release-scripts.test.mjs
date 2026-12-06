@@ -140,3 +140,56 @@ test('a real run of the ship script stops before the release while a package nee
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a real run of the ship script merges only the Workbench PRs that are still open', () => {
+  // joegaudet.github.io#31 merged before the first release. `gh pr ready` and `gh pr merge` on a
+  // merged PR fail, and the script would stop after the release. A throwaway repo with no vendor
+  // link, a throwaway HOME with stub skills, and a fake gh on PATH that logs each call.
+  const repo = mkdtempSync(join(tmpdir(), 'ship-foreman-'))
+  const home = mkdtempSync(join(tmpdir(), 'ship-foreman-home-'))
+  const bin = mkdtempSync(join(tmpdir(), 'ship-foreman-bin-'))
+  const log = join(bin, 'gh.log')
+  try {
+    mkdirSync(join(repo, 'scripts'))
+    writeFileSync(
+      join(repo, 'scripts', 'release-check.mjs'),
+      readFileSync(join(ROOT, 'scripts/release-check.mjs')),
+    )
+    for (const skill of ['oss-release/release.sh', 'release-workbench/release-workbench.sh']) {
+      mkdirSync(join(home, '.claude/skills', skill, '..'), { recursive: true })
+      writeFileSync(join(home, '.claude/skills', skill), `echo "stub ${skill} $*"\n`)
+    }
+    writeFileSync(
+      join(bin, 'gh'),
+      [
+        '#!/usr/bin/env bash',
+        `echo "$*" >> ${log}`,
+        'case "$*" in',
+        '  "auth token --user joegaudet") echo fake ;;',
+        '  "pr view feat/joe/foreman --repo joegaudet/joegaudet.github.io"*) echo MERGED ;;',
+        '  "pr view feat/joe/foreman --repo joegaudet/jig"*) echo OPEN ;;',
+        'esac',
+      ].join('\n'),
+      { mode: 0o755 },
+    )
+    const run = spawnSync('bash', [SHIP], {
+      encoding: 'utf8',
+      env: { ...process.env, FOREMAN_DIR: repo, HOME: home, PATH: `${bin}:${process.env.PATH}` },
+    })
+    const output = run.stdout + run.stderr
+    assert.equal(run.status, 0, output)
+    const calls = readFileSync(log, 'utf8')
+    assert.doesNotMatch(
+      calls,
+      /pr (ready|merge) feat\/joe\/foreman --repo joegaudet\/joegaudet\.github\.io/,
+    )
+    assert.match(calls, /pr ready feat\/joe\/foreman --repo joegaudet\/jig/)
+    assert.match(
+      calls,
+      /pr merge feat\/joe\/foreman --repo joegaudet\/jig --squash --delete-branch/,
+    )
+    assert.match(output, /stub release-workbench\/release-workbench\.sh --no-release/)
+  } finally {
+    for (const dir of [repo, home, bin]) rmSync(dir, { recursive: true, force: true })
+  }
+})
