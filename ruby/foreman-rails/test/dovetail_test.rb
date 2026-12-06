@@ -61,14 +61,27 @@ class DovetailTest < Minitest::Test
     reset_foreman(cable: true)
     Foreman::Rails.install_dovetail
     @session = create("session", { "mode" => "strict" })[2]["data"]["id"]
+    # Real streams, as in Dovetail's own channel spec: the pubsub calls the success callback at
+    # once, and the stub connection, which has no worker pool, runs the work at once.
+    pubsub = ActionCable.server.pubsub
+    pubsub.define_singleton_method(:subscribe) { |*, on_success| on_success&.call }
+    pubsub.define_singleton_method(:unsubscribe) { |*| nil }
     connection = ActionCable::Channel::ConnectionStub.new
+    connection.define_singleton_method(:worker_pool) { InlinePool }
     channel = Dovetail::Channel.new(connection, "{}", {})
-    channel.singleton_class.include(ActionCable::Channel::ChannelStub)
     channel.subscribe_to_channel
     channel.receive({ "frame" => JSON.generate({ "type" => "hello", "versions" => [1], "token" => "conformance" }) })
     channel.receive({ "frame" => JSON.generate({ "type" => "join", "id" => "j1", "room" => "session:#{@session}" }) })
     frames = connection.transmissions.filter_map { |t| t["message"] && JSON.parse(t["message"]["frame"]) }
     assert_equal %w[welcome ack], frames.map { |f| f["type"] }
-    assert_equal ["dovetail:session:#{@session}"], channel.streams
+    assert_equal ["dovetail:session:#{@session}"], channel.__send__(:streams).keys
+  ensure
+    channel&.unsubscribe_from_channel
+    pubsub&.singleton_class&.remove_method(:subscribe, :unsubscribe)
+  end
+
+  # A worker pool that runs each job at once, on the calling thread.
+  module InlinePool
+    def self.async_invoke(receiver, method, *args, connection:) = receiver.public_send(method, *args)
   end
 end

@@ -23,7 +23,7 @@ Gem::Specification.new do |spec|
 
   spec.add_dependency "actioncable", ">= 7.1", "< 9"
   spec.add_dependency "activerecord", ">= 7.1", "< 9"
-  spec.add_dependency "dovetail-rails", "~> 0.0"
+  spec.add_dependency "dovetail-rails", "~> 1.0"
   spec.add_dependency "foreman-harness", Foreman::Harness::VERSION
   spec.add_dependency "railties", ">= 7.1", "< 9"
 end

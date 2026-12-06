@@ -32,6 +32,8 @@ overrides:
   '@dovetail-ts/ember': file:./.vendor/dovetail/ember
   '@dovetail-ts/notifications': file:./.vendor/dovetail/notifications
   '@dovetail-ts/test-support': file:./.vendor/dovetail/test-support
+  '@dovetail-ts/crdt-yjs': file:./.vendor/dovetail/crdt-yjs
+  '@dovetail-ts/tiptap': file:./.vendor/dovetail/tiptap
 
 # ember-repl (a Kolay dependency, used by docs-app) is a v2 addon with no addon-main file,
 # which the classic-compat build requires. The patch adds the standard shim.

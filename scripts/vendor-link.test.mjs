@@ -13,10 +13,10 @@ import {
 
 const config = readConfig()
 
-test('Dovetail is pinned to the first commit of the plan', () => {
+test('Dovetail is pinned to v1.0.1, the version on npm', () => {
   const dovetail = config.sources.dovetail
-  assert.equal(dovetail.commit, '3eca71d4a6196a04c264725704b1a1dc995f32e7')
-  assert.equal(dovetail.branch, 'feat/joe/dovetail-v1')
+  assert.equal(dovetail.commit, '5e2c5fbe2b43704e18555d1023c12676cb105086')
+  assert.equal(dovetail.branch, 'main')
   assert.equal(dovetail.repository, 'https://github.com/joegaudet/dovetail.git')
   assert.match(PIN, /^[0-9a-f]{40}$/)
 })
