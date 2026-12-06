@@ -9,7 +9,7 @@
 # 0. The release check (scripts/release-check.mjs, ADR 0190) stops the run while a published
 #    package needs the vendor link of Dovetail. A dry run only shows the problems.
 # 1. The oss-release skill merges the PR of feat/joe/foreman-v1 and releases the packages.
-# 2. The PRs of feat/joe/foreman in the site repo and the Jig repo are merged (the gem, the
+# 2. The open PRs of feat/joe/foreman in the site repo and the Jig repo are merged (the gem, the
 #    Workbench card and the link to the Foreman stories).
 # 3. release-workbench.sh brings joegaudet.com up to date, with no new release.
 #
@@ -51,6 +51,15 @@ run "cd $FOREMAN && bash ~/.claude/skills/oss-release/release.sh --merge feat/jo
 
 say "Merge the Workbench PRs"
 for repo in joegaudet/joegaudet.github.io joegaudet/jig; do
+  # Merge only a PR that is open. The site PR (joegaudet.github.io#31) merged before the first
+  # release, and `gh pr ready` stops the script on a merged PR.
+  state=OPEN
+  echo "+ gh pr view feat/joe/foreman --repo $repo --json state -q .state"
+  [ -n "$DRY" ] || state=$(gh pr view feat/joe/foreman --repo "$repo" --json state -q .state)
+  if [ "$state" != OPEN ]; then
+    echo "- the PR of feat/joe/foreman in $repo is $state: nothing to merge"
+    continue
+  fi
   # The PRs are drafts: mark them ready first.
   run "gh pr ready feat/joe/foreman --repo $repo"
   run "gh pr merge feat/joe/foreman --repo $repo --squash --delete-branch"
