@@ -71,8 +71,7 @@ A list with no page parameters has each resource.
 The session rooms (`session:<id>`) go through the Dovetail server of `dovetail-rails`. After
 the app starts, the engine gives the session rooms to `Foreman::Rails.bridge`. The other
 rooms keep the hooks of the host. `Foreman::Rails.bridge.emit(session_id, event)` sends an
-event to a session. Dovetail is not on rubygems.org yet: run `node scripts/vendor-link.mjs`
-in the repository first (ADR 0050).
+event to a session. The gem installs `dovetail-rails` 1.0 from RubyGems.org (ADR 0050).
 
 ## Tests
 

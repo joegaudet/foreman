@@ -20,6 +20,6 @@ Gem::Specification.new do |spec|
   spec.files = Dir["lib/**/*.rb", "data/*.json", "README.md"]
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "dovetail", "~> 0.0"
+  spec.add_dependency "dovetail", "~> 1.0"
   spec.add_dependency "rack", ">= 2.2", "< 4"
 end

@@ -7,11 +7,9 @@
 // It fails when a required tool is missing or too old. Docker is optional: only the opt-in
 // live tests (docs/gate.md) need it.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { existsSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** The checks, in order. `minimum` is the oldest version that the gate accepts. */
 export const CHECKS = [
@@ -21,7 +19,6 @@ export const CHECKS = [
   { name: 'Python', minimum: '3.11.0', required: true },
   { name: 'Chrome', required: true },
   { name: 'Docker', required: false },
-  { name: 'Vendor link', required: true },
 ]
 
 /** The first version number (two or more parts) in the output of a tool, or null. */
@@ -102,18 +99,6 @@ function chromeVersion() {
   return null
 }
 
-/** The pin of vendor-link.json when .vendor/ has it, or null. */
-function vendorLink() {
-  const config = JSON.parse(readFileSync(join(ROOT, 'vendor-link.json'), 'utf8'))
-  for (const [name, source] of Object.entries(config.sources)) {
-    const stamp = join(ROOT, '.vendor', name, '.commit')
-    if (!existsSync(stamp) || readFileSync(stamp, 'utf8').trim() !== source.commit) return null
-  }
-  return Object.values(config.sources)
-    .map(source => source.commit.slice(0, 12))
-    .join(', ')
-}
-
 function main() {
   const found = {
     Node: process.versions.node,
@@ -123,13 +108,7 @@ function main() {
     Chrome: chromeVersion(),
     Docker: versionOf('docker'),
   }
-  const results = CHECKS.map(check => {
-    if (check.name !== 'Vendor link') return evaluate(check, found[check.name])
-    const pin = vendorLink()
-    return pin
-      ? { name: check.name, ok: true, detail: `at ${pin}` }
-      : { name: check.name, ok: false, detail: 'run `node scripts/vendor-link.mjs`' }
-  })
+  const results = CHECKS.map(check => evaluate(check, found[check.name]))
   const { text, ok } = report(results)
   console.log(text)
   process.exit(ok ? 0 : 1)

@@ -117,7 +117,6 @@ await chat.thread.bodies.should.eql(['Hello', 'Hi, Joe.'])
 ## Develop
 
 ```bash
-node scripts/vendor-link.mjs # builds Dovetail into .vendor/
 pnpm install
 pnpm gate # format, build, lint, typecheck, unit, ember, guide, ruby, python, conformance
 ```

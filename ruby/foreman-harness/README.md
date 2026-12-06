@@ -60,8 +60,7 @@ With no tracer, the API makes no span.
 
 ## Dovetail
 
-Dovetail is not on rubygems.org yet. The Gemfile takes it from `.vendor/src/dovetail`, so run
-`node scripts/vendor-link.mjs` in the repository first (ADR 0050).
+The gem installs `dovetail` 1.0 from RubyGems.org (ADR 0050).
 
 ```ruby
 bridge = Foreman::Harness::Bridge.new(resources: resources, authorize: authorize)

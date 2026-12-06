@@ -13,7 +13,6 @@ Every agent reads [docs/agents.md](docs/agents.md) first. The cloud coordinator 
 Use Node 24.
 
 ```bash
-node scripts/vendor-link.mjs            # builds Dovetail into .vendor/ (not on npm yet)
 volta run --node 24.11.1 pnpm install   # or: pnpm install, when Node 24 is the default
 volta run --node 24.11.1 pnpm gate
 ```

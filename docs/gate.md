@@ -7,8 +7,7 @@ volta run --node 24.11.1 pnpm gate     # or: pnpm gate, when Node 24 is the defa
 ```
 
 CI (`.github/workflows/ci.yml`) runs `pnpm gate` and no other check, so a green local gate is a
-green CI. Before the gate, CI only installs: Node 24.11.1, pnpm, Ruby 3.3, Python 3.11, the
-vendor link of Dovetail, the gems of `ruby/foreman-harness` and `ruby/foreman-rails`
+green CI. Before the gate, CI only installs: Node 24.11.1, pnpm, Ruby 3.3, Python 3.11, the gems of `ruby/foreman-harness` and `ruby/foreman-rails`
 (`bundle install --gemfile …`), `python/foreman-fastapi` with its `test` extra (`pip install -e`)
 and the npm packages. `scripts/gate.test.mjs` checks that CI runs no
 other check, and that this file lists each step.
@@ -20,16 +19,12 @@ end of this file.
 ## Before the first run
 
 1. Use Node 24. The gate stops at once on an older Node.
-2. Run `node scripts/vendor-link.mjs`. It builds the Dovetail packages at the pinned commit
-   into `.vendor/` (see "Dependencies that are not on npm yet" in `docs/plan.md`). It needs git
-   and the network. `pnpm install` fails until `.vendor/` has the packages.
-3. Run `bundle install --gemfile ruby/foreman-harness/Gemfile`,
+2. Run `bundle install --gemfile ruby/foreman-harness/Gemfile`,
    `bundle install --gemfile ruby/foreman-rails/Gemfile` and
-   `python3 -m pip install -e 'python/foreman-fastapi[test]'`. The Gemfiles take Dovetail from
-   `.vendor/src/dovetail`, so run them after the vendor link.
-4. Run `pnpm install`.
-5. Run `pnpm preflight`. It reports Node, pnpm, Ruby, Python, Chrome, Docker and the vendor
-   link, and fails when a required tool is missing.
+   `python3 -m pip install -e 'python/foreman-fastapi[test]'`.
+3. Run `pnpm install`.
+4. Run `pnpm preflight`. It reports Node, pnpm, Ruby, Python, Chrome and Docker, and fails when
+   a required tool is missing.
 
 The Ember tests and the guide tests run in headless Chrome (`testem.cjs`). `CHROME_BIN` names a
 Chrome or Chromium. With no `CHROME_BIN`, the tests use a Playwright Chromium in

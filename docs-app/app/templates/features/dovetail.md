@@ -53,7 +53,8 @@ of a room change (ADR 0126). `<Presence>` shows them. A user leaves the room on 
 close of the connection, or after no frame for `presenceTimeoutMs` (default 60 s). After the
 timeout, the server also closes the connection.
 
-## Dovetail is not on npm yet
+## The Dovetail packages
 
-The repository builds Dovetail from a pinned commit into `.vendor/` (`node
-scripts/vendor-link.mjs`). No package of Foreman is released while it needs this link (ADR 0190).
+`@foreman-ts/server`, `@foreman-ts/ember` and `@foreman-ts/cli` install the Dovetail packages
+from npm. The gems `foreman-harness` and `foreman-rails` install `dovetail` and `dovetail-rails`
+from RubyGems.org.

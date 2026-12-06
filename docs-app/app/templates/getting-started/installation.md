@@ -2,10 +2,6 @@
 
 Foreman needs Node 24 or later, Ember 6.12 or later, and Joinery.
 
-> The packages are not on npm yet. The names on this page are the names that Foreman will
-> publish. Until then, use the packages of the repository. See "The release" at the end of
-> this page.
-
 ## The Ember app
 
 ```bash
@@ -53,26 +49,3 @@ npm install --global @foreman-ts/cli
 ```
 
 See [the CLI](../cli/index.md).
-
-## The release
-
-Foreman is not on npm, RubyGems or PyPI. Foreman uses Dovetail for the realtime traffic, and
-Dovetail is not on npm either. `@foreman-ts/server`, `@foreman-ts/ember` and `@foreman-ts/cli`
-install Dovetail packages, so the first release of Foreman comes after the release of
-Dovetail. `scripts/release-check.mjs` stops a release until then.
-
-To use Foreman today, build it from the repository:
-
-```bash
-git clone https://github.com/joegaudet/foreman.git
-cd foreman
-node scripts/vendor-link.mjs
-pnpm install
-pnpm build
-```
-
-`node scripts/vendor-link.mjs` builds Dovetail from a pinned commit into `.vendor/`. It needs
-git and the network. `pnpm install` fails until `.vendor/` has the packages. Then add the
-packages to your app from their folders, for example with `pnpm add <path>/packages/ember`.
-[docs/gate.md](https://github.com/joegaudet/foreman/blob/main/docs/gate.md) has the steps for
-the Ruby and Python packages.
