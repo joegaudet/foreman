@@ -11,5 +11,6 @@
   "rubygems": [
     { "dir": "ruby/foreman-harness", "name": "foreman-harness" },
     { "dir": "ruby/foreman-rails", "name": "foreman-rails" }
-  ]
+  ],
+  "rubygemsOwner": "257293"
 }
