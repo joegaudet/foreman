@@ -63,7 +63,7 @@ A component task is done only when all of these items are true.
    or raw DOM queries. Unit tests of plain logic may use Vitest `expect`.
 3. Each guide sample, README sample and demo test uses the same harnesses and matchers.
 4. The component has Jig stories in `test-app/app/stories/<package>/`. The stories are live at
-   `joegaudet.com/foreman/stories/`, and the Jig homepage links to them.
+   `ember-workbench.dev/foreman/stories/`, and the Jig homepage links to them.
 5. The component uses Joinery components and tokens. Demos and stories use Joinery too.
 6. State changes go through a Switchyard machine. A component does not keep its own ad hoc
    status flags.
@@ -246,7 +246,7 @@ folder of `joegaudet/joegaudet.github.io` (branch `master`).
   `node scripts/workbench-footer/footer.mjs --from <site folder>`, add `workbench-footer.json`,
   and add Foreman to `family.json` in the site repo.
 - **Site.** The marketing site follows the layout, type and tokens of the other Workbench sites
-  (for example `joegaudet.com/ember-marquetry/` and `dovetail/docs/site`). It uses the
+  (for example `ember-workbench.dev/ember-marquetry/` and `dovetail/docs/site`). It uses the
   Workbench light and dark theme switch.
 - **Cards.** Add `ember-workbench/_src/foreman-card.html` and run
   `bash ember-workbench/_src/render-cards.sh`.
@@ -261,7 +261,7 @@ The last wave makes a branch `feat/joe/foreman` and a draft PR in each repo belo
 - `joegaudet/joegaudet.github.io`: the gem, `footer/family.json`, a Foreman card on the
   Workbench page (status "On the bench"), the homepage card, `_tests/tools.mjs`, the sitemap,
   the hero and share cards, and the Foreman plugin entry in the `workbench` CLI.
-- `joegaudet/jig`: a link from the Jig homepage to `joegaudet.com/foreman/stories/`.
+- `joegaudet/jig`: a link from the Jig homepage to `ember-workbench.dev/foreman/stories/`.
 
 These steps stay local for the maintainer, because they are on the maintainer's machine:
 add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` skill, and copy
