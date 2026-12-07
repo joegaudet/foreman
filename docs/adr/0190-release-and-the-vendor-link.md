@@ -60,3 +60,20 @@ Foreman cannot release before Dovetail. The temporary worktrees of `oss-release`
 `.vendor/`, so its own install fails while the vendor link exists. The check stops the run before
 that. The gems and `foreman-fastapi` are at version 0.0.0, and changesets does not change them.
 The maintainer sets their versions before the first release.
+
+## Step 2, 2026-12-06
+
+Dovetail 1.0.1 is on npm. Step 2 also needed these changes, and the list above did not name
+them:
+
+- `scripts/preflight.mjs` read `vendor-link.json` with no check. Its vendor-link check is
+  deleted.
+- The gemspecs asked for `dovetail ~> 0.0` and `dovetail-rails ~> 0.0`, because the pin was
+  version 0.0.0. The Dovetail gems are version 1.0.0, so the ranges are now `~> 1.0`.
+- Dovetail 1.0 subscribes to the ActionCable stream of a room itself, and acks a join only when
+  the stream is live. The `foreman-rails` test that drove the channel through `ChannelStub` got
+  an `internal` error. The test now uses real streams, as the channel spec of Dovetail does.
+- `pnpm-lock.yaml` takes `@dovetail-ts/*` 1.0.1 from npm. It also gets the new dependencies of
+  Dovetail 1.0, for example Tiptap and `lib0`.
+
+The step of `pages.yml` stays, as this ADR says. It runs only while `vendor-link.json` exists.

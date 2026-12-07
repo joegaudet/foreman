@@ -5,7 +5,6 @@ import { STEPS, stepsFrom } from './gate.mjs'
 
 // The commands that CI may run before the gate: they only install (docs/gate.md).
 const INSTALLS = [
-  'node scripts/vendor-link.mjs',
   'bundle install --gemfile ruby/foreman-harness/Gemfile',
   'bundle install --gemfile ruby/foreman-rails/Gemfile',
   "python -m pip install -e 'python/foreman-fastapi[test]'",
@@ -64,7 +63,7 @@ test('CI runs the gate and no other check', () => {
   assert.deepEqual(
     runs.filter(run => !/^pnpm (install|gate)/.test(run) && !INSTALLS.includes(run)),
     [],
-    'CI runs a command that is not the install, the vendor link or the gate',
+    'CI runs a command that is not the install or the gate',
   )
 })
 

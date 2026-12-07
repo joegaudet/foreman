@@ -4,10 +4,6 @@ source "https://rubygems.org"
 
 gemspec
 
-# Dovetail is not on rubygems.org yet. scripts/vendor-link.mjs fetches its pinned commit into
-# .vendor/src/dovetail (ADR 0050).
-gem "dovetail", path: "../../.vendor/src/dovetail/ruby/dovetail"
-
 group :development do
   gem "minitest", ">= 5.20"
   # The OpenTelemetry API and SDK, for the span tests (ADR 0134). The gem does not need them.

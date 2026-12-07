@@ -12,18 +12,6 @@ overrides:
   '@switchyard-ts/graph': 0.6.0
   '@switchyard-ts/test': 0.6.0
   '@switchyard-ts/harnessed': 0.6.0
-  '@dovetail-ts/protocol': file:./.vendor/dovetail/protocol
-  '@dovetail-ts/crdt': file:./.vendor/dovetail/crdt
-  '@dovetail-ts/core': file:./.vendor/dovetail/core
-  '@dovetail-ts/server': file:./.vendor/dovetail/server
-  '@dovetail-ts/transport-ws': file:./.vendor/dovetail/transport-ws
-  '@dovetail-ts/transport-sse': file:./.vendor/dovetail/transport-sse
-  '@dovetail-ts/warp-drive': file:./.vendor/dovetail/warp-drive
-  '@dovetail-ts/ember': file:./.vendor/dovetail/ember
-  '@dovetail-ts/notifications': file:./.vendor/dovetail/notifications
-  '@dovetail-ts/test-support': file:./.vendor/dovetail/test-support
-  '@dovetail-ts/crdt-yjs': file:./.vendor/dovetail/crdt-yjs
-  '@dovetail-ts/tiptap': file:./.vendor/dovetail/tiptap
 
 packageExtensionsChecksum: sha256-ar1TdysYi81PR7Qh/mHUMz/2UK11qCSawCkwnx+GO88=
 
@@ -55,29 +43,29 @@ importers:
         specifier: ^3.0.3
         version: 3.1.0
       '@dovetail-ts/core':
-        specifier: file:.vendor/dovetail/core
-        version: file:.vendor/dovetail/core(@real-enums/core@2.3.0)
+        specifier: ^1.0.0
+        version: 1.0.1(@real-enums/core@2.3.0)
       '@dovetail-ts/crdt':
-        specifier: file:.vendor/dovetail/crdt
-        version: file:.vendor/dovetail/crdt
+        specifier: ^1.0.0
+        version: 1.0.1
       '@dovetail-ts/protocol':
-        specifier: file:.vendor/dovetail/protocol
-        version: file:.vendor/dovetail/protocol
+        specifier: ^1.0.0
+        version: 1.0.1
       '@dovetail-ts/server':
-        specifier: file:.vendor/dovetail/server
-        version: file:.vendor/dovetail/server
+        specifier: ^1.0.0
+        version: 1.0.1
       '@dovetail-ts/test-support':
-        specifier: file:.vendor/dovetail/test-support
-        version: file:.vendor/dovetail/test-support(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(@testing-library/dom@10.4.2)(@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2))(esbuild@0.27.7)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1)))
+        specifier: ^1.0.0
+        version: 1.0.1(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(@testing-library/dom@10.4.2)(@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2))(esbuild@0.27.7)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1)))
       '@dovetail-ts/transport-sse':
-        specifier: file:.vendor/dovetail/transport-sse
-        version: file:.vendor/dovetail/transport-sse
+        specifier: ^1.0.0
+        version: 1.0.1
       '@dovetail-ts/transport-ws':
-        specifier: file:.vendor/dovetail/transport-ws
-        version: file:.vendor/dovetail/transport-ws
+        specifier: ^1.0.0
+        version: 1.0.1
       '@dovetail-ts/warp-drive':
-        specifier: file:.vendor/dovetail/warp-drive
-        version: file:.vendor/dovetail/warp-drive(@real-enums/core@2.3.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))
+        specifier: ^1.0.0
+        version: 1.0.1(@real-enums/core@2.3.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))
       '@electric-sql/pglite':
         specifier: ^0.6.1
         version: 0.6.1
@@ -571,11 +559,11 @@ importers:
   packages/cli:
     dependencies:
       '@dovetail-ts/core':
-        specifier: file:../../.vendor/dovetail/core
-        version: file:.vendor/dovetail/core(@real-enums/core@2.3.0)
+        specifier: ^1.0.0
+        version: 1.0.1(@real-enums/core@2.3.0)
       '@dovetail-ts/transport-sse':
-        specifier: file:../../.vendor/dovetail/transport-sse
-        version: file:.vendor/dovetail/transport-sse
+        specifier: ^1.0.0
+        version: 1.0.1
       '@foreman-ts/core':
         specifier: workspace:*
         version: link:../core
@@ -664,11 +652,11 @@ importers:
   packages/ember:
     dependencies:
       '@dovetail-ts/ember':
-        specifier: file:../../.vendor/dovetail/ember
-        version: file:.vendor/dovetail/ember(453477467da722d1456e8e6c502918df)
+        specifier: ^1.0.0
+        version: 1.0.1(453477467da722d1456e8e6c502918df)
       '@dovetail-ts/notifications':
-        specifier: file:../../.vendor/dovetail/notifications
-        version: file:.vendor/dovetail/notifications(@babel/core@7.29.17)(@glimmer/component@2.2.1)(@glint/template@1.11.1)(@real-enums/core@2.3.0)(@switchyard-ts/graph@0.6.0(@switchyard-ts/core@0.6.0(@real-enums/core@2.3.0)))(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))(ember-resources@7.1.0(@glimmer/component@2.2.1)(@glint/template@1.11.1))(ember-source@7.3.1(@glimmer/component@2.2.1))
+        specifier: ^1.0.0
+        version: 1.0.1(@babel/core@7.29.17)(@glimmer/component@2.2.1)(@glint/template@1.11.1)(@real-enums/core@2.3.0)(@switchyard-ts/graph@0.6.0(@switchyard-ts/core@0.6.0(@real-enums/core@2.3.0)))(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))(ember-resources@7.1.0(@glimmer/component@2.2.1)(@glint/template@1.11.1))(ember-source@7.3.1(@glimmer/component@2.2.1))
       '@ember-formwright/ember':
         specifier: ^1.3.0
         version: 1.3.0(@babel/core@7.29.17)(@glimmer/component@2.2.1)(ember-source@7.3.1(@glimmer/component@2.2.1))
@@ -1038,11 +1026,11 @@ importers:
   packages/server:
     dependencies:
       '@dovetail-ts/protocol':
-        specifier: file:../../.vendor/dovetail/protocol
-        version: file:.vendor/dovetail/protocol
+        specifier: ^1.0.0
+        version: 1.0.1
       '@dovetail-ts/server':
-        specifier: file:../../.vendor/dovetail/server
-        version: file:.vendor/dovetail/server
+        specifier: ^1.0.0
+        version: 1.0.1
       '@foreman-ts/core':
         specifier: workspace:*
         version: link:../core
@@ -1078,8 +1066,8 @@ importers:
         version: 8.23.1
     devDependencies:
       '@dovetail-ts/test-support':
-        specifier: file:../../.vendor/dovetail/test-support
-        version: file:.vendor/dovetail/test-support(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(@testing-library/dom@10.4.2)(@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2))(esbuild@0.27.7)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1)))
+        specifier: ^1.0.0
+        version: 1.0.1(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(@testing-library/dom@10.4.2)(@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2))(esbuild@0.27.7)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1)))
       '@foreman-ts/agent-acp':
         specifier: workspace:*
         version: link:../agent-acp
@@ -1253,11 +1241,11 @@ importers:
         specifier: ^7.29.7
         version: 7.29.17
       '@dovetail-ts/ember':
-        specifier: file:../.vendor/dovetail/ember
-        version: file:.vendor/dovetail/ember(453477467da722d1456e8e6c502918df)
+        specifier: ^1.0.0
+        version: 1.0.1(453477467da722d1456e8e6c502918df)
       '@dovetail-ts/notifications':
-        specifier: file:../.vendor/dovetail/notifications
-        version: file:.vendor/dovetail/notifications(@babel/core@7.29.17)(@glimmer/component@2.2.1)(@glint/template@1.11.1)(@real-enums/core@2.3.0)(@switchyard-ts/graph@0.6.0(@switchyard-ts/core@0.6.0(@real-enums/core@2.3.0)))(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))(ember-resources@7.1.0(@glimmer/component@2.2.1)(@glint/template@1.11.1))(ember-source@7.3.1(@glimmer/component@2.2.1))
+        specifier: ^1.0.0
+        version: 1.0.1(@babel/core@7.29.17)(@glimmer/component@2.2.1)(@glint/template@1.11.1)(@real-enums/core@2.3.0)(@switchyard-ts/graph@0.6.0(@switchyard-ts/core@0.6.0(@real-enums/core@2.3.0)))(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))(ember-resources@7.1.0(@glimmer/component@2.2.1)(@glint/template@1.11.1))(ember-source@7.3.1(@glimmer/component@2.2.1))
       '@ember-formwright/ember':
         specifier: ^1.3.0
         version: 1.3.0(@babel/core@7.29.17)(@glimmer/component@2.2.1)(ember-source@7.3.1(@glimmer/component@2.2.1))
@@ -2360,20 +2348,20 @@ packages:
     resolution: {integrity: sha512-Vd/9EVDiu6PPJt9yAh6roZP6El1xHrdvIVGjyBsHR0RYwNHgL7FJPyIIW4fANJNG6FtyZfvlRPpFI4ZM/lubvw==}
     engines: {node: '>=18'}
 
-  '@dovetail-ts/core@file:.vendor/dovetail/core':
-    resolution: {directory: .vendor/dovetail/core, type: directory}
+  '@dovetail-ts/core@1.0.1':
+    resolution: {integrity: sha512-ikCEWeFjirD7yFP+71GLIg2/LuPjoIoS3I5f9VX3Ej73OhYrPEC9xV1FVE63gbP8EK5qQld/RHUyMHiJeIegJA==}
     engines: {node: '>=22.12.0'}
 
-  '@dovetail-ts/crdt-yjs@file:.vendor/dovetail/crdt-yjs':
-    resolution: {directory: .vendor/dovetail/crdt-yjs, type: directory}
+  '@dovetail-ts/crdt-yjs@1.0.1':
+    resolution: {integrity: sha512-pnkME7AD/vkNFG/bgzq8P6uNWTNj3ht5nJkLvpBrD19ujS5L7Itt/f5lswzfrzdYNDfJkgzb6z5rDLKcYefKuA==}
     engines: {node: '>=22.12.0'}
 
-  '@dovetail-ts/crdt@file:.vendor/dovetail/crdt':
-    resolution: {directory: .vendor/dovetail/crdt, type: directory}
+  '@dovetail-ts/crdt@1.0.1':
+    resolution: {integrity: sha512-pBMcsM+ff5tQZpiFZI6sP9fs6g8b4+BUs36gjaLz/5Yg/+e7FozPqyLQcrSF1HI0Q82hkwBY67IG2rd264utKQ==}
     engines: {node: '>=22.12.0'}
 
-  '@dovetail-ts/ember@file:.vendor/dovetail/ember':
-    resolution: {directory: .vendor/dovetail/ember, type: directory}
+  '@dovetail-ts/ember@1.0.1':
+    resolution: {integrity: sha512-AdO50XqxyEruZytaQL1bpss4oxsnLO8euiXn8Auvd4xWt5HWTdUB6HWdfTEPa12nAyrHrOw3UKL+t/g0cubnpg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@glimmer/component': '>= 2.0.0'
@@ -2386,27 +2374,27 @@ packages:
       ember-source: '>= 6.12.0'
       yjs: ^13.6.33
 
-  '@dovetail-ts/notifications@file:.vendor/dovetail/notifications':
-    resolution: {directory: .vendor/dovetail/notifications, type: directory}
+  '@dovetail-ts/notifications@1.0.1':
+    resolution: {integrity: sha512-AXgeSLAaqsyZSEXnYrVNPSv4QppC4aPkDmWj8S66Wbgx+4MfGGF6dLalwmL05RcKznVvY0V0Xd10UCbNIsAygg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@glimmer/component': '>= 2.0.0'
       ember-source: '>= 6.12.0'
 
-  '@dovetail-ts/protocol@file:.vendor/dovetail/protocol':
-    resolution: {directory: .vendor/dovetail/protocol, type: directory}
+  '@dovetail-ts/protocol@1.0.1':
+    resolution: {integrity: sha512-+dcCTrzD8GlbuB8BHeN9FI6ZMReD3+aF4wzYHsi8HfnBIyxJQZtMhD4edJFYpt6qwfRO7QAYM88LoO6HEzl3LA==}
     engines: {node: '>=22.12.0'}
 
-  '@dovetail-ts/server@file:.vendor/dovetail/server':
-    resolution: {directory: .vendor/dovetail/server, type: directory}
+  '@dovetail-ts/server@1.0.1':
+    resolution: {integrity: sha512-NUMUTuToFmmHa5WZVBjkunvkYQOtrL33kNLhECmOESmOC4diLmrli38bmc7PjJhGiR/WM5fYmADvLQNbwfHd5g==}
     engines: {node: '>=22.12.0'}
 
-  '@dovetail-ts/test-support@file:.vendor/dovetail/test-support':
-    resolution: {directory: .vendor/dovetail/test-support, type: directory}
+  '@dovetail-ts/test-support@1.0.1':
+    resolution: {integrity: sha512-wO9Mpp+y/mZdLN994YmFZNwEMWltReUPuhXmN2fpJJtL/pskE8IVEPGdNRqot9xHn9KeOzZ9cI9GB8DPcYxsWA==}
     engines: {node: '>=22.12.0'}
 
-  '@dovetail-ts/tiptap@file:.vendor/dovetail/tiptap':
-    resolution: {directory: .vendor/dovetail/tiptap, type: directory}
+  '@dovetail-ts/tiptap@1.0.1':
+    resolution: {integrity: sha512-9ad5+I0tdZUiJLiOH0HkWgImrg/DzN1RSFMJEQHRx2Woz/GFzpgsN5GGMhX0q2hHTMgZeGxTN+BOiyK6+Zy6gg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@dovetail-ts/crdt-loro': 1.0.1
@@ -2437,16 +2425,16 @@ packages:
       yjs:
         optional: true
 
-  '@dovetail-ts/transport-sse@file:.vendor/dovetail/transport-sse':
-    resolution: {directory: .vendor/dovetail/transport-sse, type: directory}
+  '@dovetail-ts/transport-sse@1.0.1':
+    resolution: {integrity: sha512-uxctoLVerFkTv/KZ2lkYcvgBw7em8ipOqfNpIOe2LIVE9qjXRRePhSGVkBZfQ5bo0o6UXU/dteEFT9OyohEgbA==}
     engines: {node: '>=22.12.0'}
 
-  '@dovetail-ts/transport-ws@file:.vendor/dovetail/transport-ws':
-    resolution: {directory: .vendor/dovetail/transport-ws, type: directory}
+  '@dovetail-ts/transport-ws@1.0.1':
+    resolution: {integrity: sha512-ldXtH5Zmur5n5AtOJtxQrJ2GGbia4Vl5aKHYlwRBnyG70ayUS4DkxSCSS3xWLT10uB+8wfapQh+8ROxtv8tfbQ==}
     engines: {node: '>=22.12.0'}
 
-  '@dovetail-ts/warp-drive@file:.vendor/dovetail/warp-drive':
-    resolution: {directory: .vendor/dovetail/warp-drive, type: directory}
+  '@dovetail-ts/warp-drive@1.0.1':
+    resolution: {integrity: sha512-CXiwinYiQ68dwua1OujJU8dgjwdGyzB9ZsAwfbvmCSqdtEOsaI9yGVtYeqYUVZjJYH9dVBbUsbzDgPTFmB661g==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@warp-drive/core': ^5.8.0
@@ -3647,6 +3635,7 @@ packages:
   '@opentelemetry/sdk-trace-base@2.12.0':
     resolution: {integrity: sha512-JOERgZCxRM06FEJ5kEWxlSRChah6MmXDx3KwCruqEv/iEyLkTokCSemf2y1w8oIHtfrr8EVTpzebq/31vn2Cpg==}
     engines: {node: ^18.19.0 || >=20.6.0}
+    deprecated: Use @opentelemetry/sdk-trace package
     peerDependencies:
       '@opentelemetry/api': '>=1.3.0 <1.10.0'
 
@@ -10745,31 +10734,31 @@ snapshots:
 
   '@csstools/css-tokenizer@3.0.4': {}
 
-  '@dovetail-ts/core@file:.vendor/dovetail/core(@real-enums/core@2.3.0)':
+  '@dovetail-ts/core@1.0.1(@real-enums/core@2.3.0)':
     dependencies:
-      '@dovetail-ts/crdt': file:.vendor/dovetail/crdt
-      '@dovetail-ts/protocol': file:.vendor/dovetail/protocol
+      '@dovetail-ts/crdt': 1.0.1
+      '@dovetail-ts/protocol': 1.0.1
       '@switchyard-ts/core': 0.6.0(@real-enums/core@2.3.0)
       idb: 8.0.4
     transitivePeerDependencies:
       - '@real-enums/core'
 
-  '@dovetail-ts/crdt-yjs@file:.vendor/dovetail/crdt-yjs':
+  '@dovetail-ts/crdt-yjs@1.0.1':
     dependencies:
-      '@dovetail-ts/crdt': file:.vendor/dovetail/crdt
+      '@dovetail-ts/crdt': 1.0.1
       y-protocols: 1.0.7(yjs@13.6.33)
       yjs: 13.6.33
 
-  '@dovetail-ts/crdt@file:.vendor/dovetail/crdt': {}
+  '@dovetail-ts/crdt@1.0.1': {}
 
-  '@dovetail-ts/ember@file:.vendor/dovetail/ember(453477467da722d1456e8e6c502918df)':
+  '@dovetail-ts/ember@1.0.1(453477467da722d1456e8e6c502918df)':
     dependencies:
-      '@dovetail-ts/core': file:.vendor/dovetail/core(@real-enums/core@2.3.0)
-      '@dovetail-ts/crdt': file:.vendor/dovetail/crdt
-      '@dovetail-ts/crdt-yjs': file:.vendor/dovetail/crdt-yjs
-      '@dovetail-ts/protocol': file:.vendor/dovetail/protocol
-      '@dovetail-ts/tiptap': file:.vendor/dovetail/tiptap(@dovetail-ts/crdt-yjs@file:.vendor/dovetail/crdt-yjs)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/extension-collaboration-caret@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)))(@tiptap/extension-collaboration@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33)
-      '@dovetail-ts/warp-drive': file:.vendor/dovetail/warp-drive(@real-enums/core@2.3.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))
+      '@dovetail-ts/core': 1.0.1(@real-enums/core@2.3.0)
+      '@dovetail-ts/crdt': 1.0.1
+      '@dovetail-ts/crdt-yjs': 1.0.1
+      '@dovetail-ts/protocol': 1.0.1
+      '@dovetail-ts/tiptap': 1.0.1(@dovetail-ts/crdt-yjs@1.0.1)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/extension-collaboration-caret@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)))(@tiptap/extension-collaboration@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33)
+      '@dovetail-ts/warp-drive': 1.0.1(@real-enums/core@2.3.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))
       '@ember-joinery/ember': 1.1.0(@babel/core@7.29.17)(@glimmer/component@2.2.1)(@glint/template@1.11.1)(@switchyard-ts/graph@0.6.0(@switchyard-ts/core@0.6.0(@real-enums/core@2.3.0)))(ember-resources@7.1.0(@glimmer/component@2.2.1)(@glint/template@1.11.1))(ember-source@7.3.1(@glimmer/component@2.2.1))
       '@ember/test-waiters': 4.1.2
       '@embroider/addon-shim': 1.11.0
@@ -10796,11 +10785,11 @@ snapshots:
       - loro-prosemirror
       - supports-color
 
-  '@dovetail-ts/notifications@file:.vendor/dovetail/notifications(@babel/core@7.29.17)(@glimmer/component@2.2.1)(@glint/template@1.11.1)(@real-enums/core@2.3.0)(@switchyard-ts/graph@0.6.0(@switchyard-ts/core@0.6.0(@real-enums/core@2.3.0)))(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))(ember-resources@7.1.0(@glimmer/component@2.2.1)(@glint/template@1.11.1))(ember-source@7.3.1(@glimmer/component@2.2.1))':
+  '@dovetail-ts/notifications@1.0.1(@babel/core@7.29.17)(@glimmer/component@2.2.1)(@glint/template@1.11.1)(@real-enums/core@2.3.0)(@switchyard-ts/graph@0.6.0(@switchyard-ts/core@0.6.0(@real-enums/core@2.3.0)))(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))(ember-resources@7.1.0(@glimmer/component@2.2.1)(@glint/template@1.11.1))(ember-source@7.3.1(@glimmer/component@2.2.1))':
     dependencies:
-      '@dovetail-ts/core': file:.vendor/dovetail/core(@real-enums/core@2.3.0)
-      '@dovetail-ts/protocol': file:.vendor/dovetail/protocol
-      '@dovetail-ts/warp-drive': file:.vendor/dovetail/warp-drive(@real-enums/core@2.3.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))
+      '@dovetail-ts/core': 1.0.1(@real-enums/core@2.3.0)
+      '@dovetail-ts/protocol': 1.0.1
+      '@dovetail-ts/warp-drive': 1.0.1(@real-enums/core@2.3.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))
       '@ember-joinery/ember': 1.1.0(@babel/core@7.29.17)(@glimmer/component@2.2.1)(@glint/template@1.11.1)(@switchyard-ts/graph@0.6.0(@switchyard-ts/core@0.6.0(@real-enums/core@2.3.0)))(ember-resources@7.1.0(@glimmer/component@2.2.1)(@glint/template@1.11.1))(ember-source@7.3.1(@glimmer/component@2.2.1))
       '@embroider/addon-shim': 1.11.0
       '@glimmer/component': 2.2.1
@@ -10815,11 +10804,11 @@ snapshots:
       - ember-resources
       - supports-color
 
-  '@dovetail-ts/protocol@file:.vendor/dovetail/protocol': {}
+  '@dovetail-ts/protocol@1.0.1': {}
 
-  '@dovetail-ts/server@file:.vendor/dovetail/server':
+  '@dovetail-ts/server@1.0.1':
     dependencies:
-      '@dovetail-ts/protocol': file:.vendor/dovetail/protocol
+      '@dovetail-ts/protocol': 1.0.1
       '@hono/node-server': 2.1.11(hono@4.13.23)
       hono: 4.13.23
       ws: 8.23.1
@@ -10827,9 +10816,9 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@dovetail-ts/test-support@file:.vendor/dovetail/test-support(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(@testing-library/dom@10.4.2)(@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2))(esbuild@0.27.7)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1)))':
+  '@dovetail-ts/test-support@1.0.1(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(@testing-library/dom@10.4.2)(@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2))(esbuild@0.27.7)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1)))':
     dependencies:
-      '@dovetail-ts/protocol': file:.vendor/dovetail/protocol
+      '@dovetail-ts/protocol': 1.0.1
       '@harnessed-ts/core': 0.10.0(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(esbuild@0.27.7)(typescript@6.0.3)
       '@harnessed-ts/dom': 0.10.0(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(@testing-library/dom@10.4.2)(@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2))(esbuild@0.27.7)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(terser@5.51.4)(yaml@2.9.1)))
       '@harnessed-ts/should': 0.10.0(@babel/core@7.29.17)(@babel/plugin-proposal-decorators@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-class-static-block@7.29.17(@babel/core@7.29.17))(@babel/plugin-transform-typescript@7.29.17(@babel/core@7.29.17))(esbuild@0.27.7)(typescript@6.0.3)
@@ -10849,31 +10838,31 @@ snapshots:
       - typescript
       - vitest
 
-  '@dovetail-ts/tiptap@file:.vendor/dovetail/tiptap(@dovetail-ts/crdt-yjs@file:.vendor/dovetail/crdt-yjs)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/extension-collaboration-caret@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)))(@tiptap/extension-collaboration@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33)':
+  '@dovetail-ts/tiptap@1.0.1(@dovetail-ts/crdt-yjs@1.0.1)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/extension-collaboration-caret@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)))(@tiptap/extension-collaboration@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33)':
     dependencies:
-      '@dovetail-ts/crdt': file:.vendor/dovetail/crdt
+      '@dovetail-ts/crdt': 1.0.1
       '@tiptap/core': 3.35.1(@tiptap/pm@3.35.1)
       '@tiptap/pm': 3.35.1
     optionalDependencies:
-      '@dovetail-ts/crdt-yjs': file:.vendor/dovetail/crdt-yjs
+      '@dovetail-ts/crdt-yjs': 1.0.1
       '@tiptap/extension-collaboration': 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(yjs@13.6.33)
       '@tiptap/extension-collaboration-caret': 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/y-tiptap@3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))
       '@tiptap/y-tiptap': 3.3.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.1)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
       yjs: 13.6.33
 
-  '@dovetail-ts/transport-sse@file:.vendor/dovetail/transport-sse':
+  '@dovetail-ts/transport-sse@1.0.1':
     dependencies:
-      '@dovetail-ts/protocol': file:.vendor/dovetail/protocol
+      '@dovetail-ts/protocol': 1.0.1
       '@ember-marquetry/sse': 1.0.0
 
-  '@dovetail-ts/transport-ws@file:.vendor/dovetail/transport-ws':
+  '@dovetail-ts/transport-ws@1.0.1':
     dependencies:
-      '@dovetail-ts/protocol': file:.vendor/dovetail/protocol
+      '@dovetail-ts/protocol': 1.0.1
 
-  '@dovetail-ts/warp-drive@file:.vendor/dovetail/warp-drive(@real-enums/core@2.3.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))':
+  '@dovetail-ts/warp-drive@1.0.1(@real-enums/core@2.3.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))':
     dependencies:
-      '@dovetail-ts/core': file:.vendor/dovetail/core(@real-enums/core@2.3.0)
-      '@dovetail-ts/protocol': file:.vendor/dovetail/protocol
+      '@dovetail-ts/core': 1.0.1(@real-enums/core@2.3.0)
+      '@dovetail-ts/protocol': 1.0.1
       '@millwork-ts/core': 1.1.0
       '@millwork-ts/warp-drive': 1.1.0(@millwork-ts/core@1.1.0)(@warp-drive/core@5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1))
       '@warp-drive/core': 5.9.1(@babel/core@7.29.17)(@glint/template@1.11.1)

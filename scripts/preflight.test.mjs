@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CHECKS, evaluate, findChrome, readVersion, report } from './preflight.mjs'
 
-test('it checks Node, pnpm, Ruby, Python, Chrome, Docker and the vendor link', () => {
+test('it checks Node, pnpm, Ruby, Python, Chrome and Docker', () => {
+  // Dovetail is on npm and RubyGems.org, so there is no vendor link to check (ADR 0190).
   assert.deepEqual(
     CHECKS.map(check => check.name),
-    ['Node', 'pnpm', 'Ruby', 'Python', 'Chrome', 'Docker', 'Vendor link'],
+    ['Node', 'pnpm', 'Ruby', 'Python', 'Chrome', 'Docker'],
   )
   assert.deepEqual(
     CHECKS.filter(check => !check.required).map(check => check.name),

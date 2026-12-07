@@ -18,22 +18,6 @@ overrides:
   '@switchyard-ts/graph': 0.6.0
   '@switchyard-ts/test': 0.6.0
   '@switchyard-ts/harnessed': 0.6.0
-  # The vendor link (scripts/vendor-link.mjs, vendor-link.json): Dovetail is not on npm yet, so
-  # these packages come from a pinned commit, built into .vendor/. Run
-  # `node scripts/vendor-link.mjs` before `pnpm install`. Delete these lines when Dovetail is
-  # on npm.
-  '@dovetail-ts/protocol': file:./.vendor/dovetail/protocol
-  '@dovetail-ts/crdt': file:./.vendor/dovetail/crdt
-  '@dovetail-ts/core': file:./.vendor/dovetail/core
-  '@dovetail-ts/server': file:./.vendor/dovetail/server
-  '@dovetail-ts/transport-ws': file:./.vendor/dovetail/transport-ws
-  '@dovetail-ts/transport-sse': file:./.vendor/dovetail/transport-sse
-  '@dovetail-ts/warp-drive': file:./.vendor/dovetail/warp-drive
-  '@dovetail-ts/ember': file:./.vendor/dovetail/ember
-  '@dovetail-ts/notifications': file:./.vendor/dovetail/notifications
-  '@dovetail-ts/test-support': file:./.vendor/dovetail/test-support
-  '@dovetail-ts/crdt-yjs': file:./.vendor/dovetail/crdt-yjs
-  '@dovetail-ts/tiptap': file:./.vendor/dovetail/tiptap
 
 # ember-repl (a Kolay dependency, used by docs-app) is a v2 addon with no addon-main file,
 # which the classic-compat build requires. The patch adds the standard shim.
