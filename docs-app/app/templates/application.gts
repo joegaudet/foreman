@@ -31,7 +31,7 @@ export default class Application extends Component {
           <span class='guide-tag'>Guide</span>
         </a>
         <nav aria-label='Site'>
-          <a href={{SITE}}>Home</a>
+          <a class='wide-only' href={{SITE}}>Home</a>
           <a href='{{SITE}}stories/'>Stories</a>
           <a href='https://github.com/joegaudet/foreman'>GitHub</a>
         </nav>
