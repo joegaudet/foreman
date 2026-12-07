@@ -8,6 +8,8 @@ maintainer's agreement, and record the change in the plan and in an ADR.
 Every agent reads [docs/agents.md](docs/agents.md) first. The cloud coordinator also reads
 [docs/remote.md](docs/remote.md).
 
+Read https://ember-workbench.dev/BRAND.md before a change to the site, the guide or a demo.
+
 ## The gate
 
 Use Node 24.
