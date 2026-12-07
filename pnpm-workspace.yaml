@@ -2,6 +2,7 @@ packages:
   - 'packages/*'
   - 'test-app'
   - 'docs-app'
+  - 'examples/*'
 
 # The packages that may run an install script. Each other install script is not run.
 onlyBuiltDependencies:
