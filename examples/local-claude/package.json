@@ -1,0 +1,20 @@
+{
+  "name": "@foreman-ts/example-local-claude",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A Foreman dev server with the local Claude Code and its claude.ai login, so the turns use a Pro or Max plan and not API credits.",
+  "type": "module",
+  "scripts": {
+    "server": "foreman dev --port 4000 --module foreman.server.ts -f foreman.config.ts",
+    "chat": "foreman chat --agent Claude",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@foreman-ts/agent-sdk": "workspace:*",
+    "@foreman-ts/cli": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "typescript": "^6.0.3"
+  }
+}
