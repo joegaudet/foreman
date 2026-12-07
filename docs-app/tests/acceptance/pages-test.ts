@@ -44,4 +44,10 @@ module('Acceptance | guide pages', function (hooks) {
     const title = await pageTitle()
     await title.text.should.equal('Introduction')
   })
+
+  test('a code block of the prose has a copy button (BRAND.md section 12)', async function () {
+    await visit('/getting-started/installation.md')
+    await pageTitle()
+    await ForemanHarness.at(ember(), role('button', { name: 'Copy' })).should.not.be.absent()
+  })
 })
