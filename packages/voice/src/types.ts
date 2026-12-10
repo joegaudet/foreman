@@ -9,6 +9,11 @@ export interface Transcript {
   text: string
   /** False for a partial result, which a later result replaces. */
   final: boolean
+  /**
+   * True when a pause ended this text and the microphone stays open (`endOnSilence` of
+   * `clipSpeechToText`). The voice session sends it to `onTranscript` and keeps listening.
+   */
+  utterance?: boolean
 }
 
 export interface ListenOptions {

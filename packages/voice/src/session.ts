@@ -139,6 +139,9 @@ export class VoiceSession {
         if (generation !== this.#generation) return session.cancel()
         this.#listening = session
         if (this.#options.onPartial) session.onTranscript(this.#options.onPartial)
+        session.onTranscript(({ text, utterance }) => {
+          if (utterance && generation === this.#generation) void this.#utterance(text, generation)
+        })
       } catch (error) {
         if (generation === this.#generation) this.#fail(error)
       } finally {
@@ -170,6 +173,18 @@ export class VoiceSession {
     } catch (error) {
       if (generation === this.#generation) this.#fail(error)
       return null
+    }
+  }
+
+  /**
+   * A pause ended a text and the microphone stays open: gives the text to `onTranscript`. The
+   * machine stays `listening`, so the session does not speak a reply here.
+   */
+  async #utterance(text: string, generation: number): Promise<void> {
+    try {
+      await this.#options.onTranscript?.(text)
+    } catch (error) {
+      if (generation === this.#generation) this.#fail(error)
     }
   }
 
