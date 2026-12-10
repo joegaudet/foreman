@@ -1,0 +1,40 @@
+{
+  "id": "session-read-only",
+  "title": "The server refuses a change to a read-only attribute",
+  "covers": ["resources", "errors"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict",
+              "state": "closed"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 422,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "errors": [
+            {
+              "status": "422",
+              "code": "invalid",
+              "title": "$string",
+              "source": {
+                "pointer": "/data/attributes/state"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

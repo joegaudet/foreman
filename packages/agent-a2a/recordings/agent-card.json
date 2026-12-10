@@ -1,0 +1,25 @@
+{
+  "name": "Remote agent",
+  "description": "A remote A2A agent for the tests.",
+  "supportedInterfaces": [
+    {
+      "url": "https://agent.test/a2a",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "version": "1.0.0",
+  "capabilities": {
+    "streaming": true
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "chat",
+      "name": "Chat",
+      "description": "Answers questions.",
+      "tags": ["chat"]
+    }
+  ]
+}

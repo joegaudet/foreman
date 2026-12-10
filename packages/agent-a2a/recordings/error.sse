@@ -1,0 +1,6 @@
+data: {"jsonrpc":"2.0","id":1,"result":{"task":{"id":"task-1","contextId":"ctx-1","status":{"state":"TASK_STATE_SUBMITTED"}}}}
+
+data: {"jsonrpc":"2.0","id":1,"result":{"artifactUpdate":{"taskId":"task-1","contextId":"ctx-1","artifact":{"artifactId":"answer","name":"answer","parts":[{"text":"Part of "}]},"append":false,"lastChunk":false}}}
+
+data: {"jsonrpc":"2.0","id":1,"result":{"statusUpdate":{"taskId":"task-1","contextId":"ctx-1","status":{"state":"TASK_STATE_FAILED","message":{"messageId":"m-s","contextId":"ctx-1","taskId":"task-1","role":"ROLE_AGENT","parts":[{"text":"The remote agent failed."}]}}}}}
+

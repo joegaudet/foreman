@@ -1,0 +1,2 @@
+data: {"jsonrpc":"2.0","id":1,"result":{"message":{"messageId":"m-1","contextId":"ctx-1","role":"ROLE_AGENT","parts":[{"text":"Your name is Ada."}]}}}
+

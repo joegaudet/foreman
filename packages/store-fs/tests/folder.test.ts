@@ -1,0 +1,89 @@
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { InvalidSkillError } from '@foreman-ts/skills'
+import { skillStoreContract } from '@foreman-ts/skills/contract'
+import { folderSkillStore, readSkillFolder, writeSkillFolder } from '../src/index.ts'
+import { removeDir, tempDir } from './helpers.ts'
+
+const dirs: string[] = []
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map(removeDir))
+})
+async function fresh() {
+  const dir = await tempDir('folder')
+  dirs.push(dir)
+  return dir
+}
+
+describe('folderSkillStore', () => {
+  for (const c of skillStoreContract({
+    writable: true,
+    versions: false,
+    async create(seed) {
+      const store = folderSkillStore({ dir: await fresh() })
+      for (const skill of seed) await store.put(skill)
+      return store
+    },
+  })) {
+    it(c.name, c.run)
+  }
+
+  it('writes each skill as a folder with SKILL.md and its files', async () => {
+    const dir = await fresh()
+    const store = folderSkillStore({ dir })
+    await store.put({
+      name: 'pdf',
+      description: 'PDF.',
+      body: 'Body.\n',
+      files: { 'scripts/run.sh': 'echo\n' },
+    })
+    expect(await readFile(join(dir, 'pdf', 'SKILL.md'), 'utf8')).toBe(
+      '---\nname: pdf\ndescription: PDF.\n---\n\nBody.\n',
+    )
+    expect(await readFile(join(dir, 'pdf', 'scripts', 'run.sh'), 'utf8')).toBe('echo\n')
+  })
+
+  it('reads a skill folder that a person wrote, and ignores folders with no SKILL.md', async () => {
+    const dir = await fresh()
+    await mkdir(join(dir, 'hello', 'refs'), { recursive: true })
+    await mkdir(join(dir, 'not-a-skill'))
+    await writeFile(join(dir, 'README.md'), 'A file at the root.')
+    await writeFile(
+      join(dir, 'hello', 'SKILL.md'),
+      '---\nname: hello\ndescription: Hi.\n---\nHi.\n',
+    )
+    await writeFile(join(dir, 'hello', 'refs', 'a.md'), 'A')
+    const store = folderSkillStore({ dir })
+    expect((await store.list()).map(item => item.name)).toEqual(['hello'])
+    expect((await store.get('hello'))?.skill).toEqual({
+      name: 'hello',
+      description: 'Hi.',
+      body: 'Hi.\n',
+      files: { 'refs/a.md': 'A' },
+    })
+  })
+
+  it('refuses a SKILL.md with a name that is not the name of its folder', async () => {
+    const dir = await fresh()
+    await mkdir(join(dir, 'one'))
+    await writeFile(join(dir, 'one', 'SKILL.md'), '---\nname: two\ndescription: D.\n---\n')
+    await expect(folderSkillStore({ dir }).get('one')).rejects.toThrow(InvalidSkillError)
+    await expect(folderSkillStore({ dir }).list()).rejects.toThrow(InvalidSkillError)
+  })
+
+  it('makes the folder when it does not exist', async () => {
+    const dir = join(await fresh(), 'deep', 'skills')
+    const store = folderSkillStore({ dir })
+    expect(await store.list()).toEqual([])
+    await store.put({ name: 'a', description: 'A.', body: '' })
+    expect(await readdir(dir)).toEqual(['a'])
+  })
+
+  it('reads and writes one skill folder', async () => {
+    const dir = join(await fresh(), 'x')
+    const skill = { name: 'x', description: 'X.', body: 'B', files: { 'a/b.txt': 'AB' } }
+    await writeSkillFolder(dir, skill)
+    expect(await readSkillFolder(dir)).toEqual(skill)
+  })
+})

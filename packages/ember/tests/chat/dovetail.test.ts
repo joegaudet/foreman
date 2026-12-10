@@ -1,0 +1,417 @@
+import { describe, expect, it } from 'vitest'
+import { ForemanFeed } from '../../src/chat/dovetail.ts'
+import type { FeedOp, SyncClientLike, SyncStateLike } from '../../src/chat/dovetail.ts'
+import type { ChatSink } from '../../src/chat/connection.ts'
+
+/** A sink that keeps what the feed gives to one session. */
+function recorder() {
+  const got = { events: [] as unknown[], resources: [] as unknown[], online: [] as boolean[] }
+  const sink: ChatSink = {
+    event: raw => got.events.push(raw),
+    resource: raw => got.resources.push(raw),
+    online: open => got.online.push(open),
+  }
+  return { got, sink }
+}
+
+/** A fake of the parts of a Dovetail SyncClient that the feed uses. */
+interface FakeClient extends SyncClientLike {
+  state: SyncStateLike
+  rooms: string[]
+  writes: { room: string; op: FeedOp }[]
+  change(state: SyncStateLike): void
+}
+
+function fakeClient(): FakeClient {
+  const listeners = new Set<(state: SyncStateLike) => void>()
+  const client: FakeClient = {
+    state: { online: true, connection: 'open' },
+    rooms: [],
+    writes: [],
+    onChange(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    subscribe(room) {
+      client.rooms.push(room)
+      return () => {
+        client.rooms = client.rooms.filter(other => other !== room)
+      }
+    },
+    async write(room, op) {
+      client.writes.push({ room, op })
+      return `w${client.writes.length}`
+    },
+    change(state) {
+      client.state = state
+      for (const listener of listeners) listener(state)
+    },
+  }
+  return client
+}
+
+/** A fetch that answers each request with a JSON:API resource, and keeps the requests. */
+function fakeFetch(status = 201) {
+  const requests: { method: string; url: string; body: unknown; headers: Headers }[] = []
+  let n = 0
+  const fetch = async (url: string, init: RequestInit = {}) => {
+    const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null
+    requests.push({ method: init.method ?? 'GET', url, body, headers: new Headers(init.headers) })
+    n += 1
+    if (status >= 400) {
+      return new Response(JSON.stringify({ errors: [{ status: String(status), detail: 'No.' }] }), {
+        status,
+      })
+    }
+    const type = url.split('/').at(-1)?.replace(/s$/, '') ?? 'x'
+    return new Response(JSON.stringify({ data: { type, id: `${type}-${n}`, attributes: {} } }), {
+      status,
+    })
+  }
+  return { fetch, requests }
+}
+
+const upsert = (data: unknown, included: unknown[] = []): FeedOp => ({
+  op: 'upsert',
+  document: { data, included },
+})
+
+describe('ForemanFeed.sink', () => {
+  it('gives the events of the feed to the session of the event, and each op to the inner sink', () => {
+    const feed = new ForemanFeed()
+    const inner: FeedOp[] = []
+    const sink = feed.sink({ apply: (op: FeedOp) => inner.push(op) })
+    const a = recorder()
+    const b = recorder()
+    feed.attach('s1', a.sink)
+    feed.attach('s2', b.sink)
+    const event = {
+      v: 1,
+      session: 's1',
+      seq: 0,
+      at: 'x',
+      type: 'presence',
+      members: [],
+      holder: null,
+    }
+    const op = upsert({ type: 'foreman-event', id: 's1:0', attributes: { event } })
+    sink.apply(op)
+    expect(a.got.events).toEqual([event])
+    expect(b.got.events).toEqual([])
+    expect(inner).toEqual([op])
+  })
+
+  it('gives each resource to the session of its turn, and waits for a turn that it does not know', () => {
+    const feed = new ForemanFeed()
+    const sink = feed.sink()
+    const a = recorder()
+    feed.attach('s1', a.sink)
+    const message = {
+      type: 'message',
+      id: 'm1',
+      attributes: { role: 'user', parts: [] },
+      relationships: { turn: { data: { type: 'turn', id: 't1' } } },
+    }
+    sink.apply(upsert(message))
+    expect(a.got.resources).toEqual([])
+    const turn = {
+      type: 'turn',
+      id: 't1',
+      attributes: { author: 'user', authorId: 'ana' },
+      relationships: { session: { data: { type: 'session', id: 's1' } } },
+    }
+    sink.apply(upsert([turn], [{ type: 'session', id: 's1', attributes: { mode: 'strict' } }]))
+    expect(a.got.resources.map(r => (r as { type: string }).type)).toEqual([
+      'turn',
+      'message',
+      'session',
+    ])
+  })
+
+  it('keeps the properties of the inner sink', () => {
+    const feed = new ForemanFeed()
+    const inner = { apply: (_op: FeedOp) => undefined, peek: () => 'cached' }
+    expect(feed.sink(inner).peek()).toBe('cached')
+  })
+})
+
+describe('ForemanFeed.connection', () => {
+  it('joins the room of the session and reports the connection state', () => {
+    const feed = new ForemanFeed()
+    const client = fakeClient()
+    const { fetch } = fakeFetch()
+    const connection = feed.connection({ session: 's1', user: 'ana', client, fetch })
+    const a = recorder()
+    const stop = connection.connect(a.sink)
+    expect(client.rooms).toEqual(['session:s1'])
+    client.change({ online: false, connection: 'offline' })
+    client.change({ online: true, connection: 'open' })
+    expect(a.got.online).toEqual([true, false, true])
+    stop()
+    expect(client.rooms).toEqual([])
+  })
+
+  it('sends a message as a user turn, its message and an agent turn (ADR 0027)', async () => {
+    const feed = new ForemanFeed()
+    const { fetch, requests } = fakeFetch()
+    const connection = feed.connection({
+      session: 's1',
+      user: 'ana',
+      client: fakeClient(),
+      fetch,
+      baseUrl: 'https://api.example.com',
+      getToken: () => 'secret',
+    })
+    await connection.send({
+      type: 'message',
+      text: 'Hello',
+      parent: 't0',
+      agents: ['planner'],
+      attachments: [
+        { name: 'a.csv', mediaType: 'text/csv', url: 'https://files.example.com/a.csv' },
+      ],
+    })
+    expect(requests.map(r => `${r.method} ${r.url}`)).toEqual([
+      'POST https://api.example.com/foreman/turns',
+      'POST https://api.example.com/foreman/messages',
+      'POST https://api.example.com/foreman/turns',
+    ])
+    expect(requests[0]?.headers.get('authorization')).toBe('Bearer secret')
+    expect(requests[0]?.headers.get('content-type')).toBe('application/vnd.api+json')
+    expect(requests[0]?.body).toEqual({
+      data: {
+        type: 'turn',
+        attributes: { author: 'user', authorId: 'ana' },
+        relationships: {
+          session: { data: { type: 'session', id: 's1' } },
+          parent: { data: { type: 'turn', id: 't0' } },
+        },
+      },
+    })
+    expect(requests[1]?.body).toEqual({
+      data: {
+        type: 'message',
+        attributes: {
+          role: 'user',
+          parts: [
+            { type: 'text', text: 'Hello' },
+            {
+              type: 'file',
+              name: 'a.csv',
+              mediaType: 'text/csv',
+              url: 'https://files.example.com/a.csv',
+            },
+          ],
+        },
+        relationships: { turn: { data: { type: 'turn', id: 'turn-1' } } },
+      },
+    })
+    expect(requests[2]?.body).toEqual({
+      data: {
+        type: 'turn',
+        attributes: { author: 'agent', authorId: 'planner' },
+        relationships: {
+          session: { data: { type: 'session', id: 's1' } },
+          parent: { data: { type: 'turn', id: 'turn-1' } },
+        },
+      },
+    })
+  })
+
+  it('regenerates, answers and changes the mode over HTTP', async () => {
+    const feed = new ForemanFeed()
+    const { fetch, requests } = fakeFetch(200)
+    const connection = feed.connection({ session: 's1', user: 'ana', client: fakeClient(), fetch })
+    await connection.send({ type: 'regenerate', turn: 'a1', parent: 'u1', agent: 'coder' })
+    await connection.send({ type: 'answer', approval: 'p1', answer: 'approve' })
+    await connection.send({ type: 'mode', mode: 'handoff' })
+    expect(requests.map(r => `${r.method} ${r.url}`)).toEqual([
+      'POST /foreman/turns',
+      'PATCH /foreman/approvals/p1',
+      'PATCH /foreman/sessions/s1',
+    ])
+    expect(requests[1]?.body).toEqual({
+      data: { type: 'approval', id: 'p1', attributes: { answer: 'approve' } },
+    })
+    expect(requests[2]?.body).toEqual({
+      data: { type: 'session', id: 's1', attributes: { mode: 'handoff' } },
+    })
+  })
+
+  it('sends a tool result as a Dovetail write of a foreman-event (ADR 0026)', async () => {
+    const feed = new ForemanFeed()
+    const client = fakeClient()
+    const connection = feed.connection({
+      session: 's1',
+      user: 'ana',
+      client,
+      fetch: fakeFetch().fetch,
+    })
+    await connection.send({ type: 'tool-result', toolCall: 'c1', ok: true, result: { n: 1 } })
+    const write = client.writes[0]
+    expect(write?.room).toBe('session:s1')
+    expect(write?.op).toMatchObject({
+      op: 'upsert',
+      document: {
+        data: {
+          type: 'foreman-event',
+          attributes: {
+            event: {
+              v: 1,
+              session: 's1',
+              seq: 0,
+              type: 'tool.result',
+              toolCall: 'c1',
+              ok: true,
+              result: { n: 1 },
+            },
+          },
+        },
+      },
+    })
+  })
+
+  it('rejects with the detail of a JSON:API error', async () => {
+    const feed = new ForemanFeed()
+    const connection = feed.connection({
+      session: 's1',
+      user: 'ana',
+      client: fakeClient(),
+      fetch: fakeFetch(422).fetch,
+    })
+    await expect(connection.send({ type: 'mode', mode: 'strict' })).rejects.toThrow('No.')
+  })
+
+  it('stops the running agent turn with POST /foreman/turns/{id}/stop', async () => {
+    const feed = new ForemanFeed()
+    const { fetch, requests } = fakeFetch(200)
+    const connection = feed.connection({ session: 's1', user: 'ana', client: fakeClient(), fetch })
+    await connection.send({ type: 'stop', turn: 'a1' })
+    expect(requests.map(r => `${r.method} ${r.url}`)).toEqual(['POST /foreman/turns/a1/stop'])
+    expect(requests[0]?.body).toBe(null)
+    await expect(connection.send({ type: 'stop' })).rejects.toThrow(/No agent turn runs/)
+  })
+
+  it('sends a multi-agent turn with the agents in order and the mode', async () => {
+    const feed = new ForemanFeed()
+    const { fetch, requests } = fakeFetch()
+    const connection = feed.connection({ session: 's1', user: 'ana', client: fakeClient(), fetch })
+    await connection.send({
+      type: 'message',
+      text: 'Plan it',
+      parent: null,
+      agents: ['planner', 'coder'],
+      mode: 'round-robin',
+      attachments: [],
+    })
+    await connection.send({
+      type: 'edit',
+      turn: 'u1',
+      text: 'Plan it again',
+      parent: null,
+      agents: ['planner', 'coder'],
+      mode: 'round-robin',
+    })
+    const agentTurn = (n: number) => ({
+      data: {
+        type: 'turn',
+        attributes: { author: 'agent', authorId: 'planner', mode: 'round-robin' },
+        relationships: {
+          session: { data: { type: 'session', id: 's1' } },
+          parent: { data: { type: 'turn', id: `turn-${n}` } },
+          agents: {
+            data: [
+              { type: 'agent', id: 'planner' },
+              { type: 'agent', id: 'coder' },
+            ],
+          },
+        },
+      },
+    })
+    expect(requests[2]?.body).toEqual(agentTurn(1))
+    // The edit is a new user turn at the parent of the old one: a new branch (ADR 0003).
+    expect(requests[3]?.body).toMatchObject({
+      data: { attributes: { author: 'user' }, relationships: { parent: { data: null } } },
+    })
+    expect(requests[5]?.body).toEqual(agentTurn(4))
+  })
+
+  it('turns skills on and off for the session with a PATCH of session.skills', async () => {
+    const feed = new ForemanFeed()
+    const { fetch, requests } = fakeFetch(200)
+    const connection = feed.connection({ session: 's1', user: 'ana', client: fakeClient(), fetch })
+    await connection.send({
+      type: 'skill',
+      skill: 'sql',
+      enabled: true,
+      skills: { enabled: ['SQL helper'], disabled: ['Ember expert'] },
+    })
+    expect(requests.map(r => `${r.method} ${r.url}`)).toEqual(['PATCH /foreman/sessions/s1'])
+    expect(requests[0]?.body).toEqual({
+      data: {
+        type: 'session',
+        id: 's1',
+        attributes: { skills: { enabled: ['SQL helper'], disabled: ['Ember expert'] } },
+      },
+    })
+  })
+
+  it('uploads a file as an attachment, and sends the URL of the server in the file part', async () => {
+    const feed = new ForemanFeed()
+    const requests: { method: string; url: string; body: unknown; type: string | null }[] = []
+    const fetch = async (url: string, init: RequestInit = {}) => {
+      const type = new Headers(init.headers).get('content-type')
+      const body =
+        type === 'text/csv' ? await new Response(init.body).text() : JSON.parse(String(init.body))
+      requests.push({ method: init.method ?? 'GET', url, body, type })
+      const [, kind = 'x', id, content] =
+        /\/foreman\/(\w+?)s(?:\/([\w-]+))?(\/content)?$/.exec(url) ?? []
+      const attributes = content === undefined ? {} : { size: 3, url: '/files/at-1' }
+      return new Response(
+        JSON.stringify({ data: { type: kind, id: id ?? `${kind}-1`, attributes } }),
+        {
+          status: 201,
+        },
+      )
+    }
+    const connection = feed.connection({ session: 's1', user: 'ana', client: fakeClient(), fetch })
+    await connection.send({
+      type: 'message',
+      text: 'See the file',
+      parent: null,
+      agents: [],
+      attachments: [
+        {
+          name: 'a.csv',
+          mediaType: 'text/csv',
+          url: 'blob:local',
+          file: new Blob(['a,b'], { type: 'text/csv' }),
+        },
+      ],
+    })
+    expect(requests.map(r => `${r.method} ${r.url}`)).toEqual([
+      'POST /foreman/attachments',
+      'POST /foreman/attachments/attachment-1/content',
+      'POST /foreman/turns',
+      'POST /foreman/messages',
+    ])
+    expect(requests[0]?.body).toEqual({
+      data: {
+        type: 'attachment',
+        attributes: { name: 'a.csv', mediaType: 'text/csv' },
+        relationships: { session: { data: { type: 'session', id: 's1' } } },
+      },
+    })
+    expect(requests[1]).toMatchObject({ type: 'text/csv', body: 'a,b' })
+    expect(requests[3]?.body).toMatchObject({
+      data: {
+        attributes: {
+          parts: [
+            { type: 'text', text: 'See the file' },
+            { type: 'file', name: 'a.csv', mediaType: 'text/csv', url: '/files/at-1' },
+          ],
+        },
+      },
+    })
+  })
+})

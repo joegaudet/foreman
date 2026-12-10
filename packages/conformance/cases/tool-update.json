@@ -1,0 +1,70 @@
+{
+  "id": "tool-update",
+  "title": "A client changes the approval policy of a tool",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/tools",
+        "body": {
+          "data": {
+            "type": "tool",
+            "attributes": {
+              "name": "conformance_echo",
+              "description": "Gives back its input.",
+              "inputSchema": {
+                "type": "object"
+              },
+              "execution": "server",
+              "approval": "auto",
+              "webhookUrl": null
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "type": "tool",
+            "id": "$capture:tool",
+            "attributes": {
+              "approval": "auto"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/foreman/tools/${tool}",
+        "body": {
+          "data": {
+            "type": "tool",
+            "id": "${tool}",
+            "attributes": {
+              "approval": "ask"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "data": {
+            "id": "${tool}",
+            "attributes": {
+              "name": "conformance_echo",
+              "approval": "ask"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

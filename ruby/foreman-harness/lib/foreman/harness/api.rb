@@ -1,0 +1,473 @@
+# frozen_string_literal: true
+
+require "json"
+require "rack"
+
+module Foreman
+  module Harness
+    # The HTTP API of docs/protocol.md as a Rack app. Mount it at /foreman. Each request goes
+    # through these steps, in order: the version, the token, the rate limit, the media type, and
+    # the `authorize` hook (ADR 0027). The same rules as the Node server.
+    #
+    #   api = Foreman::Harness::Api.new(
+    #     resources: Foreman::Harness::Resources.new(store: my_store),
+    #     authenticate: ->(token) { User.find_by_token(token) },   # the principal, or nil
+    #     authorize: ->(principal, action, resource) { true }      # action: list read create update delete
+    #   )
+    class Api
+      NO_RUNNER = "This server has no agent runner."
+      # The routes below an item: POST /turns/{id}/stop and /attachments/{id}/content.
+      ITEM_ROUTES = [%w[turn stop], %w[attachment content]].freeze
+      # The largest attachment, in bytes.
+      MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+      # The largest page of a list (ADR 0132). A list with no `page[size]` has each resource.
+      MAX_PAGE_SIZE = 1000
+
+      # Hooks:
+      # - `authenticate(token)` gives the principal of a bearer token, or nil to refuse it.
+      # - `authorize(principal, action, resource)` gives true to allow the request. The resource
+      #   is { "type" => type } or { "type" => type, "id" => id }.
+      # - `run_turn(turn, session_id)` starts an agent turn. It replaces the built-in loop of
+      #   `runtime` (a Runtime, ADR 0130). With neither, an agent turn fails.
+      # - `on_answer(approval, approved)` gets each answer of an approval.
+      # - `on_error(error)` gets each error that the API does not send to the client.
+      # `bridge` (a Bridge) gets the machine event of an agent turn that fails. `tracer` is an
+      # OpenTelemetry tracer (see Telemetry): each request gets a server span, and each run of
+      # `run_turn` gets an `invoke_agent` span.
+      def initialize(resources:, authenticate:, authorize: ->(*) { true }, rate_limiter: RateLimiter.new,
+                     run_turn: nil, on_answer: nil, on_error: nil, bridge: nil, tracer: nil, runtime: nil,
+                     contents: MemoryContents.new, max_upload_bytes: MAX_UPLOAD_BYTES)
+        @resources = resources
+        @authenticate = authenticate
+        @authorize = authorize
+        @limiter = rate_limiter
+        @run_turn = run_turn
+        @on_answer = on_answer
+        @on_error = on_error
+        @bridge = bridge
+        @tracer = tracer
+        @runtime = runtime || Runtime.new(resources: resources, bridge: bridge)
+        @contents = contents
+        @max_upload_bytes = max_upload_bytes
+      end
+
+      def call(env)
+        path = env["PATH_INFO"].to_s
+        method = env["REQUEST_METHOD"]
+        route, type = route_of(path)
+        attributes = { "http.request.method" => method, "http.route" => route,
+                       "url.path" => "#{Protocol::API_BASE}#{path}" }
+        attributes["foreman.resource.type"] = type if type
+        Telemetry.span(@tracer, "#{method} #{route}", :server, attributes) do |span|
+          answer_request(env, method, path).tap { |response| Telemetry.end_http(span, response[0]) }
+        end
+      end
+
+      private
+
+      def answer_request(env, method, path)
+        if path == "/version" && method == "GET"
+          return answer(200, { "versions" => Protocol::SUPPORTED_VERSIONS }, "application/json; charset=utf-8")
+        end
+
+        handle(env, method, path)
+      rescue ResourceError => e
+        problem(e.code, e.message, e.pointer && { "pointer" => e.pointer })
+      rescue StandardError => e
+        @on_error&.call(e)
+        answer(500, { "errors" => [{ "status" => "500", "title" => "Internal error" }] })
+      end
+
+      # The route of a path below /foreman (/foreman/sessions/{id}) and its resource type.
+      def route_of(path)
+        return ["#{Protocol::API_BASE}#{path}", nil] if %w[/version /whoami].include?(path)
+
+        segments = path.split("/", -1).drop(1)
+        type = Resources.type_of_plural(segments[0].to_s)
+        if segments.length == 3 && ITEM_ROUTES.include?([type, segments[2]])
+          return ["#{Protocol::API_BASE}/#{segments[0]}/{id}/#{segments[2]}", type]
+        end
+        return ["#{Protocol::API_BASE}/*", nil] if type.nil? || segments.length > 2
+
+        item = segments.length == 2 && !segments[1].empty?
+        ["#{Protocol::API_BASE}/#{segments[0]}#{item ? '/{id}' : ''}", type]
+      end
+
+      def handle(env, method, path)
+        versions = Protocol.parse_version_header(env["HTTP_FOREMAN_VERSION"])
+        header = { "header" => Protocol::VERSION_HEADER }
+        return problem("bad-request", "#{Protocol::VERSION_HEADER} must be a list of versions.", header) if versions.nil?
+
+        version = Protocol.negotiate_version(versions)
+        unless version
+          return problem("unsupported-version",
+                         "This server supports the versions #{Protocol::SUPPORTED_VERSIONS.join(', ')}.", header)
+        end
+
+        token = bearer(env["HTTP_AUTHORIZATION"])
+        principal = token && @authenticate.call(token)
+        unless principal
+          detail = token.nil? ? "The request has no bearer token." : "The server refuses the token."
+          return problem("unauthenticated", detail, nil, "www-authenticate" => "Bearer")
+        end
+
+        segments = path.split("/", -1).drop(1)
+        type = Resources.type_of_plural(segments[0].to_s)
+        write = !%w[GET HEAD].include?(method)
+        scope = write && type && Resources.registry_kind?(type) ? :registry_write : :request
+        decision = @limiter.check(principal, scope)
+        unless decision[:ok]
+          return problem("rate-limited", "Too many requests.", nil, "retry-after" => decision[:retry_after].to_s)
+        end
+
+        # A stop has no body, and an upload has the media type of its file.
+        item_route = segments.length == 3 && ITEM_ROUTES.include?([type, segments[2]])
+        if %w[POST PATCH].include?(method) && !item_route && env["CONTENT_TYPE"].to_s.strip != Protocol::MEDIA_TYPE
+          return problem("unsupported-media-type", "The body must be #{Protocol::MEDIA_TYPE}.",
+                         { "header" => "Content-Type" })
+        end
+
+        status, headers, body = route(env, method, path, segments, type, principal)
+        [status, headers.merge("foreman-version" => version.to_s), body]
+      end
+
+      def route(env, method, path, segments, type, principal)
+        return whoami(principal) if path == "/whoami" && method == "GET"
+
+        id = segments.length >= 2 && !segments[1].empty? ? Rack::Utils.unescape_path(segments[1]) : nil
+        if segments.length == 3 && id
+          case [type, segments[2], method]
+          in ["turn", "stop", "POST"] then return stop(id, principal)
+          in ["attachment", "content", "POST"] then return upload(env, id, principal)
+          in ["attachment", "content", "GET"] then return download(id, principal)
+          in [String, String, "GET"] if Schema.relationships(type).key?(segments[2])
+            return related(type, id, segments[2], principal)
+          else return problem("not-found", "No route for #{method} #{Protocol::API_BASE}#{path}.")
+          end
+        end
+        case [type && segments.length <= 2 && (segments.length == 1 ? :collection : id && :item), method]
+        in [:collection, "GET"] then list(env, type, principal)
+        in [:collection, "POST"] then create(env, type, principal)
+        in [:item, "GET"] then show(type, id, principal)
+        in [:item, "PATCH"] then update(env, type, id, principal)
+        in [:item, "DELETE"] then destroy(type, id, principal)
+        else problem("not-found", "No route for #{method} #{Protocol::API_BASE}#{path}.")
+        end
+      end
+
+      def allowed?(principal, action, type, id = nil)
+        resource = { "type" => type }
+        resource["id"] = id unless id.nil?
+        @authorize.call(principal, action, resource) ? true : false
+      end
+
+      def forbidden = problem("forbidden", "The authorize hook refuses the request.")
+
+      def whoami(principal) = answer(200, { "data" => { "type" => "principal", "id" => Principal.id(principal) } })
+
+      def stop(id, principal)
+        return forbidden unless allowed?(principal, "update", "turn", id)
+
+        answer(200, { "data" => present(@runtime.stop(id)) })
+      end
+
+      # Keeps the bytes of an attachment (ADR 0135). A second upload is 409, a file above the
+      # limit is 422.
+      def upload(env, id, principal)
+        return forbidden unless allowed?(principal, "update", "attachment", id)
+
+        @resources.find("attachment", id)
+        return problem("conflict", "The attachment #{id} has its content.") if @contents.get(id)
+
+        input = env["rack.input"]
+        bytes = input ? input.read(@max_upload_bytes + 1).to_s : ""
+        if bytes.bytesize > @max_upload_bytes
+          return problem("invalid", "The file is larger than #{@max_upload_bytes} bytes.")
+        end
+
+        @contents.put(id, bytes)
+        url = "#{Resources.path('attachment', id)}/content"
+        answer(200, { "data" => present(@resources.patch("attachment", id, { "size" => bytes.bytesize, "url" => url })) })
+      end
+
+      def download(id, principal)
+        return forbidden unless allowed?(principal, "read", "attachment", id)
+
+        attachment = @resources.find("attachment", id)
+        bytes = @contents.get(id)
+        return problem("not-found", "The attachment #{id} has no content.") if bytes.nil?
+
+        [200, { "content-type" => attachment["attributes"]["mediaType"] }, [bytes]]
+      end
+
+      def list(env, type, principal)
+        return forbidden unless allowed?(principal, "list", type)
+
+        query = Rack::Utils.parse_query(env["QUERY_STRING"].to_s).transform_values { |value| Array(value).last }
+        filter = query.each_with_object({}) do |(key, value), out|
+          match = /\Afilter\[([\w-]+)\]\z/.match(key)
+          out[match[1]] = value if match
+        end
+        size = query["page[size]"]
+        unless size.nil? || (/\A\d+\z/.match?(size) && (1..MAX_PAGE_SIZE).cover?(size.to_i))
+          return problem("bad-request", "page[size] must be a whole number from 1 to #{MAX_PAGE_SIZE}.",
+                         { "parameter" => "page[size]" })
+        end
+
+        records, cursor = @resources.page(type, filter, after: query["page[after]"], limit: size&.to_i)
+        body = { "data" => records.map { |record| present(record) } }
+        if cursor
+          params = filter.transform_keys { |name| "filter[#{name}]" }.merge("page[size]" => size, "page[after]" => cursor)
+          body["links"] = { "next" => "#{Resources.path(type)}?#{Rack::Utils.build_query(params)}" }
+        end
+        answer(200, body)
+      end
+
+      def create(env, type, principal)
+        return forbidden unless allowed?(principal, "create", type)
+
+        body = read_body(env)
+        return problem("bad-request", "The body is not JSON.") if body == :invalid
+
+        record = create_record(type, body, principal)
+        answer(201, { "data" => present(record) }, Protocol::MEDIA_TYPE,
+               "location" => Resources.path(type, record["id"]))
+      end
+
+      def show(type, id, principal)
+        return forbidden unless allowed?(principal, "read", type, id)
+
+        answer(200, { "data" => present(@resources.find(type, id)) })
+      end
+
+      def update(env, type, id, principal)
+        return forbidden unless allowed?(principal, "update", type, id)
+
+        body = read_body(env)
+        return problem("bad-request", "The body is not JSON.") if body == :invalid
+
+        answer(200, { "data" => present(update_record(type, id, body)) })
+      end
+
+      def destroy(type, id, principal)
+        return forbidden unless allowed?(principal, "delete", type, id)
+
+        deleted = type == "session" ? delete_session(id) : @resources.delete(type, id)
+        return problem("not-found", "No #{type} has the id #{id}.") unless deleted
+
+        [204, {}, []]
+      end
+
+      # The rules of each type (ADR 0027).
+      def create_record(type, body, principal)
+        case type
+        when "turn" then create_turn(body, principal)
+        when "message" then create_message(body, principal)
+        when "tool-call", "approval"
+          raise ResourceError.new("invalid", "Only the server makes a #{type}.", "/data/type")
+        else @resources.create(type, body)
+        end
+      end
+
+      def update_record(type, id, body)
+        case type
+        when "turn" then raise ResourceError.new("invalid", "A turn does not change.", "/data/attributes")
+        when "message"
+          raise ResourceError.new("invalid", "A message does not change. Edit makes a new turn.", "/data/attributes")
+        when "tool-call" then raise ResourceError.new("invalid", "Only the server makes a tool-call.", "/data/type")
+        when "approval" then answer_approval(id, body)
+        else @resources.update(type, id, body)
+        end
+      end
+
+      def create_turn(body, principal)
+        session_id = related_id(body, "session")
+        raise ResourceError.new("invalid", "A turn needs a session.", "/data/relationships/session") if session_id.nil?
+
+        attributes = attributes_of(body)
+        session = @resources.get("session", session_id)
+        if session && @runtime.busy?(session)
+          raise ResourceError.new("session-busy", "An agent turn of the session #{session_id} runs.")
+        end
+        if attributes["author"] == "user" && attributes["authorId"] != Principal.id(principal)
+          raise ResourceError.new("invalid", "The authorId of a user turn is the id of the user.",
+                                  "/data/attributes/authorId")
+        end
+        if attributes["author"] == "agent" && attributes["authorId"].is_a?(String) &&
+           @resources.get("agent", attributes["authorId"]).nil?
+          raise ResourceError.new("invalid", "No agent has the id #{attributes['authorId']}.", "/data/attributes/authorId")
+        end
+
+        budget = session && attributes["author"] == "agent" ? @runtime.budget_of(session) : nil
+        if budget && Runtime.spent?(budget)
+          raise ResourceError.new("budget-exceeded", "The budget of the session #{session_id} is spent.")
+        end
+
+        turn = @resources.create("turn", body)
+        if turn["attributes"]["author"] == "user"
+          now = @resources.now
+          return @resources.patch("turn", turn["id"], { "state" => "done", "startedAt" => now, "endedAt" => now })
+        end
+        return start_turn(turn, session_id) if @run_turn
+        return @runtime.start(turn, session_id, agents_of(turn)) if @runtime.runs_agents?
+
+        @bridge&.emit(session_id, { "type" => "machine", "machine" => "turn", "id" => turn["id"], "event" => "fail",
+                                    "args" => [NO_RUNNER] })
+        @resources.patch("turn", turn["id"], { "state" => "error", "endedAt" => @resources.now })
+      end
+
+      # The agents of a turn: the relationship `agents`, or the author.
+      def agents_of(turn)
+        ids = Array(turn.dig("relationships", "agents", "data")).map { |identifier| identifier["id"] }
+        ids.empty? ? [turn["attributes"]["authorId"]] : ids
+      end
+
+      # Calls the run_turn hook in an `invoke_agent` span. The span ends when the hook returns, so
+      # a hook that runs the turn in the background ends the span early.
+      def start_turn(turn, session_id)
+        agent_id = turn["attributes"]["authorId"]
+        agent = @resources.get("agent", agent_id)
+        name = agent ? agent["attributes"]["name"] : agent_id
+        model = agent && agent["attributes"]["model"]
+        attributes = { Telemetry::OPERATION_NAME => Telemetry::INVOKE_AGENT, Telemetry::AGENT_NAME => name,
+                       Telemetry::AGENT_ID => agent_id, Telemetry::CONVERSATION_ID => session_id }
+        attributes[Telemetry::REQUEST_MODEL] = model unless model.nil?
+        attributes[Telemetry::TURN_ID] = turn["id"]
+        Telemetry.span(@tracer, "#{Telemetry::INVOKE_AGENT} #{name}", :internal, attributes) do |span|
+          @run_turn.call(turn, session_id)
+          @resources.find("turn", turn["id"]).tap do |found|
+            span.set_attribute(Telemetry::TURN_STATE, found["attributes"]["state"])
+          end
+        end
+      end
+
+      def create_message(body, principal)
+        turn_id = related_id(body, "turn")
+        raise ResourceError.new("invalid", "A message needs a turn.", "/data/relationships/turn") if turn_id.nil?
+
+        turn = @resources.get("turn", turn_id)
+        unless turn && turn["attributes"]["author"] == "user" && turn["attributes"]["authorId"] == Principal.id(principal)
+          raise ResourceError.new("invalid", "A client adds a message only to its own user turn.",
+                                  "/data/relationships/turn")
+        end
+        unless attributes_of(body)["role"] == "user"
+          raise ResourceError.new("invalid", "A client adds only user messages.", "/data/attributes/role")
+        end
+
+        @resources.create("message", body)
+      end
+
+      def answer_approval(id, body)
+        approval = @resources.find("approval", id)
+        data = Schema.check_write("approval", body)
+        raise ResourceError.new("conflict", "The id must be #{id}.", "/data/id") if data.key?("id") && data["id"] != id
+        unless approval["attributes"]["state"] == "pending"
+          raise ResourceError.new("invalid", "The approval has an answer.", "/data/attributes/answer")
+        end
+
+        answer = (data["attributes"] || {})["answer"]
+        answered = @resources.patch("approval", id, { "answer" => answer, "state" => "answered" })
+        approved = [true, "approve", "approved"].include?(answer)
+        @on_answer&.call(answered, approved)
+        resume(answered, approved)
+        answered
+      end
+
+      # Sends `tool.resume` for the tool call of an approval, and wakes the call (ADR 0130).
+      def resume(approval, approved)
+        call_id = approval.dig("relationships", "toolCall", "data", "id")
+        turn_id = approval.dig("relationships", "turn", "data", "id")
+        turn = turn_id && @resources.get("turn", turn_id)
+        session_id = turn&.dig("relationships", "session", "data", "id")
+        if call_id && session_id
+          event = { "type" => "tool.resume", "toolCall" => call_id, "turn" => turn_id, "approval" => approval["id"],
+                    "approved" => approved }
+          event["reason"] = "The user denied the tool call." unless approved
+          @bridge&.emit(session_id, event)
+        end
+        @runtime.resume(approval, approved) unless @run_turn
+      end
+
+      # Deletes a session with its turns, messages, tool calls and approvals.
+      def delete_session(id)
+        return false if @resources.get("session", id).nil?
+
+        @resources.list("turn", { "session" => id }).each do |turn|
+          %w[message tool-call approval].each do |type|
+            @resources.list(type, { "turn" => turn["id"] }).each { |record| @resources.delete(type, record["id"]) }
+          end
+          @resources.delete("turn", turn["id"])
+        end
+        @resources.list("attachment", { "session" => id }).each do |attachment|
+          @resources.delete("attachment", attachment["id"])
+          @contents.delete(attachment["id"])
+        end
+        @resources.delete("session", id)
+      end
+
+      def attributes_of(body)
+        data = body.is_a?(Hash) ? body["data"] : nil
+        data.is_a?(Hash) && data["attributes"].is_a?(Hash) ? data["attributes"] : {}
+      end
+
+      # The id of a to-one relationship of a JSON:API body, or nil.
+      def related_id(body, name)
+        data = body.is_a?(Hash) ? body["data"] : nil
+        relationship = data.is_a?(Hash) && data["relationships"].is_a?(Hash) ? data["relationships"][name] : nil
+        identifier = relationship.is_a?(Hash) ? relationship["data"] : nil
+        identifier.is_a?(Hash) && identifier["id"].is_a?(String) ? identifier["id"] : nil
+      end
+
+      # A resource object for an answer: the record, its self link, and the related link of each
+      # relationship (ADR 0106). In links mode, WarpDrive needs the related link.
+      def present(record)
+        self_path = Resources.path(record["type"], record["id"])
+        out = record.merge("links" => { "self" => self_path })
+        return out unless record["relationships"]
+
+        out.merge("relationships" => record["relationships"].to_h do |name, value|
+          [name, value.merge("links" => { "related" => "#{self_path}/#{name}" })]
+        end)
+      end
+
+      # The related resources of a relationship (ADR 0106): the target of `links.related`.
+      def related(type, id, name, principal)
+        return forbidden unless allowed?(principal, "read", type, id)
+
+        definition = Schema.relationships(type)[name]
+        stored = @resources.find(type, id).dig("relationships", name)
+        # A read-only to-many (`turn.messages`) is not in the record: its resources name the owner.
+        identifiers = if stored.nil? && definition["many"] && definition["read_only"]
+                        @resources.list(definition["type"], { type => id }).map { |r| { "type" => r["type"], "id" => r["id"] } }
+                      else
+                        data = stored && stored["data"]
+                        Array(data.is_a?(Hash) ? [data] : data)
+                      end
+        return forbidden unless identifiers.all? { |item| allowed?(principal, "read", item["type"], item["id"]) }
+
+        records = identifiers.filter_map { |item| @resources.get(item["type"], item["id"]) }.map { |record| present(record) }
+        answer(200, { "data" => definition["many"] ? records : records.first })
+      end
+
+      def read_body(env)
+        input = env["rack.input"]
+        JSON.parse(input ? input.read.to_s : "")
+      rescue JSON::ParserError
+        :invalid
+      end
+
+      def bearer(header)
+        match = /\ABearer\s+(\S+)\s*\z/i.match(header.to_s)
+        match && match[1]
+      end
+
+      def answer(status, body, type = Protocol::MEDIA_TYPE, headers = {})
+        [status, { "content-type" => type }.merge(headers), [JSON.generate(body)]]
+      end
+
+      def problem(code, detail = nil, source = nil, headers = {})
+        answer(Protocol::ERROR_CODES.fetch(code), Protocol.error_document(code, detail, source), Protocol::MEDIA_TYPE, headers)
+      end
+    end
+  end
+end

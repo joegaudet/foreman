@@ -1,4 +1,26 @@
 node_modules/
 dist/
-.vendor/
+*.tsbuildinfo
 .DS_Store
+.idea/
+coverage/
+declarations/
+tmp/
+testem.log
+.eslintcache
+__pycache__/
+
+# The vendor link (scripts/vendor-link.mjs) writes here.
+.vendor/
+
+# The guide build and the stories build.
+docs/site/guide/
+docs/site/404.html
+test-app/dist-jig/
+docs/site/stories/
+# The guide build copies the Joinery CSS here.
+docs/site/joinery/
+# `pip install -e` of the FastAPI package.
+*.egg-info/
+# The release build copies the root LICENSE into each public package (scripts/legal-files.mjs).
+packages/*/LICENSE

@@ -1,0 +1,31 @@
+# 0074: The Benchdog Authz adapter
+
+Status: accepted, 2026-12-04. Milestone M10. Decision 24. It adds to ADR 0009 and ADR 0060.
+
+## Context
+
+`@foreman-ts/authz-benchdog` gives the `authorize(principal, action, resource)` hook of
+`@foreman-ts/server` from Benchdog Authz. `@benchdog-ts/authz` is not on npm. The Benchdog
+packages on npm (`@benchdog-ts/ember`, `@benchdog-ts/core`, `@benchdog-ts/client` 0.4.0) are
+feature flags, and have no authorization types to copy.
+
+## Decision
+
+- **The shape of `BenchdogAuthz` is a guess:** one method
+  `can(actor, action, subject)` that gives a boolean or a promise of one. The actor is
+  `{ id, roles?, attributes? }`. The subject is `{ type, id? }`.
+- **`benchdogAuthorize(authz, options)`** gives an `Authorize` function.
+- **The default action map** uses the four record actions: `list` and `read` are `read`,
+  `create`, `update` and `delete` stay the same, `join` (the room of a session) is `read`, and
+  `send` (a write into the room) is `update`.
+- **The default subject map** is the resource type in PascalCase (`tool-call` is `ToolCall`).
+- **Options** change the maps (`actions`, `subjects`). A value of `null` refuses at once, with
+  no question to Benchdog. `actor(principal)` replaces the default actor (the id, the strings
+  of `data.roles`, and `data` as the attributes).
+- **The adapter fails closed.** When `can` throws or rejects, the adapter refuses and gives the
+  error to `onError`. Only the value `true` allows.
+
+## Consequences
+
+When `@benchdog-ts/authz` is on npm, the adapter must be checked against it, and this ADR and
+`src/index.ts` must change to fit it.

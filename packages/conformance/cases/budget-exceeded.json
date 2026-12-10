@@ -1,0 +1,125 @@
+{
+  "id": "budget-exceeded",
+  "title": "An agent turn in a session with a spent budget gets 429 budget-exceeded",
+  "covers": ["errors", "rate-limits"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/budgets",
+        "body": {
+          "data": {
+            "type": "budget",
+            "attributes": {
+              "scope": "session",
+              "maxSteps": 0
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:budget"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            },
+            "relationships": {
+              "budget": {
+                "data": {
+                  "type": "budget",
+                  "id": "${budget}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/agents",
+        "body": {
+          "data": {
+            "type": "agent",
+            "attributes": {
+              "name": "budget-exceeded-agent",
+              "kind": "loop",
+              "config": {
+                "conformance": "reply"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:agent"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "agent",
+              "authorId": "${agent}"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 429,
+        "body": {
+          "errors": [
+            {
+              "status": "429",
+              "code": "budget-exceeded",
+              "title": "$string"
+            }
+          ]
+        },
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json",
+          "retry-after": "$absent"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "name": "@foreman-ts/skills",
+  "version": "0.0.0",
+  "description": "The Foreman skill model and JSON Schema, skill activation, the format codecs and the SkillStore interface.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/foreman.git",
+    "directory": "packages/skills"
+  },
+  "homepage": "https://joegaudet.com/foreman/",
+  "bugs": "https://github.com/joegaudet/foreman/issues",
+  "keywords": [
+    "ember",
+    "agents",
+    "llm",
+    "skills"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./skill-md": {
+      "types": "./dist/skill-md.d.ts",
+      "default": "./dist/skill-md.js"
+    },
+    "./cursor": {
+      "types": "./dist/cursor.d.ts",
+      "default": "./dist/cursor.js"
+    },
+    "./agents-md": {
+      "types": "./dist/agents-md.d.ts",
+      "default": "./dist/agents-md.js"
+    },
+    "./claude-md": {
+      "types": "./dist/claude-md.d.ts",
+      "default": "./dist/claude-md.js"
+    },
+    "./copilot": {
+      "types": "./dist/copilot.d.ts",
+      "default": "./dist/copilot.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.ts",
+      "default": "./dist/mcp.js"
+    },
+    "./json": {
+      "types": "./dist/json.d.ts",
+      "default": "./dist/json.js"
+    },
+    "./yaml": {
+      "types": "./dist/yaml.d.ts",
+      "default": "./dist/yaml.js"
+    },
+    "./contract": {
+      "types": "./dist/contract.d.ts",
+      "default": "./dist/contract.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build --force && tsup"
+  },
+  "dependencies": {
+    "@foreman-ts/protocol": "workspace:*",
+    "ajv": "^8.20.0",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

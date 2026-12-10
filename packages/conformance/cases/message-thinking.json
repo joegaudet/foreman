@@ -1,0 +1,116 @@
+{
+  "id": "message-thinking",
+  "title": "An agent message keeps its thinking part with the signature",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/agents",
+        "body": {
+          "data": {
+            "type": "agent",
+            "attributes": {
+              "name": "message-thinking-agent",
+              "kind": "loop",
+              "config": {
+                "conformance": "reply"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:agent"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "agent",
+              "authorId": "${agent}"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:turn"
+          }
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/messages?filter[turn]=${turn}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "attributes": {
+                "role": "assistant",
+                "parts": [
+                  {
+                    "type": "thinking",
+                    "text": "conformance",
+                    "signature": "conformance"
+                  },
+                  {
+                    "type": "text",
+                    "text": "ok"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

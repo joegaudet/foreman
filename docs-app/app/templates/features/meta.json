@@ -1,0 +1,17 @@
+{
+  "order": [
+    "agents-and-providers",
+    "chat-and-turns",
+    "generative-ui",
+    "voice",
+    "livery-and-launcher",
+    "skills-and-stores",
+    "registry",
+    "tool-execution",
+    "safety",
+    "token-economy",
+    "dovetail",
+    "observability",
+    "memory"
+  ]
+}

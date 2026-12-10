@@ -1,0 +1,12 @@
+{
+  "slug": "foreman",
+  "links": [
+    ["Guide", "guide/"],
+    ["Stories", "stories/"],
+    ["Live demo", "guide/demo"],
+    ["GitHub", "https://github.com/joegaudet/foreman"],
+    ["llms.txt", "llms.txt"],
+    ["Plan", "https://github.com/joegaudet/foreman/blob/feat/joe/foreman-v1/docs/plan.md"]
+  ],
+  "targets": [{ "type": "html", "root": "docs/site", "pages": ["index.html"] }]
+}

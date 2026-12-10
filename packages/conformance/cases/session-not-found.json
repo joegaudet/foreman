@@ -1,0 +1,28 @@
+{
+  "id": "session-not-found",
+  "title": "A session that does not exist gets 404",
+  "covers": ["resources", "errors"],
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/conformance-missing"
+      },
+      "expect": {
+        "status": 404,
+        "headers": {
+          "content-type": "$prefix:application/vnd.api+json"
+        },
+        "body": {
+          "errors": [
+            {
+              "status": "404",
+              "code": "not-found",
+              "title": "$string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

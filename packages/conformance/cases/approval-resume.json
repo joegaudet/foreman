@@ -1,0 +1,223 @@
+{
+  "id": "approval-resume",
+  "title": "An approval answer resumes the tool call, and the turn ends",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/tools",
+        "body": {
+          "data": {
+            "type": "tool",
+            "attributes": {
+              "name": "conformance-ask",
+              "description": "A tool that asks first.",
+              "execution": "server",
+              "approval": "ask"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:tool"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/agents",
+        "body": {
+          "data": {
+            "type": "agent",
+            "attributes": {
+              "name": "approval-resume-agent",
+              "kind": "loop",
+              "config": {
+                "conformance": "ask"
+              }
+            },
+            "relationships": {
+              "tools": {
+                "data": [
+                  {
+                    "type": "tool",
+                    "id": "${tool}"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:agent"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "agent",
+              "authorId": "${agent}"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:turn"
+          }
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/approvals?filter[turn]=${turn}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "id": "$capture:approval",
+              "attributes": {
+                "kind": "approval",
+                "state": "pending"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns/${turn}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "state": "awaitingHuman"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/foreman/approvals/${approval}",
+        "body": {
+          "data": {
+            "type": "approval",
+            "id": "${approval}",
+            "attributes": {
+              "answer": "approve"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "state": "answered",
+              "answer": "approve"
+            }
+          }
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/tool-calls?filter[turn]=${turn}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "attributes": {
+                "name": "conformance-ask",
+                "state": "succeeded",
+                "result": "ok"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns/${turn}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "state": "done"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+data: {"type":"RUN_STARTED","threadId":"thread-1","runId":"run-2"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"msg-2","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-2","delta":"The crew is ready."}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"msg-2"}
+
+data: {"type":"RUN_FINISHED","threadId":"thread-1","runId":"run-2"}
+

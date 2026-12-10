@@ -1,0 +1,370 @@
+// `foreman chat`: the terminal chat on the same protocol as the Ember chat (ADR 0031, ADR 0033).
+// The commands go over the JSON:API: a message is a user turn, its user message, and an agent
+// turn (ADR 0027); with more than one agent, a multi-agent turn (ADR 0122). An answer is a PATCH
+// of the approval, and a stop is `POST /foreman/turns/{id}/stop` of the current turn. The events
+// come over Dovetail in the room of the session. On a terminal the UI is Ink (ADR 0172); with a
+// stdin that is not a terminal, or with `--message`, it is plain lines.
+import type { Command } from 'commander'
+import type { SessionEvent } from '@foreman-ts/protocol'
+import type { ApiRecord, ForemanApi } from './api'
+import { recordOf } from './api'
+import { ChatStore, initialChat } from './chat-view'
+import type { PendingApproval } from './chat-view'
+import { DovetailLink } from './dovetail'
+import { CliError, CliExit } from './io'
+import type { Context, ServerSettings } from './io'
+import { lineReader } from './lines'
+
+export interface ChatOptions extends ServerSettings {
+  agent?: string
+  user?: string
+  session?: string
+  title?: string
+  message?: string
+}
+
+/** The end of an agent turn, or of all the turns of a multi-agent turn. */
+export interface TurnEnd {
+  state: 'done' | 'error' | 'cancelled'
+  message?: string
+}
+
+const END_EVENTS: Record<string, TurnEnd['state']> = {
+  finish: 'done',
+  fail: 'error',
+  cancel: 'cancelled',
+}
+
+const ref = (type: string, id: string) => ({ data: { type, id } })
+
+const nameOf = (agent: ApiRecord) => {
+  const name = agent.attributes['name']
+  return typeof name === 'string' ? name : agent.id
+}
+
+/** The agents of the chat: by name or id (`a,b` for a multi-agent turn), or the only agent. */
+async function chatAgents(api: ForemanApi, names: string | undefined): Promise<ApiRecord[]> {
+  if (names !== undefined) {
+    const agents: ApiRecord[] = []
+    for (const name of names.split(',').map(item => item.trim())) {
+      if (name === '') continue
+      const agent = await api.find('agent', name)
+      if (agent === null) throw new CliError(`No agent has the id or name ${name}.`)
+      agents.push(agent)
+    }
+    if (agents.length > 0) return agents
+  }
+  const agents = await api.list('agent')
+  const only = agents[0]
+  if (agents.length !== 1 || only === undefined)
+    throw new CliError(
+      agents.length === 0
+        ? 'The registry has no agent. Add one with "foreman agent add".'
+        : 'The registry has more than one agent. Choose one with --agent.',
+    )
+  return [only]
+}
+
+/** Asks the user to approve a tool call. */
+export type AskApproval = (approval: PendingApproval) => Promise<boolean>
+
+export interface ChatSessionOptions {
+  context: Context
+  api: ForemanApi
+  link: DovetailLink
+  session: string
+  user: string
+  agents: ApiRecord[]
+  /** Asks for each approval. Default: wait for `answer()`. */
+  ask?: AskApproval
+  /** Writes the text of the agents to the output, as plain lines. */
+  plain?: boolean
+}
+
+/** One chat in a session. Its store has the view model of the UI. */
+export class ChatSession {
+  readonly store: ChatStore
+  readonly #context: Context
+  readonly #api: ForemanApi
+  readonly #link: DovetailLink
+  readonly #session: string
+  readonly #user: string
+  readonly #agents: ApiRecord[]
+  readonly #ask: AskApproval
+  readonly #plain: boolean
+  readonly #answered = new Set<string>()
+  #speaker: string | null = null
+  #approvals: Promise<void> = Promise.resolve()
+  #waiting: { needed: number; ends: TurnEnd[]; resolve(end: TurnEnd): void } | null = null
+  #lastTurn: string | null = null
+  #answer: ((yes: boolean) => void) | null = null
+
+  constructor(options: ChatSessionOptions) {
+    this.#context = options.context
+    this.#api = options.api
+    this.#link = options.link
+    this.#session = options.session
+    this.#user = options.user
+    this.#agents = options.agents
+    this.#plain = options.plain ?? false
+    this.#ask =
+      options.ask ??
+      (() =>
+        new Promise(resolve => {
+          this.#answer = resolve
+        }))
+    this.store = new ChatStore(
+      initialChat(Object.fromEntries(options.agents.map(agent => [agent.id, nameOf(agent)]))),
+    )
+    this.#link.onFeed((_room, op) => {
+      if (op.op !== 'upsert') return
+      for (const item of [op.document.data].flat()) {
+        const record = recordOf(item)
+        if (record === null) continue
+        this.store.dispatch({ type: 'record', record })
+        if (record.type === 'approval' && record.attributes['state'] === 'pending')
+          this.#approvals = this.#approvals.then(() => this.#approve(record))
+      }
+    })
+    this.#link.onEvent(event => {
+      this.store.dispatch({ type: 'event', event })
+      this.#event(event)
+    })
+  }
+
+  /** True when the link to the server stopped for good. */
+  get isClosed(): boolean {
+    return this.#link.isClosed
+  }
+
+  get agentName(): string {
+    return this.#agents.map(nameOf).join(', ')
+  }
+
+  #event(event: SessionEvent): void {
+    if (event.type === 'token.delta' && this.#plain) {
+      if (this.#speaker !== event.turn) {
+        const { names, authors } = this.store.state
+        const name = names[authors[event.turn] ?? ''] ?? 'Agent'
+        this.#context.out(`${this.#speaker === null ? '' : '\n'}${name}: `)
+        this.#speaker = event.turn
+      }
+      this.#context.out(event.text)
+      return
+    }
+    if (event.type !== 'machine' || event.machine !== 'turn') return
+    const state = END_EVENTS[event.event]
+    const waiting = this.#waiting
+    // Only the end of an agent turn counts: the store knows the author of each agent turn.
+    if (state === undefined || waiting === null || !(event.id in this.store.state.authors)) return
+    const first = event.args[0]
+    waiting.ends.push(
+      state === 'error' && typeof first === 'string' ? { state, message: first } : { state },
+    )
+    // A stop ends the queue of a multi-agent turn (ADR 0122).
+    if (state === 'cancelled' || waiting.ends.length >= waiting.needed)
+      waiting.resolve(waiting.ends.find(end => end.state !== 'done') ?? { state: 'done' })
+  }
+
+  /** Answers the pending approval, when no `ask` was given. */
+  answer(yes: boolean): void {
+    const answer = this.#answer
+    this.#answer = null
+    answer?.(yes)
+  }
+
+  /** Asks the user to approve or deny a tool call, and sends the answer. */
+  async #approve(approval: ApiRecord): Promise<void> {
+    if (this.#answered.has(approval.id)) return
+    this.#answered.add(approval.id)
+    const prompt = approval.attributes['prompt']
+    const callId = approval.relationships?.['toolCall']?.data
+    const call =
+      callId !== null && callId !== undefined && !Array.isArray(callId)
+        ? await this.#api.get('tool-call', callId.id)
+        : null
+    const yes = await this.#ask({
+      id: approval.id,
+      prompt: typeof prompt === 'string' ? prompt : 'Approve?',
+      arguments: call === null ? '' : JSON.stringify(call.attributes['arguments'] ?? {}),
+    })
+    await this.#api.update('approval', approval.id, { answer: yes ? 'approve' : 'deny' })
+    if (this.#plain) this.#context.out(yes ? 'Approved.\n' : 'Denied.\n')
+  }
+
+  /** Stops the current agent turn. In a multi-agent turn, that ends the queue too. */
+  async stop(): Promise<void> {
+    const turn = this.store.state.current ?? this.#lastTurn
+    if (turn !== null) await this.#api.stopTurn(turn)
+  }
+
+  /** Sends one message and waits for the end of the agent turn (of each agent). */
+  async send(text: string): Promise<TurnEnd> {
+    this.store.dispatch({ type: 'user', text })
+    const session = ref('session', this.#session)
+    const userTurn = await this.#api.create(
+      'turn',
+      { author: 'user', authorId: this.#user },
+      { session },
+    )
+    await this.#api.create(
+      'message',
+      { role: 'user', parts: [{ type: 'text', text }] },
+      { turn: ref('turn', userTurn.id) },
+    )
+    let stopClose = () => {}
+    const ended = new Promise<TurnEnd>(resolve => {
+      this.#waiting = { needed: this.#agents.length, ends: [], resolve }
+      stopClose = this.#link.onClose(() =>
+        resolve({ state: 'error', message: 'The connection closed.' }),
+      )
+    })
+    const stopInterrupt = this.#plain
+      ? this.#context.interrupt(() => {
+          this.stop().catch((error: unknown) =>
+            this.#context.err(
+              `foreman: ${error instanceof Error ? error.message : String(error)}\n`,
+            ),
+          )
+        })
+      : () => {}
+    let end: TurnEnd
+    try {
+      const [first] = this.#agents
+      const many = this.#agents.length > 1
+      const agentTurn = await this.#api.create(
+        'turn',
+        { author: 'agent', authorId: first?.id ?? '' },
+        {
+          session,
+          ...(many
+            ? { agents: { data: this.#agents.map(agent => ({ type: 'agent', id: agent.id })) } }
+            : {}),
+        },
+      )
+      this.#lastTurn = agentTurn.id
+      end = await ended
+    } finally {
+      stopInterrupt()
+      stopClose()
+      this.#waiting = null
+    }
+    await this.#approvals
+    if (this.#plain) {
+      if (this.#speaker !== null) this.#context.out('\n')
+      this.#speaker = null
+      if (end.state === 'error')
+        this.#context.out(`The turn failed: ${end.message ?? 'no reason'}\n`)
+      if (end.state === 'cancelled') this.#context.out('The turn stopped.\n')
+    }
+    return end
+  }
+}
+
+/** The plain chat: a prompt, the lines of the agents, and `y` or `n` for each approval. */
+async function plainChat(
+  context: Context,
+  options: ChatOptions,
+  make: (ask: AskApproval) => ChatSession,
+  session: string,
+): Promise<number> {
+  const lines = lineReader(context.io.stdin ?? process.stdin)
+  try {
+    const chat = make(async approval => {
+      const args = approval.arguments === '' ? '' : ` ${approval.arguments}`
+      context.out(`\n${approval.prompt}${args} [y/N] `)
+      const line = await lines.next()
+      return line !== null && /^\s*y(es)?\s*$/i.test(line)
+    })
+    if (options.message !== undefined) {
+      const end = await chat.send(options.message)
+      return end.state === 'done' ? 0 : 1
+    }
+    context.out(`Chat with ${chat.agentName} in the session ${session}. Type /exit to stop.\n`)
+    for (;;) {
+      context.out('> ')
+      const line = await lines.next()
+      if (line === null || /^\/(exit|quit)\s*$/.test(line.trim())) break
+      if (line.trim() === '') continue
+      await chat.send(line)
+      if (chat.isClosed) return 1
+    }
+    return 0
+  } finally {
+    lines.close()
+  }
+}
+
+/** Runs a chat. It gives the exit code. */
+export async function runChat(context: Context, options: ChatOptions): Promise<number> {
+  const api = context.api(options)
+  const user = options.user || context.env['FOREMAN_USER'] || (await api.whoami())
+  const agents = await chatAgents(api, options.agent)
+  let session: string
+  if (options.session !== undefined) {
+    const record = await api.get('session', options.session)
+    if (record === null) throw new CliError(`No session has the id ${options.session}.`)
+    session = record.id
+  } else {
+    const record = await api.create('session', {
+      mode: 'strict',
+      ...(options.title === undefined ? {} : { title: options.title }),
+    })
+    session = record.id
+  }
+  const { baseUrl, token } = context.settings(options)
+  const link = await DovetailLink.connect({
+    baseUrl,
+    fetch: context.fetch,
+    ...(token === undefined ? {} : { token }),
+  })
+  const stdin = context.io.stdin ?? process.stdin
+  const terminal = options.message === undefined && 'isTTY' in stdin && stdin.isTTY === true
+  try {
+    await link.join(`session:${session}`)
+    const make = (ask?: AskApproval) =>
+      new ChatSession({
+        context,
+        api,
+        link,
+        session,
+        user,
+        agents,
+        plain: !terminal,
+        ...(ask === undefined ? {} : { ask }),
+      })
+    if (terminal) {
+      // Ink and React load only for the terminal UI.
+      const { runInk } = await import('./chat-ui')
+      return await runInk(make(), stdin, session)
+    }
+    return await plainChat(context, options, make, session)
+  } finally {
+    link.close()
+  }
+}
+
+/** Adds `chat` to the program. */
+export function chatCommand(context: Context, program: Command): void {
+  program
+    .command('chat')
+    .description(
+      'Chat with an agent in the terminal: send a message, read the agent turn as it streams, approve or deny tool calls, and stop a turn.',
+    )
+    .option(
+      '-a, --agent <names>',
+      'The agent, by name or id. Give "a,b" for a multi-agent turn. Default: the only agent.',
+    )
+    .option(
+      '-u, --user <id>',
+      'The id of the user, as the server knows it. Default: FOREMAN_USER, then whoami.',
+    )
+    .option('-s, --session <id>', 'Continue this session. Default: a new session.')
+    .option('--title <title>', 'The title of a new session.')
+    .option('-m, --message <text>', 'Send this one message, wait for the turn, and stop.')
+    .action(async (_options: unknown, cmd: Command) => {
+      const options: ChatOptions = cmd.optsWithGlobals()
+      const code = await runChat(context, options)
+      if (code !== 0) throw new CliExit(code)
+    })
+}

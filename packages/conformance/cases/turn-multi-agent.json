@@ -1,0 +1,197 @@
+{
+  "id": "turn-multi-agent",
+  "title": "One agent turn request makes a turn for each agent, in order",
+  "covers": ["resources"],
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/sessions",
+        "body": {
+          "data": {
+            "type": "session",
+            "attributes": {
+              "mode": "strict"
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:session"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/agents",
+        "body": {
+          "data": {
+            "type": "agent",
+            "attributes": {
+              "name": "first",
+              "kind": "loop",
+              "config": {
+                "conformance": "reply"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:first"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/agents",
+        "body": {
+          "data": {
+            "type": "agent",
+            "attributes": {
+              "name": "second",
+              "kind": "loop",
+              "config": {
+                "conformance": "reply"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:second"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/foreman/turns",
+        "body": {
+          "data": {
+            "type": "turn",
+            "attributes": {
+              "author": "agent",
+              "authorId": "${first}",
+              "mode": "round-robin"
+            },
+            "relationships": {
+              "session": {
+                "data": {
+                  "type": "session",
+                  "id": "${session}"
+                }
+              },
+              "agents": {
+                "data": [
+                  {
+                    "type": "agent",
+                    "id": "${first}"
+                  },
+                  {
+                    "type": "agent",
+                    "id": "${second}"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 201,
+        "body": {
+          "data": {
+            "id": "$capture:turn",
+            "attributes": {
+              "author": "agent",
+              "authorId": "${first}",
+              "mode": "round-robin"
+            },
+            "relationships": {
+              "agents": {
+                "data": [
+                  {
+                    "type": "agent",
+                    "id": "${first}"
+                  },
+                  {
+                    "type": "agent",
+                    "id": "${second}"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/turns?filter[session]=${session}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": [
+            {
+              "id": "${turn}",
+              "attributes": {
+                "authorId": "${first}",
+                "state": "done"
+              }
+            },
+            {
+              "attributes": {
+                "authorId": "${second}",
+                "state": "done"
+              },
+              "relationships": {
+                "parent": {
+                  "data": {
+                    "type": "turn",
+                    "id": "${turn}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "poll": true,
+      "request": {
+        "method": "GET",
+        "path": "/foreman/sessions/${session}"
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "data": {
+            "attributes": {
+              "state": "idle",
+              "mode": "round-robin"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

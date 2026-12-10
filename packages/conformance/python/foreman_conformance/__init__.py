@@ -1,0 +1,225 @@
+"""The Python reader of the Foreman conformance suite.
+
+It has the cases, the structural check of a case, the fixtures, and the matcher. The rules are
+the same as in the TypeScript runner (packages/conformance/src); fixtures/matcher.json checks
+both.
+"""
+
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PARTS = ["version", "auth", "errors", "rate-limits", "resources"]
+METHODS = ["GET", "POST", "PATCH", "DELETE"]
+AUTHS = ["valid", "none", "invalid", "limited"]
+# The servers of the gate. Each one has a list of cases that it does not pass yet (ADR 0100).
+SERVERS = ["node", "rails", "fastapi"]
+ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
+CAPTURE = re.compile(r"\$\{([\w-]+)\}")
+
+
+class Mismatch(Exception):
+    """A difference between the expectation and the answer."""
+
+    def __init__(self, path, message):
+        super().__init__(message)
+        self.path = path
+        self.message = message
+
+
+def all_cases(directory=None):
+    """Each case of cases/, sorted by id."""
+    folder = Path(directory) if directory else ROOT / "cases"
+    loaded = [json.loads(file.read_text()) for file in folder.glob("*.json")]
+    return sorted(loaded, key=lambda c: c["id"])
+
+
+def pending():
+    """The ids of the cases that each server does not pass yet (pending.json, ADR 0100)."""
+    value = json.loads((ROOT / "pending.json").read_text())
+    return {server: value.get(server, []) for server in SERVERS}
+
+
+def cases_for(server, directory=None):
+    """The cases that `server` passes: each case that is not in its pending list."""
+    waiting = pending()[server]
+    return [c for c in all_cases(directory) if c["id"] not in waiting]
+
+
+def cases(directory=None):
+    """The cases that no server has in its pending list."""
+    waiting = {case_id for ids in pending().values() for case_id in ids}
+    return [c for c in all_cases(directory) if c["id"] not in waiting]
+
+
+def fixture(name):
+    """A fixture of fixtures/: "events" or "matcher"."""
+    return json.loads((ROOT / "fixtures" / f"{name}.json").read_text())
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_strings(value, path, problems):
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        problems.append(f"{path} must be an object")
+        return
+    for key, item in value.items():
+        if not isinstance(item, str):
+            problems.append(f"{path}.{key} must be a string")
+
+
+def _check_step(step, path, problems):
+    if not isinstance(step, dict):
+        problems.append(f"{path} must be an object")
+        return
+    request = step.get("request")
+    if isinstance(request, dict):
+        if request.get("method") not in METHODS:
+            problems.append(f"{path}.request.method must be one of {', '.join(METHODS)}")
+        if not (isinstance(request.get("path"), str) and request["path"].startswith("/")):
+            problems.append(f"{path}.request.path must start with /")
+        if "auth" in request and request["auth"] not in AUTHS:
+            problems.append(f"{path}.request.auth must be one of {', '.join(AUTHS)}")
+        _check_strings(request.get("headers"), f"{path}.request.headers", problems)
+    else:
+        problems.append(f"{path}.request must be an object")
+    if "poll" in step and not isinstance(step["poll"], bool):
+        problems.append(f"{path}.poll must be a boolean")
+    expect = step.get("expect")
+    if isinstance(expect, dict):
+        status = expect.get("status")
+        if not (isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599):
+            problems.append(f"{path}.expect.status must be an HTTP status")
+        _check_strings(expect.get("headers"), f"{path}.expect.headers", problems)
+    else:
+        problems.append(f"{path}.expect must be an object")
+
+
+def check_case(value):
+    """The problems of a case, as text. An empty list for a good case."""
+    if not isinstance(value, dict):
+        return ["the case must be an object"]
+    problems = []
+    if not (isinstance(value.get("id"), str) and ID.match(value["id"])):
+        problems.append("id must be a lower-case name")
+    if not isinstance(value.get("title"), str):
+        problems.append("title must be a string")
+    covers = value.get("covers")
+    if isinstance(covers, list) and covers:
+        for index, part in enumerate(covers):
+            if part not in PARTS:
+                problems.append(f"covers[{index}] must be one of {', '.join(PARTS)}")
+    else:
+        problems.append("covers must be a list of protocol parts")
+    steps = value.get("steps")
+    if isinstance(steps, list) and steps:
+        for index, step in enumerate(steps):
+            _check_step(step, f"steps[{index}]", problems)
+    else:
+        problems.append("steps must be a list of one or more steps")
+    return problems
+
+
+def interpolate(value, captures):
+    """Puts the captured values into each ${name} of a string, or of the strings of a value."""
+    if isinstance(value, str):
+        return CAPTURE.sub(lambda m: str(captures[m.group(1)]), value)
+    if isinstance(value, list):
+        return [interpolate(item, captures) for item in value]
+    if isinstance(value, dict):
+        return {key: interpolate(item, captures) for key, item in value.items()}
+    return value
+
+
+def _join(path, key):
+    if isinstance(key, int):
+        return f"{path}[{key}]"
+    return f"{path}.{key}" if path else key
+
+
+def _show(value):
+    return json.dumps(value, separators=(",", ":"))
+
+
+def _placeholder(expected, actual, path, captures):
+    def fail(what):
+        raise Mismatch(path, f"expected {what}, got {_show(actual)}")
+
+    if expected == "$any":
+        return
+    if expected == "$string":
+        if not isinstance(actual, str):
+            fail("a string")
+    elif expected == "$number":
+        if not _is_number(actual):
+            fail("a number")
+    elif expected == "$digits":
+        if not (isinstance(actual, str) and re.fullmatch(r"\d+", actual)):
+            fail("digits")
+    elif expected == "$time":
+        if not (isinstance(actual, str) and ISO_TIME.match(actual)):
+            fail("an ISO 8601 time")
+    elif expected.startswith("$prefix:"):
+        prefix = expected[len("$prefix:") :]
+        if not (isinstance(actual, str) and actual.startswith(prefix)):
+            fail(f"a value that starts with {_show(prefix)}")
+    elif expected.startswith("$capture:"):
+        if not (isinstance(actual, str) or _is_number(actual)):
+            fail("a value to capture")
+        captures[expected[len("$capture:") :]] = actual
+    else:
+        raise Mismatch(path, f"unknown placeholder {expected}")
+
+
+def _check(expected, actual, path, captures):
+    if isinstance(expected, str):
+        if expected.startswith("$$"):
+            expected = expected[1:]
+        elif expected.startswith("$") and not expected.startswith("${"):
+            _placeholder(expected, actual, path, captures)
+            return
+        else:
+            expected = interpolate(expected, captures)
+    if isinstance(expected, list):
+        if not isinstance(actual, list):
+            raise Mismatch(path, f"expected a list, got {_show(actual)}")
+        if len(actual) != len(expected):
+            raise Mismatch(path, f"expected {len(expected)} items, got {len(actual)}")
+        for index, item in enumerate(expected):
+            _check(item, actual[index], _join(path, index), captures)
+        return
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict):
+            raise Mismatch(path, f"expected an object, got {_show(actual)}")
+        for key, item in expected.items():
+            present = key in actual
+            if item == "$absent":
+                if present:
+                    raise Mismatch(_join(path, key), "must be absent")
+                continue
+            if not present:
+                raise Mismatch(_join(path, key), "is missing")
+            _check(item, actual[key], _join(path, key), captures)
+        return
+    same_kind = type(expected) is type(actual) or (_is_number(expected) and _is_number(actual))
+    if not (same_kind and expected == actual):
+        raise Mismatch(path, f"expected {_show(expected)}, got {_show(actual)}")
+
+
+def match(expected, actual, captures=None):
+    """Matches an answer against an expectation.
+
+    Returns {"ok": True, "captures": ...} or {"ok": False, "path": ..., "message": ...}.
+    """
+    found = dict(captures or {})
+    try:
+        _check(expected, actual, "", found)
+    except Mismatch as error:
+        return {"ok": False, "path": error.path, "message": error.message}
+    return {"ok": True, "captures": found}

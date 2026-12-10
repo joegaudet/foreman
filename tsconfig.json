@@ -1,0 +1,86 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/agent-a2a"
+    },
+    {
+      "path": "./packages/agent-acp"
+    },
+    {
+      "path": "./packages/agent-ag-ui"
+    },
+    {
+      "path": "./packages/agent-mcp"
+    },
+    {
+      "path": "./packages/agent-sdk"
+    },
+    {
+      "path": "./packages/authz-benchdog"
+    },
+    {
+      "path": "./packages/cli"
+    },
+    {
+      "path": "./packages/conformance"
+    },
+    {
+      "path": "./packages/core"
+    },
+    {
+      "path": "./packages/evals"
+    },
+    {
+      "path": "./packages/livery"
+    },
+    {
+      "path": "./packages/machines"
+    },
+    {
+      "path": "./packages/memory"
+    },
+    {
+      "path": "./packages/protocol"
+    },
+    {
+      "path": "./packages/provider-anthropic"
+    },
+    {
+      "path": "./packages/provider-ollama"
+    },
+    {
+      "path": "./packages/provider-openai"
+    },
+    {
+      "path": "./packages/provider-webllm"
+    },
+    {
+      "path": "./packages/registry"
+    },
+    {
+      "path": "./packages/server"
+    },
+    {
+      "path": "./packages/skills"
+    },
+    {
+      "path": "./packages/store-browser"
+    },
+    {
+      "path": "./packages/store-fs"
+    },
+    {
+      "path": "./packages/store-http"
+    },
+    {
+      "path": "./packages/store-sql"
+    },
+    {
+      "path": "./packages/test-support"
+    },
+    {
+      "path": "./packages/voice"
+    }
+  ]
+}

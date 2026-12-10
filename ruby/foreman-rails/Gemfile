@@ -1,0 +1,12 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+gemspec
+
+gem "foreman-harness", path: "../foreman-harness"
+
+group :development do
+  gem "minitest", ">= 5.20"
+  gem "sqlite3", ">= 2.1"
+end

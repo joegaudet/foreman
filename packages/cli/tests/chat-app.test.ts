@@ -1,0 +1,77 @@
+// The keys of the Ink chat, on a fake terminal: a stdin in raw mode and a stdout that keeps
+// the last frame.
+import { PassThrough } from 'node:stream'
+import { createElement } from 'react'
+import { render } from 'ink'
+import { describe, expect, it } from 'vitest'
+import { ChatApp } from '../src/chat-ui.ts'
+import { ChatStore, initialChat } from '../src/chat-view.ts'
+import { until } from './helpers.ts'
+
+function terminal() {
+  const stdin = Object.assign(new PassThrough(), {
+    isTTY: true,
+    setRawMode: () => stdin,
+    ref: () => stdin,
+    unref: () => stdin,
+  })
+  let frame = ''
+  const stdout = Object.assign(new PassThrough(), { columns: 100, rows: 40, isTTY: true })
+  stdout.on('data', (chunk: Buffer) => {
+    frame += chunk.toString()
+  })
+  return { stdin, stdout, frame: () => frame, press: (text: string) => stdin.write(text) }
+}
+
+/** A chat with a store and the calls of the app. */
+function fakeChat() {
+  const calls: string[] = []
+  let finish = () => {}
+  const chat = {
+    store: new ChatStore(initialChat()),
+    send: (text: string) => {
+      calls.push(`send ${text}`)
+      return new Promise<{ state: 'done' }>(resolve => {
+        finish = () => resolve({ state: 'done' })
+      })
+    },
+    stop: async () => {
+      calls.push('stop')
+    },
+    answer: (yes: boolean) => calls.push(`answer ${yes}`),
+  }
+  return { chat, calls, finish: () => finish() }
+}
+
+describe('ChatApp', () => {
+  it('sends the typed line on Enter, stops on Esc, and answers an approval with y', async () => {
+    const term = terminal()
+    const { chat, calls, finish } = fakeChat()
+    const app = render(createElement(ChatApp, { chat }), {
+      stdin: term.stdin,
+      stdout: term.stdout,
+      exitOnCtrlC: false,
+      patchConsole: false,
+      // The fake terminal is interactive. Without this option, Ink finds CI in the
+      // environment and does not use interactive mode.
+      interactive: true,
+    })
+    term.press('Hi')
+    await until(() => term.frame().includes('> Hi'))
+    term.press('\r')
+    await until(() => calls.includes('send Hi'))
+    await until(() => term.frame().includes('Press Esc'))
+    term.press('\u001b')
+    await until(() => calls.includes('stop'))
+    finish()
+    chat.store.dispatch({
+      type: 'record',
+      record: { type: 'approval', id: 'p1', attributes: { state: 'pending', prompt: 'Run it?' } },
+    })
+    await until(() => term.frame().includes('Run it? [y/N]'))
+    term.press('y')
+    await until(() => calls.includes('answer true'))
+    expect(calls).toEqual(['send Hi', 'stop', 'answer true'])
+    app.unmount()
+  })
+})

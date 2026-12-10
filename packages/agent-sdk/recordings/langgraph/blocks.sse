@@ -1,0 +1,9 @@
+event: metadata
+data: {"run_id":"run-1","attempt":1}
+
+event: messages
+data: [{"content":[{"type":"text","text":"Hello ","index":0}],"additional_kwargs":{},"response_metadata":{},"type":"AIMessageChunk","name":null,"id":"run-1-m1","example":false,"tool_calls":[],"invalid_tool_calls":[],"usage_metadata":null,"tool_call_chunks":[]},{"langgraph_node":"agent","langgraph_step":1,"langgraph_triggers":["branch:to:agent"],"thread_id":null,"ls_provider":"openai","ls_model_name":"gpt-4.1"}]
+
+event: messages
+data: [{"content":[{"type":"text","text":"there.","index":0}],"additional_kwargs":{},"response_metadata":{},"type":"AIMessageChunk","name":null,"id":"run-1-m1","example":false,"tool_calls":[],"invalid_tool_calls":[],"usage_metadata":null,"tool_call_chunks":[]},{"langgraph_node":"agent","langgraph_step":1,"langgraph_triggers":["branch:to:agent"],"thread_id":null,"ls_provider":"openai","ls_model_name":"gpt-4.1"}]
+

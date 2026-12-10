@@ -1,0 +1,27 @@
+dist/
+pnpm-lock.yaml
+.changeset/*.md
+coverage/
+.claude/
+.vendor/
+declarations/
+tmp/
+test-app/dist/
+test-app/dist-jig/
+docs-app/dist/
+docs/site/guide/
+docs/site/stories/
+docs/site/404.html
+docs/site/joinery/
+# The Workbench footer kit and its written copy (scripts/workbench-footer/README.md).
+scripts/workbench-footer/
+docs/site/workbench-footer.css
+patches/
+# The Ruby and Python code of the conformance suite have their own style.
+packages/conformance/ruby/
+packages/conformance/python/
+packages/protocol/json/
+# The Workbench release kit: a copy, locked by scripts/release-kit/lock.json, and the
+# workflow that it writes from release-kit.json (node scripts/release-kit/release-kit.mjs).
+scripts/release-kit/
+.github/workflows/release.yml

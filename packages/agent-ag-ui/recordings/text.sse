@@ -1,0 +1,14 @@
+data: {"type":"RUN_STARTED","threadId":"thread-1","runId":"run-1"}
+
+data: {"type":"TEXT_MESSAGE_START","messageId":"msg-1","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-1","delta":"Hello "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-1","delta":"from "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-1","delta":"the agent."}
+
+data: {"type":"TEXT_MESSAGE_END","messageId":"msg-1"}
+
+data: {"type":"RUN_FINISHED","threadId":"thread-1","runId":"run-1","usage":[{"provider":"openai","model":"gpt-4.1","inputTokens":12,"outputTokens":5,"totalTokens":17}]}
+

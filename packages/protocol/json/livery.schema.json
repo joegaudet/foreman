@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joegaudet.com/foreman/schemas/livery.schema.json",
+  "title": "Foreman livery",
+  "type": "object",
+  "required": [
+    "name",
+    "tokens",
+    "launcher"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tokens": {
+      "description": "Values for the Joinery tokens.",
+      "type": "object",
+      "required": [
+        "light",
+        "dark"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "light": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "background": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "foreground": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "primary": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "primaryForeground": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "muted": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "mutedForeground": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "accent": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "accentForeground": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "border": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "ring": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            }
+          }
+        },
+        "dark": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "background": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "foreground": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "primary": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "primaryForeground": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "muted": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "mutedForeground": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "accent": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "accentForeground": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "border": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            },
+            "ring": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CSS color."
+            }
+          }
+        },
+        "fonts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "type": "string"
+            },
+            "heading": {
+              "type": "string"
+            },
+            "mono": {
+              "type": "string"
+            }
+          }
+        },
+        "radius": {
+          "type": "string",
+          "enum": [
+            "none",
+            "small",
+            "medium",
+            "large",
+            "full"
+          ]
+        },
+        "density": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "comfortable",
+            "spacious"
+          ]
+        }
+      }
+    },
+    "personas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "agent",
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "The id of the agent.",
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "avatar": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "accent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A CSS color."
+          },
+          "greeting": {
+            "type": "string"
+          },
+          "voice": {
+            "description": "The name of a voice of the TTS adapter.",
+            "type": "string"
+          },
+          "indicator": {
+            "type": "string",
+            "enum": [
+              "orb",
+              "bars",
+              "ring",
+              "waveform"
+            ]
+          }
+        }
+      }
+    },
+    "launcher": {
+      "type": "object",
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "bubble",
+            "side-panel",
+            "full-page",
+            "inline"
+          ]
+        },
+        "logo": {
+          "type": "string",
+          "format": "uri-reference"
+        },
+        "header": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
