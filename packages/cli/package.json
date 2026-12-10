@@ -1,6 +1,6 @@
 {
   "name": "@foreman-ts/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The foreman CLI: register tools, rules, skills, agents, providers, MCP servers, hooks and liveries, chat in the terminal, run a dev server and a bridge.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
