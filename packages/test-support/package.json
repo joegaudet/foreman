@@ -1,6 +1,6 @@
 {
   "name": "@foreman-ts/test-support",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Harnesses, FakeProvider and fakes for Foreman tests.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
