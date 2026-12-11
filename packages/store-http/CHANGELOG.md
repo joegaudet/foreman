@@ -1,5 +1,13 @@
 # @foreman-ts/store-http
 
+## 0.2.0
+
+### Patch Changes
+
+- @foreman-ts/protocol@0.2.0
+  - @foreman-ts/skills@0.2.0
+  - @foreman-ts/store-fs@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

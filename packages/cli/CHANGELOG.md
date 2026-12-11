@@ -1,5 +1,17 @@
 # @foreman-ts/cli
 
+## 0.2.0
+
+### Patch Changes
+
+- @foreman-ts/core@0.2.0
+  - @foreman-ts/evals@0.2.0
+  - @foreman-ts/livery@0.2.0
+  - @foreman-ts/protocol@0.2.0
+  - @foreman-ts/registry@0.2.0
+  - @foreman-ts/server@0.2.0
+  - @foreman-ts/skills@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes
