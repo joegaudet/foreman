@@ -62,7 +62,7 @@ export type {
   WebSpeechSynthesisOptions,
 } from './web-speech'
 export { clipSpeechToText, clipTextToSpeech, wasmTranscriber } from './clip'
-export type { WasmSpeechModel, WasmTranscriberOptions } from './clip'
+export type { EndOnSilence, WasmSpeechModel, WasmTranscriberOptions } from './clip'
 export { decodePcm16, encodePcm16, geminiLive, openAIRealtime } from './realtime'
 export type {
   GeminiLiveOptions,

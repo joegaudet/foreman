@@ -71,6 +71,31 @@ const stt = deepgramLive({ apiKey: deepgramToken, microphone: browserPcmMicropho
 The default model is `nova-3`. The adapter sends `KeepAlive` each 5 s (`keepAliveMs`). On a
 stop, it sends `CloseStream` and waits up to 3 s for the last results (`closeTimeoutMs`).
 
+## The open microphone
+
+With `endOnSilence`, `clipSpeechToText` keeps the microphone open. The user speaks, and each
+pause sends the clip to the transcriber. A pause is a level under `level` for `ms`
+milliseconds, after speech. A new clip starts at once, so the machine stays `listening`.
+
+```ts
+import { VoiceSession, browserMicrophone, clipSpeechToText } from '@foreman-ts/voice'
+import { whisperCppTranscriber } from '@foreman-ts/voice'
+
+const voice = new VoiceSession({
+  stt: clipSpeechToText({
+    microphone: browserMicrophone(),
+    transcriber: whisperCppTranscriber({ baseUrl: 'http://localhost:8080' }),
+    endOnSilence: { ms: 1200, level: 0.05 },
+  }),
+  // It gets the text of each pause. The session does not speak a reply while it listens.
+  onTranscript: text => void chatSession.send(text),
+})
+```
+
+Silence with no speech before it sends nothing. A stop (`stopListening()`, or the
+`VoiceButton` in `toggle` mode) sends the clip in progress if it has speech. The `toggle` mode
+is the open microphone with a tap to stop.
+
 ## Whisper in the browser
 
 `wasmTranscriber({ load })` runs a model in the page. `@foreman-ts/voice/transformers` has a

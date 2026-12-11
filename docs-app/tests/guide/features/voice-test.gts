@@ -8,6 +8,7 @@ import { Chat, ChatSession, SpeechIndicator, VoiceButton } from '@foreman-ts/emb
 import { VoiceSession, webSpeechRecognition, webSpeechSynthesis } from '@foreman-ts/voice'
 import { browserPcmMicrophone, deepgramLive, openAIRealtimeWebRTC } from '@foreman-ts/voice'
 import { browserMicrophone, clipSpeechToText, wasmTranscriber } from '@foreman-ts/voice'
+import { whisperCppTranscriber } from '@foreman-ts/voice'
 import { transformersWhisper } from '@foreman-ts/voice/transformers'
 import {
   ChatHarness,
@@ -88,6 +89,21 @@ module('Guide | features | voice', function (hooks) {
 
   test('OpenAI Realtime over WebRTC', async function () {
     const voice = new VoiceSession({ realtime: openAIRealtimeWebRTC({ apiKey: ephemeralToken }) })
+    await value(() => voice.state).read.should.equal('idle')
+  })
+
+  test('the open microphone', async function () {
+    const fake = new FakeChatConnection({ session: 's1', settle: settled })
+    const chatSession = new ChatSession({ id: 's1', user, connection: fake }).start()
+    const voice = new VoiceSession({
+      stt: clipSpeechToText({
+        microphone: browserMicrophone(),
+        transcriber: whisperCppTranscriber({ baseUrl: 'http://localhost:8080' }),
+        endOnSilence: { ms: 1200, level: 0.05 },
+      }),
+      // It gets the text of each pause. The session does not speak a reply while it listens.
+      onTranscript: text => void chatSession.send(text),
+    })
     await value(() => voice.state).read.should.equal('idle')
   })
 

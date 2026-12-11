@@ -55,6 +55,14 @@ realtime adapters). Each browser part takes its browser API. The defaults use th
 Do not put a real API key in a page. Give the realtime adapters an ephemeral token that your
 server makes, or point `baseUrl` or `url` at a proxy.
 
+`clipSpeechToText({ microphone, transcriber, endOnSilence: { ms, level } })` keeps the
+microphone open. After speech, a level under `level` for `ms` milliseconds ends the clip. The
+session sends the clip to the transcriber and starts a new clip at once. It gives the text as
+a final transcript with `utterance: true`. `VoiceSession` gives that text to `onTranscript`
+and stays `listening`; it does not speak a reply while it listens. Silence with no speech
+before it sends nothing. A stop sends the clip in progress if it has speech. In Ember, use
+`<VoiceButton @mode='toggle' />`: a tap opens the microphone and a tap stops it.
+
 `deepgramLive({ apiKey, microphone })` streams PCM16 from a `PcmMicrophone` (for example
 `browserPcmMicrophone()`) to Deepgram. It gives the interim results as partial transcripts
 and the final results as final transcripts. It sends `KeepAlive` on an interval, and on stop
