@@ -1,8 +1,8 @@
 # 0198: The trace context of a request and of its agent turn
 
-Status: accepted, 2026-12-11. Extends ADR 0065 and ADR 0134. Changes the first part of ADR 0127:
+Status: proposed, 2026-12-11. Extends ADR 0065 and ADR 0134. Changes the first part of ADR 0127:
 the `invoke_agent` span of the turn that a request starts is a child of the span of the
-request, not a root with a link. The maintainer agreed to this change.
+request, not a root with a link. This change to ADR 0127 needs the agreement of the maintainer.
 
 ## Context
 
