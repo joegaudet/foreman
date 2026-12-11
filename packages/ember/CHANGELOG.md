@@ -1,5 +1,16 @@
 # @foreman-ts/ember
 
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies [041c33e]
+  - @foreman-ts/voice@0.2.0
+  - @foreman-ts/core@0.2.0
+  - @foreman-ts/livery@0.2.0
+  - @foreman-ts/machines@0.2.0
+  - @foreman-ts/protocol@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

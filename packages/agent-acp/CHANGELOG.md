@@ -1,5 +1,12 @@
 # @foreman-ts/agent-acp
 
+## 0.2.0
+
+### Patch Changes
+
+- @foreman-ts/core@0.2.0
+  - @foreman-ts/protocol@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

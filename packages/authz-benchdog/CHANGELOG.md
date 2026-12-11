@@ -1,5 +1,12 @@
 # @foreman-ts/authz-benchdog
 
+## 0.2.0
+
+### Patch Changes
+
+- @foreman-ts/protocol@0.2.0
+  - @foreman-ts/server@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes
