@@ -46,7 +46,14 @@ export { loopAgents, skillIndex } from './core'
 export type { AgentContext, AgentFactory, LoopAgentsOptions } from './core'
 export { CostTracker } from './costs'
 export type { CostEntry, CostTotals, CostTrackerOptions } from './costs'
-export { TRACER_NAME, defaultTracer, otelAttributes, traceSpan, turnTracer } from './telemetry'
+export {
+  TRACER_NAME,
+  defaultTracer,
+  otelAttributes,
+  requestContext,
+  traceSpan,
+  turnTracer,
+} from './telemetry'
 export { conformanceAgents } from './conformance'
 export { DEFAULT_MAX_ATTACHMENT_BYTES, MemoryAttachmentStore } from './attachments'
 export type { AttachmentStore } from './attachments'

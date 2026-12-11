@@ -36,7 +36,7 @@ export type {
 } from './runner'
 export { AgentTurn, runAgentTurn } from './agent-turn'
 export type { AgentTurnBody, AgentTurnConfig, RemoteOutcome } from './agent-turn'
-export { GEN_AI, GEN_AI_OPERATIONS } from './trace'
+export { GEN_AI, GEN_AI_OPERATIONS, iterateInSpan, runInSpan } from './trace'
 export type { SpanAttributes, SpanOptions, SpanValue, TraceSpan, TurnTracer } from './trace'
 export { modelHistory, storedMessage } from './history'
 export type { StoredMessage, StoredToolCall } from './history'

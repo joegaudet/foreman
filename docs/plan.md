@@ -536,3 +536,8 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   `release.yml` comes from `release-kit.json`, the kit publishes the npm packages, and the
   `build:release` script runs the release check and copies the `LICENSE`. The PyPI and RubyGems
   jobs use the environment `release`.
+- 2026-12-11 (ADR 0198): the trace of a request continues into the agent turn. Each server
+  reads the W3C `traceparent` header with the OpenTelemetry API. The `invoke_agent` span of the
+  turn that a request starts is a child of the span of the request; the turn of a next agent
+  has a link. In Node, the `chat` and `execute_tool` spans are the active span while the
+  provider and the tool run. This changes the link of ADR 0127 for the first turn.

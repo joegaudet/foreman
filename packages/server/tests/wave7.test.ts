@@ -249,7 +249,7 @@ describe('a multi-agent turn', () => {
 })
 
 describe('the span of an agent turn', () => {
-  it('links the invoke_agent span to the span of the POST /foreman/turns request', async () => {
+  it('makes the invoke_agent span a child of the span of the POST /foreman/turns request', async () => {
     const exporter = new InMemorySpanExporter()
     const tracer = new TracerProvider({
       spanProcessors: [new SimpleSpanProcessor({ exporter })],
@@ -260,6 +260,9 @@ describe('the span of an agent turn', () => {
     const spans = exporter.getFinishedSpans()
     const request = spans.find(span => span.name === 'POST /foreman/turns')
     const invoke = spans.find(span => span.name === 'invoke_agent Helper')
-    expect(invoke?.links.map(link => link.context.spanId)).toEqual([request?.spanContext().spanId])
+    // The request starts the turn, so it is the parent, with no link (ADR 0198).
+    expect(invoke?.parentSpanContext?.spanId).toBe(request?.spanContext().spanId)
+    expect(invoke?.spanContext().traceId).toBe(request?.spanContext().traceId)
+    expect(invoke?.links).toEqual([])
   })
 })

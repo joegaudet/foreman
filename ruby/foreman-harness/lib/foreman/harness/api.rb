@@ -58,7 +58,9 @@ module Foreman
         attributes = { "http.request.method" => method, "http.route" => route,
                        "url.path" => "#{Protocol::API_BASE}#{path}" }
         attributes["foreman.resource.type"] = type if type
-        Telemetry.span(@tracer, "#{method} #{route}", :server, attributes) do |span|
+        # The span is a child of the span in the `traceparent` header (ADR 0198).
+        parent = Telemetry.request_context(env)
+        Telemetry.span(@tracer, "#{method} #{route}", :server, attributes, parent: parent) do |span|
           answer_request(env, method, path).tap { |response| Telemetry.end_http(span, response[0]) }
         end
       end

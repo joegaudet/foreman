@@ -124,7 +124,8 @@ server sends `presence` when the set of users of a room changes. Agents are not 
 - [Safety](../features/safety.md): auth, approvals, budgets, rate limits and the vault.
 - [Dovetail](../features/dovetail.md): the routes under `/foreman/dovetail`.
 - [Observability](../features/observability.md): spans and cost. The `invoke_agent` span of a
-  turn has a link to the span of its `POST /foreman/turns` request.
+  turn is a child of the span of its `POST /foreman/turns` request, in the trace of the
+  `traceparent` header.
 - Hooks: a `hook` resource names a session event (`machine`, `notification.run-done` or `*`).
   The server sends `{ hook, event }` to its URL as a signed POST.
 

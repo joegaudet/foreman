@@ -116,6 +116,11 @@ request to the model and one span for each tool run:
 A failed request or tool marks its span with `fail(message)`. Core has no OpenTelemetry
 dependency; `@foreman-ts/server` makes a `TurnTracer` from an OpenTelemetry tracer.
 
+A span can have `run(work)` (ADR 0198): it runs `work` while the span is the active span of the
+host. The runner calls the provider, each step of its stream, and each tool through `run`. Thus
+the requests that they send are in the context of their span. A span with no `run` works as
+before.
+
 ## The prompt cache layout
 
 `buildRequest` puts the parts that change least first: the system prompt and the rules, the

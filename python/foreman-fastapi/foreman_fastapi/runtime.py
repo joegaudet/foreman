@@ -170,8 +170,11 @@ class Runtime:
         with self.lock:
             self._runs[turn["id"]] = run
 
+        # The context of the request goes into the thread of the turn (ADR 0198).
+        origin = telemetry.current_context()
+
         def work():
-            self._run(run, turn, session_id, agents)
+            self._run(run, turn, session_id, agents, origin)
 
         if self._spawn:
             self._spawn(work)
@@ -249,7 +252,9 @@ class Runtime:
 
     # The run.
 
-    def _run(self, run, turn, session_id, agents):
+    def _run(self, run, turn, session_id, agents, origin=None):
+        """`origin` is the context of the request that starts the turn. The first turn is a child
+        of its span. The turn of each next agent starts a new trace with a link to it (ADR 0198)."""
         try:
             for index, agent_id in enumerate(agents):
                 if index > 0:
@@ -258,7 +263,8 @@ class Runtime:
                     turn = self._write(run, None, lambda data=data: self.resources.insert("turn", data))
                     with self.lock:
                         self._runs[turn["id"]] = run
-                if not self._turn(run, turn["id"], session_id, agent_id):
+                trace = {"parent": origin} if index == 0 else {"link": origin}
+                if not self._turn(run, turn["id"], session_id, agent_id, trace):
                     return
                 self._write(run, None, lambda queue=agents[index:]: self._agent_done(session_id, queue))
         except _Stopped:
@@ -311,7 +317,7 @@ class Runtime:
         self._write(run, turn_id, change, force)
         return False
 
-    def _turn(self, run, turn_id, session_id, agent_id):
+    def _turn(self, run, turn_id, session_id, agent_id, trace=None):
         """Runs one agent turn in an `invoke_agent` span. Gives True when the turn is done."""
         agent = self.resources.find("agent", agent_id)
         attributes = agent["attributes"]
@@ -326,7 +332,7 @@ class Runtime:
         if attributes.get("model"):
             span_attributes[names["request_model"]] = attributes["model"]
         name = f"{telemetry.INVOKE_AGENT} {attributes['name']}"
-        with telemetry.span(self._tracer, name, "INTERNAL", span_attributes) as current:
+        with telemetry.span(self._tracer, name, "INTERNAL", span_attributes, **(trace or {})) as current:
             budget = budget_of(self.resources, self.resources.find("session", session_id))
             timeout = budget["attributes"]["timeoutMs"] if budget else None
             timer = threading.Timer(timeout / 1000, run.stop, kwargs={"timed_out": True}) if timeout is not None else None

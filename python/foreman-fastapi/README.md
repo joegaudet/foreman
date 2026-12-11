@@ -68,6 +68,12 @@ Give `tracer=` to `Foreman` (ADR 0065). The tracer has the shape of the OpenTele
 package is installed, the spans get its `SpanKind` and an `ERROR` status. With no tracer, the
 API makes no span. The tests use the real API and SDK (the `test` extra).
 
+The trace context (ADR 0198) works when `opentelemetry-api` is installed. The span of a request
+is a child of the span in the W3C `traceparent` header (`opentelemetry.propagate` reads it).
+The `invoke_agent` span of the turn that a request starts is a child of the span of the request,
+also when the turn runs in a new thread. The turn of each next agent of a multi-agent turn
+starts a new trace with a link to the span of the request.
+
 - `<method> <route>` (kind `SERVER`), for each request, as `GET /foreman/sessions/{id}`:
   `http.request.method`, `http.route`, `url.path`, `http.response.status_code`,
   `foreman.resource.type`, and `error.type` for a 5xx answer.

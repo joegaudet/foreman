@@ -27,12 +27,12 @@ import { ResourceError, checkWrite, isRegistryKind } from '@foreman-ts/registry'
 import type { RelationshipFilter, Resources } from '@foreman-ts/registry'
 import { bearerToken } from './auth'
 import type { Action, Authenticate, Authorize, Principal } from './auth'
-import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
-import type { Span, Tracer } from '@opentelemetry/api'
+import { SpanKind, SpanStatusCode, context, trace } from '@opentelemetry/api'
+import type { Context as TraceContext, Tracer } from '@opentelemetry/api'
 import type { RateLimiter } from './rate-limit'
 import type { AttachmentStore } from './attachments'
 import type { SessionRuntime } from './runtime'
-import { defaultTracer } from './telemetry'
+import { defaultTracer, requestContext } from './telemetry'
 
 export interface HttpOptions {
   resources: Resources
@@ -49,7 +49,7 @@ export interface HttpOptions {
   onError?(error: unknown): void
 }
 
-type Env = { Variables: { principal: Principal; span: Span } }
+type Env = { Variables: { principal: Principal; trace: TraceContext } }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -172,7 +172,7 @@ function attributesOf(body: unknown): Record<string, unknown> {
 
 /** The handlers of one resource type. The default handlers use the resource service. */
 interface TypeHandlers {
-  create(body: unknown, principal: Principal, span: Span): Promise<StoredRecord>
+  create(body: unknown, principal: Principal, trace: TraceContext): Promise<StoredRecord>
   update(id: string, body: unknown, principal: Principal): Promise<StoredRecord>
   remove(id: string): Promise<boolean>
 }
@@ -219,7 +219,7 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
       }
     case 'turn':
       return {
-        async create(body, principal, span) {
+        async create(body, principal, parent) {
           const sessionId = relatedId(body, 'session')
           if (sessionId === undefined)
             throw new ResourceError(
@@ -269,7 +269,7 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
             if (mode !== undefined && mode !== null) await runtime.changeMode(sessionId, mode)
             await runtime.startAgentTurn(turn, sessionId, principal.id, {
               ...(agents === undefined || agents.length === 0 ? {} : { agents }),
-              link: span.spanContext(),
+              parent,
             })
             return resources.find('turn', turn.id)
           }
@@ -384,18 +384,25 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
   // One server span for each request (ADR 0065), with the HTTP semantic conventions.
   app.use('/foreman/*', async (c, next) => {
     const { route, type } = routeOf(c.req.path)
-    const span = tracer.startSpan(`${c.req.method} ${route}`, {
-      kind: SpanKind.SERVER,
-      attributes: {
-        'http.request.method': c.req.method,
-        'http.route': route,
-        'url.path': c.req.path,
-        ...(type === undefined ? {} : { 'foreman.resource.type': type }),
+    // The span is a child of the span in the `traceparent` header (ADR 0198).
+    const parent = requestContext(c.req.raw.headers)
+    const span = tracer.startSpan(
+      `${c.req.method} ${route}`,
+      {
+        kind: SpanKind.SERVER,
+        attributes: {
+          'http.request.method': c.req.method,
+          'http.route': route,
+          'url.path': c.req.path,
+          ...(type === undefined ? {} : { 'foreman.resource.type': type }),
+        },
       },
-    })
-    c.set('span', span)
+      parent,
+    )
+    const active = trace.setSpan(parent, span)
+    c.set('trace', active)
     try {
-      await next()
+      await context.with(active, next)
     } finally {
       const status = c.res.status
       span.setAttribute('http.response.status_code', status)
@@ -499,7 +506,7 @@ export function foremanRoutes(options: HttpOptions): Hono<Env> {
       if (!(await allowed(c, 'create'))) return forbidden(c)
       const body = await readBody(c)
       if (body === undefined) return problem(c, 'bad-request', 'The body is not JSON.')
-      const record = await handlers.create(body, c.get('principal'), c.get('span'))
+      const record = await handlers.create(body, c.get('principal'), c.get('trace'))
       return jsonApi(c, { data: present(record) }, 201, {
         location: resourcePath(type, record.id),
       })

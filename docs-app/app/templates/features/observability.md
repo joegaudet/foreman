@@ -33,8 +33,14 @@ The turn runner makes a `chat <model>` span for each model request and an `execu
 the HTTP spans and an `invoke_agent <agent>` span for each agent turn with
 `@opentelemetry/api`. Give `tracer`, or register an OpenTelemetry SDK.
 
-The run of a turn continues after the answer to `POST /foreman/turns`. So the `invoke_agent`
-span has a link to the span of that request, and starts its own trace.
+Each server reads the W3C `traceparent` header of a request, so the span of the request is a
+child of the span of the browser. The `invoke_agent` span of the turn that
+`POST /foreman/turns` starts is a child of the span of that request. Thus one trace goes from
+the browser to each model request and each tool run. In a multi-agent turn, the turn of each
+next agent starts a new trace with a link to the span of the request. In the Node server, the
+`chat` and `execute_tool` spans are the active span while the provider and the tool run. The
+header needs the propagator of an OpenTelemetry SDK, and the active span needs its context
+manager.
 
 The spans use the GenAI attribute names: `gen_ai.operation.name`, `gen_ai.request.model`,
 `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, the cache tokens, and

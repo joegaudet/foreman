@@ -167,8 +167,22 @@ with no SDK.
   makes them (see the README of `@foreman-ts/core`), with `gen_ai.conversation.id`. In the
   `runTurn` seam, the server makes the `execute_tool` span, with `foreman.tool.execution`.
 
-The run of a turn goes on after the answer to `POST /foreman/turns`, so `invoke_agent` is the
-root of its own trace. It has a link to the span of the `POST /foreman/turns` request.
+The trace context (ADR 0198):
+
+- The span of a request is a child of the span in the W3C `traceparent` header. When the host
+  has an active span, that span stays the parent.
+- The `invoke_agent` span of the turn that `POST /foreman/turns` starts is a child of the span
+  of that request. The run goes on after the answer, so the child ends after its parent. In a
+  multi-agent turn, the turn of each next agent starts later: its span starts a new trace and
+  has a link to the span of the request.
+- The `invoke_agent`, `chat` and `execute_tool` spans are the active span while their work
+  runs. So the span of an outgoing `fetch` (a model provider, a webhook, an MCP server) is a
+  child of the `chat` or `execute_tool` span.
+
+The header needs a propagator and the active span needs a context manager. An OpenTelemetry SDK
+registers the two (`NodeTracerProvider#register()` or `NodeSDK`). The `fetch` spans need an
+instrumentation of `fetch` in the host. A host that starts a turn with
+`runtime.startAgentTurn` gives `parent` (a `Context`) or `link` (a `SpanContext`).
 
 ## The Dovetail bridge
 

@@ -27,7 +27,7 @@ import { compactHistory } from './summary'
 import type { Tool, ToolCallRequest, ToolOutcome } from './tools'
 import { ToolRouter } from './tools'
 import type { TraceSpan, TurnTracer } from './trace'
-import { GEN_AI, GEN_AI_OPERATIONS } from './trace'
+import { GEN_AI, GEN_AI_OPERATIONS, iterateInSpan, runInSpan } from './trace'
 import type { TrimOptions } from './trim'
 
 /** A person decides an `ask` call. */
@@ -445,7 +445,9 @@ export class TurnRunner {
       const span = this.#chatSpan()
       const used = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
       try {
-        for await (const chunk of config.provider.stream(request, { signal: this.#signal })) {
+        for await (const chunk of iterateInSpan(span, () =>
+          config.provider.stream(request, { signal: this.#signal }),
+        )) {
           switch (chunk.type) {
             case 'text-delta':
               if (this.turn.can.stream) yield this.#turnEvent('stream')
@@ -558,11 +560,13 @@ export class TurnRunner {
         },
       }) ?? null
     try {
-      const outcome = await this.#router.run(request, {
-        toolCallId: request.id,
-        turnId: this.input.turnId,
-        signal: this.#signal,
-      })
+      const outcome = await runInSpan(span, () =>
+        this.#router.run(request, {
+          toolCallId: request.id,
+          turnId: this.input.turnId,
+          signal: this.#signal,
+        }),
+      )
       if (!outcome.ok) span?.fail(outcome.error)
       return outcome
     } catch (error) {

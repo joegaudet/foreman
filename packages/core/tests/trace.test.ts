@@ -3,6 +3,7 @@ import type { ProviderMessage } from '@foreman-ts/protocol'
 import { FakeProvider } from '@foreman-ts/test-support'
 import type {
   AgentEvent,
+  Provider,
   SpanAttributes,
   SpanOptions,
   TraceSpan,
@@ -175,5 +176,102 @@ describe('the spans of the turn runner', () => {
     expect(tracer.spans).toHaveLength(1)
     expect(tracer.spans[0]?.ended).toBe(true)
     expect(tracer.spans[0]?.error).toBe('The operation was aborted')
+  })
+})
+
+describe('the active span of the turn runner (ADR 0198)', () => {
+  /** A tracer whose spans have `run`: the name of the span is in `active` while the work runs. */
+  function activeTracer(): TurnTracer & { active: string[] } {
+    const active: string[] = []
+    return {
+      active,
+      startSpan(name: string): TraceSpan {
+        return {
+          setAttributes() {},
+          fail() {},
+          end() {},
+          run<T>(work: () => T): T {
+            active.push(name)
+            try {
+              return work()
+            } finally {
+              active.pop()
+            }
+          },
+        }
+      },
+    }
+  }
+
+  it('calls the provider and the tool while their span is the active span', async () => {
+    const fake = new FakeProvider([
+      FakeProvider.toolCall('echo', { text: 'a' }),
+      FakeProvider.text('Done.'),
+    ])
+    const tracer = activeTracer()
+    const seen: (string | undefined)[] = []
+    const provider: Provider = {
+      name: 'probe',
+      stream(request, options) {
+        seen.push(tracer.active.at(-1))
+        const chunks = fake.stream(request, options)[Symbol.asyncIterator]()
+        return {
+          [Symbol.asyncIterator]: () => ({
+            next() {
+              seen.push(tracer.active.at(-1))
+              return chunks.next()
+            },
+          }),
+        }
+      },
+    }
+    const events = await run(
+      runTurn(
+        {
+          name: 'helper',
+          provider,
+          model: 'test-model',
+          tools: [
+            {
+              name: 'echo',
+              description: 'Gives back the text.',
+              inputSchema: { type: 'object' },
+              run: args => {
+                seen.push(tracer.active.at(-1))
+                return String(args.text)
+              },
+            },
+          ],
+        },
+        { turnId: 't1', history: [user('x')] },
+        { tracer },
+      ),
+    )
+    expect(events.at(-1)).toMatchObject({ type: 'done' })
+    expect(new Set(seen)).toEqual(new Set(['chat test-model', 'execute_tool echo']))
+    expect(tracer.active).toEqual([])
+  })
+
+  it('stops the stream of the provider when the consumer stops', async () => {
+    let returned = false
+    const provider: Provider = {
+      name: 'probe',
+      stream: () => ({
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve({ done: false, value: { type: 'text-delta', text: 'a' } }),
+          return() {
+            returned = true
+            return Promise.resolve({ done: true, value: undefined })
+          },
+        }),
+      }),
+    }
+    for await (const event of runTurn(
+      { name: 'helper', provider, model: 'test-model' },
+      { turnId: 't1', history: [user('x')] },
+      { tracer: activeTracer() },
+    ))
+      if (event.type === 'text-delta') break
+    expect(returned).toBe(true)
   })
 })

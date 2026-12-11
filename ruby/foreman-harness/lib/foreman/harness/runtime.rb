@@ -78,7 +78,9 @@ module Foreman
           fire_session(session_id, machine, "submit", agents)
           @signals[turn["id"]] = cancel
         end
-        thread = @spawn.call { run_agents(turn, session_id, agents, cancel) }
+        # The context of the request goes into the thread of the turn (ADR 0198).
+        origin = Telemetry.current_context
+        thread = @spawn.call { run_agents(turn, session_id, agents, cancel, origin) }
         @lock.synchronize { @threads << thread } if thread.is_a?(Thread)
         turn
       end
@@ -193,11 +195,14 @@ module Foreman
         end
       end
 
-      def run_agents(turn, session_id, agents, cancel)
+      # `origin` is the context of the request that starts the turn. The first turn is a child of
+      # its span. The turn of each next agent starts a new trace with a link to it (ADR 0198).
+      def run_agents(turn, session_id, agents, cancel, origin = nil)
         current = turn
         agents.each_with_index do |agent_id, index|
           current = next_turn(current, session_id, agent_id, cancel) if index.positive?
-          break unless run_turn(current, session_id, agent_id, cancel) == "done"
+          trace = index.zero? ? { parent: origin } : { link: origin }
+          break unless run_turn(current, session_id, agent_id, cancel, trace) == "done"
 
           @lock.synchronize do
             session = @resources.get("session", session_id)
@@ -235,14 +240,14 @@ module Foreman
       end
 
       # Runs one agent turn with the loop. Gives the final state of the turn.
-      def run_turn(turn, session_id, agent_id, cancel)
+      def run_turn(turn, session_id, agent_id, cancel, trace = {})
         agent = @resources.find("agent", agent_id)
         name = agent["attributes"]["name"]
         attributes = { Telemetry::OPERATION_NAME => Telemetry::INVOKE_AGENT, Telemetry::AGENT_NAME => name,
                        Telemetry::AGENT_ID => agent_id, Telemetry::CONVERSATION_ID => session_id,
                        Telemetry::TURN_ID => turn["id"] }
         attributes[Telemetry::REQUEST_MODEL] = agent["attributes"]["model"] if agent["attributes"]["model"]
-        Telemetry.span(@tracer, "#{Telemetry::INVOKE_AGENT} #{name}", :internal, attributes) do |span|
+        Telemetry.span(@tracer, "#{Telemetry::INVOKE_AGENT} #{name}", :internal, attributes, **trace) do |span|
           loop_turn(turn, session_id, agent, cancel).tap { |state| span.set_attribute(Telemetry::TURN_STATE, state) }
         end
       end

@@ -33,6 +33,7 @@ import {
   costOf,
   modelHistory,
   priceOf,
+  runInSpan,
   storedMessage,
 } from '@foreman-ts/core'
 import type {
@@ -45,12 +46,19 @@ import type {
   TokenUsage,
   TurnTracer,
 } from '@foreman-ts/core'
-import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
-import type { Link, Span, SpanContext, Tracer } from '@opentelemetry/api'
+import {
+  ROOT_CONTEXT,
+  SpanKind,
+  SpanStatusCode,
+  context as otelContext,
+  trace,
+} from '@opentelemetry/api'
+import type { Context, Link, Span, SpanContext, Tracer } from '@opentelemetry/api'
 import type { ClientToolResult, DovetailBridge } from './bridge'
 import type { AgentFactory } from './core'
 import type { CostTracker } from './costs'
 import { defaultTracer, otelAttributes, turnTracer } from './telemetry'
+import type { TurnOrigin } from './telemetry'
 import { callConfiguredWebhook } from './webhook'
 import type { WebhookSettings } from './webhook'
 import type { Vault } from './vault'
@@ -164,7 +172,13 @@ interface Live {
 export interface AgentTurnOptions {
   /** The agents of the turn, in order. The first one is the author of the turn. */
   agents?: readonly string[]
-  /** The span of the `POST /foreman/turns` request. The `invoke_agent` span links to it. */
+  /**
+   * The context of the request that starts the turn (ADR 0198). The `invoke_agent` span of the
+   * turn is a child of the span of this context. The turn of each next agent of a multi-agent
+   * turn starts after the request, so its span starts a new trace with a link to that span.
+   */
+  parent?: Context
+  /** A span to which the `invoke_agent` span of each turn has a link, with no `parent`. */
   link?: SpanContext
 }
 
@@ -341,7 +355,11 @@ export class SessionRuntime {
       throw new ResourceError('conflict', 'The session is not ready for an agent turn.')
     live.stopped = false
     await this.#sessionEvent(sessionId, 'submit', [[...(options.agents ?? [agent.id])]])
-    this.#runTurn(live, sessionId, turn, agent, user, options.link)
+    const origin: TurnOrigin = {
+      ...(options.parent === undefined ? {} : { parent: options.parent }),
+      ...(options.link === undefined ? {} : { link: options.link }),
+    }
+    this.#runTurn(live, sessionId, turn, agent, user, origin)
   }
 
   /**
@@ -355,15 +373,15 @@ export class SessionRuntime {
     turn: RecordOf<'turn'>,
     agent: RecordOf<'agent'>,
     user: string | null,
-    link: SpanContext | undefined,
+    origin: TurnOrigin,
   ): void {
     const machine = new TurnMachine()
     const abort = new AbortController()
     const entry = { machine, abort, done: Promise.resolve() }
     live.turns.set(turn.id, entry)
-    entry.done = this.#traced(sessionId, turn, agent, machine, abort.signal, user, link)
+    entry.done = this.#traced(sessionId, turn, agent, machine, abort.signal, user, origin)
       .finally(() => live.turns.delete(turn.id))
-      .then(() => this.#nextAgent(live, sessionId, turn, user, link))
+      .then(() => this.#nextAgent(live, sessionId, turn, user, origin))
   }
 
   async #nextAgent(
@@ -371,7 +389,7 @@ export class SessionRuntime {
     sessionId: string,
     previous: RecordOf<'turn'>,
     user: string | null,
-    link: SpanContext | undefined,
+    origin: TurnOrigin,
   ): Promise<void> {
     const holder = live.session.holder
     if (live.stopped === true || live.session.state.value !== 'agentTurn' || holder === null) return
@@ -388,7 +406,13 @@ export class SessionRuntime {
       },
     })
     this.#publish(turn, sessionId)
-    this.#runTurn(live, sessionId, turn, agent, user, link)
+    // This turn starts after the request of the first turn: its span gets a link (ADR 0198).
+    const request = origin.parent === undefined ? undefined : trace.getSpanContext(origin.parent)
+    const next: TurnOrigin =
+      origin.parent === undefined
+        ? origin
+        : { root: true, ...(request === undefined ? {} : { link: request }) }
+    this.#runTurn(live, sessionId, turn, agent, user, next)
     await this.settled(turn.id)
   }
 
@@ -531,24 +555,32 @@ export class SessionRuntime {
     machine: TurnMachine,
     signal: AbortSignal,
     user: string | null,
-    link: SpanContext | undefined,
+    origin: TurnOrigin,
   ): Promise<void> {
     const tracer = this.#options.tracer ?? defaultTracer()
     const model = agent.attributes.model
-    // The run outlives the request, so the request span is a link, not the parent.
-    const links: Link[] = link === undefined ? [] : [{ context: link }]
-    const span = tracer.startSpan(`${GEN_AI_OPERATIONS.invokeAgent} ${agent.attributes.name}`, {
-      kind: SpanKind.INTERNAL,
-      links,
-      attributes: otelAttributes({
-        [GEN_AI.operationName]: GEN_AI_OPERATIONS.invokeAgent,
-        [GEN_AI.agentName]: agent.attributes.name,
-        [GEN_AI.agentId]: agent.id,
-        [GEN_AI.conversationId]: sessionId,
-        [GEN_AI.turnId]: turn.id,
-        ...(model === null ? {} : { [GEN_AI.requestModel]: model }),
-      }),
-    })
+    // The request that starts the turn is the parent. A turn that starts after its request
+    // (the next agent of a multi-agent turn) is the root of a new trace with a link (ADR 0198).
+    const { parent, link } = origin
+    const links: Link[] = parent === undefined && link !== undefined ? [{ context: link }] : []
+    const within = origin.root === true ? ROOT_CONTEXT : (parent ?? otelContext.active())
+    const span = tracer.startSpan(
+      `${GEN_AI_OPERATIONS.invokeAgent} ${agent.attributes.name}`,
+      {
+        kind: SpanKind.INTERNAL,
+        links,
+        attributes: otelAttributes({
+          [GEN_AI.operationName]: GEN_AI_OPERATIONS.invokeAgent,
+          [GEN_AI.agentName]: agent.attributes.name,
+          [GEN_AI.agentId]: agent.id,
+          [GEN_AI.conversationId]: sessionId,
+          [GEN_AI.turnId]: turn.id,
+          ...(model === null ? {} : { [GEN_AI.requestModel]: model }),
+        }),
+      },
+      within,
+    )
+    const active = trace.setSpan(within, span)
     const context: RunContext = {
       sessionId,
       turn,
@@ -557,10 +589,11 @@ export class SessionRuntime {
       signal,
       user,
       span,
-      tracer: turnTracer(tracer, span, { [GEN_AI.conversationId]: sessionId }),
+      tracer: turnTracer(tracer, span, { [GEN_AI.conversationId]: sessionId }, within),
     }
     try {
-      await this.#run(context)
+      // The span of the turn is the active span while the turn runs.
+      await otelContext.with(active, () => this.#run(context))
     } finally {
       const record = await this.#resources.get('turn', turn.id)
       if (record !== null) {
@@ -1088,7 +1121,9 @@ export class SessionRuntime {
                 'foreman.tool.execution': tool.attributes.execution,
               },
             })
-            const result = await this.#execute(sessionId, turnId, id, tool, call, signal)
+            const result = await runInSpan(span, () =>
+              this.#execute(sessionId, turnId, id, tool, call, signal),
+            )
             if (!result.ok) span.fail(result.error.message)
             span.end()
             if (result.ok) {

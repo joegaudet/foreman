@@ -20,6 +20,44 @@ export interface TraceSpan {
   /** Marks the span as failed, with the message of the error. */
   fail(message: string): void
   end(): void
+  /**
+   * Runs `work` while the span is the active span of the host (ADR 0198), and gives its
+   * result. A span with no `run` has no active context: the runner calls `work` directly.
+   */
+  run?<T>(work: () => T): T
+}
+
+/** Runs `work` while `span` is the active span, when the span can do that (ADR 0198). */
+export function runInSpan<T>(span: TraceSpan | null | undefined, work: () => T): T {
+  return span?.run === undefined ? work() : span.run(work)
+}
+
+/**
+ * The values of `source`, where the call of `source` and each step of its iterator run while
+ * `span` is the active span (ADR 0198). Thus the requests that a provider sends are in the
+ * context of its `chat` span.
+ */
+export async function* iterateInSpan<T>(
+  span: TraceSpan | null | undefined,
+  source: () => AsyncIterable<T>,
+): AsyncGenerator<T> {
+  const iterator = runInSpan(span, () => source()[Symbol.asyncIterator]())
+  let open = true
+  try {
+    for (;;) {
+      const step = await runInSpan(span, () => iterator.next())
+      if (step.done === true) {
+        open = false
+        return
+      }
+      yield step.value
+    }
+  } catch (error) {
+    open = false
+    throw error
+  } finally {
+    if (open) await runInSpan(span, () => iterator.return?.())
+  }
 }
 
 /** Starts the spans of a turn. A span starts as a child of the span of the turn, if any. */

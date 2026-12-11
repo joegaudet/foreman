@@ -159,7 +159,9 @@ class Api:
         attributes = {"http.request.method": method, "http.route": route, "url.path": protocol.API_BASE + path}
         if type_ is not None:
             attributes["foreman.resource.type"] = type_
-        with telemetry.span(self._tracer, f"{method} {route}", "SERVER", attributes) as current:
+        # The span is a child of the span in the `traceparent` header (ADR 0198).
+        parent = telemetry.request_context(headers)
+        with telemetry.span(self._tracer, f"{method} {route}", "SERVER", attributes, parent=parent) as current:
             response = self._answer_request(method, path, query, headers, body)
             telemetry.end_http(current, response.status)
             return response
