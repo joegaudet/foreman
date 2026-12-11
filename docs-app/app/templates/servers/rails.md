@@ -2,8 +2,8 @@
 
 `foreman-rails` is the Rails engine of Foreman. It has the JSON:API on ActiveRecord, the session
 events over ActionCable through Dovetail, a Pundit-style policy hook, and an agent runtime. It
-uses `foreman-harness`, the Ruby core, for the rules of the API and the runtime. Neither gem is
-on rubygems.org yet.
+uses `foreman-harness`, the Ruby core, for the rules of the API and the runtime. Both gems are
+on RubyGems.org. Install the engine with `bundle add foreman-rails`.
 
 ```ruby
 # config/initializers/foreman.rb

@@ -2,7 +2,7 @@
 
 The FastAPI package of [Foreman](https://joegaudet.com/foreman/): the JSON:API of the protocol
 on SQLAlchemy, the session events over SSE and WebSocket through Dovetail, and a policy hook.
-Not released yet. It needs Python 3.11 or later.
+Install it with `pip install foreman-fastapi`. It needs Python 3.11 or later.
 
 ```python
 from fastapi import FastAPI

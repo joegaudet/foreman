@@ -2,7 +2,7 @@
 
 The Rails engine of [Foreman](https://joegaudet.com/foreman/): the JSON:API of the protocol on
 ActiveRecord, the session events over ActionCable through Dovetail, and a Pundit-style policy
-hook. Not released yet. It uses `foreman-harness` for the rules of the API.
+hook. Install it with `bundle add foreman-rails`. It uses `foreman-harness` for the rules of the API.
 
 ```ruby
 # config/initializers/foreman.rb
