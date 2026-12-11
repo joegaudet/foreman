@@ -2,7 +2,7 @@
 
 `foreman-fastapi` is the FastAPI package of Foreman. It has the JSON:API on SQLAlchemy, the
 session events over SSE and WebSocket through a small Dovetail server, a policy hook, and an
-agent runtime. It needs Python 3.11 or later. It is not on PyPI yet.
+agent runtime. It needs Python 3.11 or later. It is on PyPI: `pip install foreman-fastapi`.
 
 ```python
 from fastapi import FastAPI

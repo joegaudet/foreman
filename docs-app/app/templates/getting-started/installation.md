@@ -42,6 +42,11 @@ Add the provider packages and the agent adapters that you use:
 The Rails engine is the gem `foreman-rails`. The FastAPI package is `foreman-fastapi`. See
 [Rails](../servers/rails.md) and [FastAPI](../servers/fastapi.md).
 
+```bash
+bundle add foreman-rails
+pip install foreman-fastapi
+```
+
 ## The CLI
 
 ```bash

@@ -3,7 +3,8 @@
 The Ember components of Foreman: the chat, the thread, the turns, the composer, the turn bar,
 the agent picker, the skills panel, tool calls, approvals, presence, voice, the livery and the
 launcher. They use Joinery components and tokens, and read their state from Switchyard
-machines. It is a v2 addon. Not released yet.
+machines. It is a v2 addon. Install it with
+`pnpm add @foreman-ts/ember`.
 
 ```gts
 import { Chat, ChatSession, Launcher, Livery, VoiceButton } from '@foreman-ts/ember'

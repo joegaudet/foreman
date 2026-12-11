@@ -11,20 +11,29 @@ Switchyard machines hold the state. Dovetail carries the realtime traffic.
 - Guide: [joegaudet.com/foreman/guide](https://joegaudet.com/foreman/guide/)
 - Stories: [joegaudet.com/foreman/stories](https://joegaudet.com/foreman/stories/)
 
-## Status: on the bench
+## Status: released
 
-Foreman is not released. The packages are at version 0.0.0 and are not on npm yet. The plan is
+Foreman is released. The first release is 0.1.0. The `@foreman-ts/*` packages are on npm. The
+gems `foreman-harness` and `foreman-rails` are on RubyGems.org, and `foreman-fastapi` is on
+PyPI. [The releases](https://github.com/joegaudet/foreman/releases) list each version. The plan is
 in [docs/plan.md](docs/plan.md), the decisions are in [docs/adr/](docs/adr/), and
 [docs/progress.md](docs/progress.md) lists what is not done. Some examples: the HTTP API has no
 stop route, liveries are JSON only, and the Rails and FastAPI servers have no agent loop.
 
 ## Install
 
-Use Node 24 and Ember 6.12 or later. When the packages are on npm:
+Use Node 24 and Ember 6.12 or later.
 
 ```bash
 pnpm add @foreman-ts/ember @foreman-ts/livery @foreman-ts/voice @ember-joinery/ember
 pnpm add @foreman-ts/server @foreman-ts/core @foreman-ts/provider-anthropic
+```
+
+For a Rails or FastAPI server:
+
+```bash
+bundle add foreman-rails
+pip install foreman-fastapi
 ```
 
 ## Quick start

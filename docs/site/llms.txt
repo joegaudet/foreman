@@ -7,7 +7,8 @@
 > skills, agents, providers, MCP servers, hooks and liveries. Switchyard machines hold the state.
 > Dovetail carries the realtime traffic.
 
-Status: on the bench. The packages are at version 0.0.0. They go to npm after Dovetail.
+Status: released. The first release is 0.1.0. The `@foreman-ts/*` packages are on npm. The
+gems are on RubyGems.org, and `foreman-fastapi` is on PyPI.
 
 The client packages are `@foreman-ts/ember` (the components), `@foreman-ts/livery`,
 `@foreman-ts/voice` and `@foreman-ts/inspector`. The loop is `@foreman-ts/core`, with the
