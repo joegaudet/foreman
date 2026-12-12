@@ -24,7 +24,7 @@ import type {
   ResourceType,
 } from '@foreman-ts/protocol'
 import { ResourceError, checkWrite, isRegistryKind } from '@foreman-ts/registry'
-import type { RelationshipFilter, Resources } from '@foreman-ts/registry'
+import type { RecordOf, RelationshipFilter, Resources } from '@foreman-ts/registry'
 import { bearerToken } from './auth'
 import type { Action, Authenticate, Authorize, Principal } from './auth'
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api'
@@ -188,7 +188,7 @@ function handlersFor(type: ResourceType, options: HttpOptions): TypeHandlers {
    * the principal can read the session.
    */
   const publish = async (
-    record: StoredRecord,
+    record: RecordOf<'turn'> | RecordOf<'message'>,
     sessionId: string,
     principal: Principal,
   ): Promise<void> => {
