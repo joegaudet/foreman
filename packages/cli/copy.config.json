@@ -1,0 +1,24 @@
+{
+  "command": "foreman",
+  "config": "foreman.json",
+  "path": "app/foreman",
+  "noun": "component",
+  "sources": [
+    {
+      "package": "packages/ember",
+      "as": "",
+      "include": ["**/*.gts"],
+      "items": { "styles": "chat/chat.css" }
+    },
+    { "package": "packages/inspector", "items": { "inspector": "inspector.gts" } }
+  ],
+  "notes": [
+    {
+      "text": "Most components use the CSS classes of chat/chat.css. Run `foreman add styles`, then import that copy once, for example in app/app.ts."
+    },
+    {
+      "unless": "@ember-joinery/ember",
+      "text": "Most components use Joinery. Import @ember-joinery/ember/tokens.css and @ember-joinery/ember/joinery.css once, for example in app/app.ts."
+    }
+  ]
+}

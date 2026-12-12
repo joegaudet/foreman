@@ -29,6 +29,13 @@ pnpm add @foreman-ts/ember @foreman-ts/livery @foreman-ts/voice @ember-joinery/e
 pnpm add @foreman-ts/server @foreman-ts/core @foreman-ts/provider-anthropic
 ```
 
+Or copy the source of the Ember components into your app, so that you can change them, as with
+shadcn/ui ([Copy the source](https://joegaudet.com/foreman/guide/getting-started/copy.md)):
+
+```bash
+npx @foreman-ts/cli add chat
+```
+
 For a Rails or FastAPI server:
 
 ```bash
@@ -116,7 +123,7 @@ await chat.thread.bodies.should.eql(['Hello', 'Hi, Joe.'])
 | [`@foreman-ts/inspector`](packages/inspector)                                    | The inspector panel of Foreman: turns, prompts, cache hits, tool calls, tokens, cost, latency and machine state.                                                                 |
 | [`@foreman-ts/evals`](packages/evals)                                            | The session recorder, the replay provider and the eval runner of Foreman.                                                                                                        |
 | [`@foreman-ts/memory`](packages/memory)                                          | The retrieval memory of Foreman: a memory store on pgvector, a store in memory, and a Scribe adapter.                                                                            |
-| [`@foreman-ts/cli`](packages/cli)                                                | The foreman CLI: register tools, rules, skills, agents, providers, MCP servers, hooks and liveries, chat in the terminal, run a dev server and a bridge.                         |
+| [`@foreman-ts/cli`](packages/cli)                                                | The foreman CLI: manage the registry, chat in the terminal, run a dev server and a bridge, and copy the source of the components into your app (`npx @foreman-ts/cli add chat`). |
 | [`@foreman-ts/authz-benchdog`](packages/authz-benchdog)                          | The optional Benchdog Authz adapter of the Foreman authorize hook.                                                                                                               |
 | [`@foreman-ts/test-support`](packages/test-support)                              | Harnesses, FakeProvider and fakes for Foreman tests.                                                                                                                             |
 | [`@foreman-ts/conformance`](packages/conformance)                                | The server conformance suite of Foreman: HTTP requests and JSON fixtures, so Node, Ruby and Python run the same cases.                                                           |
