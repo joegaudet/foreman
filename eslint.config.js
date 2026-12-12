@@ -27,6 +27,8 @@ export default tseslint.config(
       'docs-app/tmp/**',
       'test-app/tmp/**',
       '**/*.cjs',
+      // Copies of the component source, written by the build of the CLI (ADR 0198).
+      'packages/cli/registry/**',
     ],
   },
   js.configs.recommended,
@@ -72,10 +74,12 @@ export default tseslint.config(
     },
   },
   {
-    // The scripts are plain Node modules. No TypeScript project has them.
+    // The scripts and the copy engine of the CLI are plain Node modules. No TypeScript project
+    // has them.
     files: [
       'scripts/**/*.mjs',
       'packages/*/scripts/**/*.mjs',
+      'packages/cli/**/*.mjs',
       ...emberFiles.map(glob => `${glob}/*.mjs`),
     ],
     languageOptions: {

@@ -169,6 +169,14 @@
           <p class="install">
             <span class="prompt" aria-hidden="true">$</span><code>pnpm add @foreman-ts/ember</code>
           </p>
+          <p class="install">
+            <span class="prompt" aria-hidden="true">$</span
+            ><code>npx @foreman-ts/cli add chat</code>
+          </p>
+          <p class="install-note">
+            Install the package, or copy the source of the chat into your app and own it. The
+            <a href="guide/getting-started/copy.md">guide</a> has the steps.
+          </p>
         </div>
         <div>
           <h2 class="sr-only">The live demo</h2>
@@ -336,6 +344,35 @@
               </p>
             </div>
           </article>
+        </div>
+        <p>
+          As with shadcn/ui, you can own the code.
+          <code>npx @foreman-ts/cli add composer</code> copies the source of the Composer into your
+          app, so that you can change it. It also copies the <code>ChatSession</code> and the other
+          files that the Composer imports. The copy still uses Joinery and the Switchyard machines,
+          and <code>ComposerHarness</code> still tests it.
+        </p>
+        <div class="pair">
+          <div>
+            <p class="label-above">Copy it in</p>
+            <pre><code>$ npx @foreman-ts/cli add composer
+Created app/foreman/chat/composer.gts
+Created app/foreman/chat/connection.ts
+Created app/foreman/chat/session.ts
+Created app/foreman/chat/machines.ts
+Created app/foreman/chat/modes.ts
+Created app/foreman/chat/tree.ts</code></pre>
+          </div>
+          <div>
+            <p class="label-above">Your copy, tested by the same harness</p>
+            <pre><code>import Composer from 'my-app/foreman/chat/composer.gts'
+import { ComposerHarness } from '@foreman-ts/test-support'
+
+await render(&lt;template&gt;&lt;Composer @session={{session}} /&gt;&lt;/template&gt;)
+const composer = new ComposerHarness(ember())
+await composer.type('Make a plan.')
+await composer.canSend.should.equal(true)</code></pre>
+          </div>
         </div>
       </section>
       <section id="voice">
@@ -586,6 +623,30 @@ await listen(server, { port: 4000 })</code></pre>
 &lt;/template&gt;</code></pre>
           </div>
         </div>
+        <h3>Or copy the source in</h3>
+        <p>
+          To change the markup or the behavior of a component, copy it into your app with
+          <code>foreman add</code> of <code>@foreman-ts/cli</code>. It is the <code>add</code>
+          command of shadcn/ui for Ember, with its options. A copy keeps the CSS classes and the
+          <code>data-test</code> attributes, so the harnesses find it. The CLI installs the npm
+          packages that the copy imports, for example Joinery and <code>@foreman-ts/protocol</code>.
+          To update a copy, run <code>add</code> again. It shows what changed, and it updates the
+          copies that you did not change. Before it overwrites a file that you changed, it asks you.
+        </p>
+        <div class="pair">
+          <pre><code>npx @foreman-ts/cli add chat              # copy it in
+npx @foreman-ts/cli add chat --diff       # later: what changed
+npx @foreman-ts/cli add chat --overwrite  # take the new version</code></pre>
+          <pre><code>// foreman.json: where the copies are, and what was written
+{
+  "path": "app/foreman",
+  "files": { "chat/chat.gts": "c50a…" }
+}</code></pre>
+        </div>
+        <p>
+          The guide page <a href="guide/getting-started/copy.md">Copy the source</a> has the
+          components, the options and the update steps.
+        </p>
         <p>
           Read the <a href="guide/">guide</a>, start with the
           <a href="guide/tutorial/index.md">tutorial</a>, and see each component in the

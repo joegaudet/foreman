@@ -536,3 +536,7 @@ add `joegaudet/foreman:~/dev/foreman` to `repos.txt` of the `release-workbench` 
   `release.yml` comes from `release-kit.json`, the kit publishes the npm packages, and the
   `build:release` script runs the release check and copies the `LICENSE`. The PyPI and RubyGems
   jobs use the environment `release`.
+- 2026-12-12 (ADR 0198): `foreman add` and `foreman list` copy the source of the Ember
+  components (the components of `@foreman-ts/ember`, the style sheet of the chat and the
+  inspector) into an app, with the copy engine of the Ember Workbench libraries. The registry
+  commands stay `foreman <kind> add|list`.
