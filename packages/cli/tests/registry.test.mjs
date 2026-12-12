@@ -107,5 +107,22 @@ test('add chat copies the chat and its parts into app/foreman', async () => {
   assert.equal(installs[0].pm, 'npm')
   assert.ok(installs[0].specs.some(spec => spec.startsWith('@ember-joinery/ember@')))
   assert.ok(installs[0].specs.includes(`@foreman-ts/protocol@^${manifest.version}`))
-  assert.match(out.join(''), /foreman add styles/)
+  assert.match(out.join(''), /npx @foreman-ts\/cli add styles/)
+})
+
+test('add livery shows no note of the chat CSS or of Joinery, because the livery uses neither', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'foreman-app-'))
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'my-app' }))
+  const out = []
+  const code = await run(['add', 'livery'], {
+    cwd,
+    registryDir: outDir,
+    isTTY: false,
+    stdout: text => out.push(text),
+    stderr: () => {},
+    install: () => {},
+  })
+  assert.equal(code, 0)
+  assert.doesNotMatch(out.join(''), /chat\.css/)
+  assert.doesNotMatch(out.join(''), /Joinery/)
 })
