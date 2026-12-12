@@ -422,7 +422,7 @@ describe('ForemanFeed.connection', () => {
  */
 function echoFetch() {
   let n = 0
-  return async (url: string, init: RequestInit = {}) => {
+  return async (_url: string, init: RequestInit = {}) => {
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null
     const data = (body as { data: Record<string, unknown> }).data
     n += 1
