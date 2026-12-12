@@ -20,7 +20,7 @@ const client: SyncClientLike = {
 
 /**
  * A fetch like the JSON:API of the server: it gives back the resource of each POST with an id.
- * A user turn is `done`, and an agent turn is `running`.
+ * A user turn is `done`, and an agent turn is `pending`.
  */
 function echoFetch() {
   let n = 0
@@ -29,7 +29,7 @@ function echoFetch() {
     n += 1
     const type = String(body.data['type'])
     const attributes = { ...(body.data['attributes'] as Record<string, unknown>) }
-    if (type === 'turn') attributes['state'] = attributes['author'] === 'user' ? 'done' : 'running'
+    if (type === 'turn') attributes['state'] = attributes['author'] === 'user' ? 'done' : 'pending'
     const data = { ...body.data, id: `${type}-${n}`, attributes }
     return Promise.resolve(new Response(JSON.stringify({ data }), { status: 201 }))
   }
@@ -54,7 +54,7 @@ const PUBLISHED = [
   {
     type: 'turn',
     id: 'turn-3',
-    attributes: { author: 'agent', authorId: 'planner', state: 'running' },
+    attributes: { author: 'agent', authorId: 'planner', state: 'pending' },
     relationships: {
       session: { data: { type: 'session', id: 's1' } },
       parent: { data: { type: 'turn', id: 'turn-1' } },
@@ -101,6 +101,7 @@ module('Chat | ForemanFeed', function (hooks) {
     const thread = new ThreadHarness(ember())
     await session.send('Hello')
     await settled()
+    assert.strictEqual(session.commandError, null)
     assert.deepEqual(
       session.path.map(turn => `${turn.author}:${turn.id}`),
       ['user:turn-1', 'agent:turn-3'],

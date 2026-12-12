@@ -418,7 +418,7 @@ describe('ForemanFeed.connection', () => {
 
 /**
  * A fetch like the JSON:API of the server: it gives back the resource of each POST with an id
- * and its relationships. A user turn is `done`, and an agent turn is `running`.
+ * and its relationships. A user turn is `done`, and an agent turn is `pending`.
  */
 function echoFetch() {
   let n = 0
@@ -428,7 +428,7 @@ function echoFetch() {
     n += 1
     const type = String(data['type'])
     const attributes = { ...(data['attributes'] as Record<string, unknown>) }
-    if (type === 'turn') attributes['state'] = attributes['author'] === 'user' ? 'done' : 'running'
+    if (type === 'turn') attributes['state'] = attributes['author'] === 'user' ? 'done' : 'pending'
     const resource = { ...data, id: `${type}-${n}`, attributes }
     return new Response(JSON.stringify({ data: resource }), { status: 201 })
   }
