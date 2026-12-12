@@ -81,7 +81,8 @@ module('Chat | ForemanFeed', function (hooks) {
 
   test('shows the user turn and the agent turn in the path after a message', async function (assert) {
     const sink = feed.sink()
-    await render(<template><Thread @session={{session}} /></template>)
+    const shown = session
+    await render(<template><Thread @session={{shown}} /></template>)
     const thread = new ThreadHarness(ember())
     await session.send('Hello')
     for (const resource of PUBLISHED) sink.apply(upsert(resource))
@@ -95,7 +96,8 @@ module('Chat | ForemanFeed', function (hooks) {
   })
 
   test('shows the user turn with no wait for the feed', async function (assert) {
-    await render(<template><Thread @session={{session}} /></template>)
+    const shown = session
+    await render(<template><Thread @session={{shown}} /></template>)
     const thread = new ThreadHarness(ember())
     await session.send('Hello')
     await settled()
